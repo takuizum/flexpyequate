@@ -108,6 +108,98 @@ class CircleArc:
             curve = line + self.sign * arc
         return np.asarray(np.where(inside, curve, line), dtype=np.float64)
 
+    def midpoint_gradient(self, values: FloatArray) -> FloatArray:
+        r"""Return the derivatives of the equated scores with respect to the middle point.
+
+        Every circle through the two end points has its center on the perpendicular bisector of
+        the chord, at :math:`m + t\,n` with :math:`m` the midpoint of the chord and :math:`n`
+        a normal to it. A point :math:`P` lies on the circle with parameter
+
+        .. math::
+
+            t = \psi(P) = \frac{\lVert P - m \rVert^2 - h^2}{2\,(P - m)^\top n}, \qquad
+            \nabla\psi(P) = \frac{P - C}{(P - m)^\top n},
+
+        where :math:`h` is half the length of the chord and :math:`C` the center. The equated
+        score :math:`e` at :math:`x` is defined by :math:`\psi(x, e) = \psi(x_M, y_M)`, so by
+        the implicit function theorem, with :math:`P = (x, e)` and :math:`M = (x_M, y_M)`,
+
+        .. math::
+
+            \frac{\partial e}{\partial M}
+            = \frac{(P - m)^\top n}{(M - m)^\top n}\; \frac{M - C}{e - y_c}.
+
+        This is the symmetric form. The simplified form is the same construction for the
+        points :math:`(x_L, 0)`, :math:`(x_M, y_M^*)`, :math:`(x_H, 0)` with
+        :math:`s = e - \ell(x)`:
+
+        .. math::
+
+            \frac{\partial s}{\partial y_M^*} = \frac{s}{s - y_c^*}\,
+            \frac{y_M^* - y_c^*}{y_M^*}, \qquad
+            \frac{\partial s}{\partial x_M}\Big|_{y_M^*} = \frac{s}{s - y_c^*}\,
+            \frac{x_M - x_c^*}{y_M^*},
+
+        and, because :math:`y_M^* = y_M - \ell(x_M)` with :math:`\ell' = b_\ell`,
+        :math:`\partial e/\partial y_M = \partial s/\partial y_M^*` and
+        :math:`\partial e/\partial x_M = \partial s/\partial x_M|_{y_M^*}
+        - b_\ell\, \partial s/\partial y_M^*`.
+
+        When the middle point lies on :math:`\ell` both forms have the limit
+
+        .. math::
+
+            \frac{\partial e}{\partial y_M} = \frac{(x_H - x)(x - x_L)}{(x_H - x_M)(x_M - x_L)},
+            \qquad \frac{\partial e}{\partial x_M} = -b_\ell\,
+            \frac{\partial e}{\partial y_M}.
+
+        Outside :math:`[x_L, x_H]` the function is :math:`\ell` and the derivatives are zero.
+
+        Returns
+        -------
+        numpy.ndarray of shape (n_values, 2)
+            Columns :math:`\partial e/\partial x_M` and :math:`\partial e/\partial y_M`.
+        """
+        x_low, y_low = self.low
+        x_mid, y_mid = self.middle
+        x_high, y_high = self.high
+        inside = (values >= x_low) & (values <= x_high)
+        slope = (y_high - y_low) / (x_high - x_low)
+        gradient = np.zeros((values.size, 2))
+        if self.center is None or self.radius is None:
+            weight = (x_high - values) * (values - x_low) / ((x_high - x_mid) * (x_mid - x_low))
+            gradient[:, 0] = -slope * weight
+            gradient[:, 1] = weight
+        elif self.form == "symmetric":
+            center_x, center_y = self.center
+            equated = self(values)
+            normal = (-(y_high - y_low), x_high - x_low)
+            chord_x, chord_y = (x_low + x_high) / 2, (y_low + y_high) / 2
+            distance = (values - chord_x) * normal[0] + (equated - chord_y) * normal[1]
+            distance_mid = (x_mid - chord_x) * normal[0] + (y_mid - chord_y) * normal[1]
+            height = equated - center_y
+            ratio = np.divide(
+                distance, height * distance_mid, out=np.zeros_like(height), where=height != 0
+            )
+            gradient[:, 0] = ratio * (x_mid - center_x)
+            gradient[:, 1] = ratio * (y_mid - center_y)
+        else:
+            center_x, center_y = self.center
+            offset = y_mid - (y_low + slope * (x_mid - x_low))
+            root = np.sqrt(np.maximum(self.radius**2 - (values - center_x) ** 2, 0.0))
+            chord = (x_high - values) * (values - x_low)
+            denominator = root + abs(center_y)
+            arc = np.divide(chord, denominator, out=np.zeros_like(root), where=denominator > 0)
+            # s / (s - y_c) with s = sign * arc and sign * y_c <= 0.
+            total = arc + abs(center_y)
+            factor = np.divide(arc, total, out=np.zeros_like(arc), where=total > 0)
+            d_offset = factor * (offset - center_y) / offset
+            gradient[:, 0] = factor * (x_mid - center_x) / offset - slope * d_offset
+            gradient[:, 1] = d_offset
+        # The end points are fixed: exactly zero there, not the rounding error of the arc.
+        gradient[~inside | (values == x_low) | (values == x_high)] = 0.0
+        return gradient
+
 
 def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleArc:
     r"""Circle-arc equating function through three points.

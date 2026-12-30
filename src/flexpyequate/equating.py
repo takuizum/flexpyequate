@@ -38,9 +38,12 @@ from flexpyequate._small_sample import (
 from flexpyequate._standard_errors import (
     anchor_linear_gradients,
     braun_holland_se,
+    gradient_se,
     lord_equipercentile_se,
     mean_linear_gradients,
+    middle_point_gradients,
     moment_covariance,
+    post_stratified_mean_se,
     quadratic_form_se,
     univariate_moment_covariance,
 )
@@ -823,6 +826,22 @@ def equate(
         \mathrm{SE}^2 = \frac{\delta_Y^2}{g^2} \Bigl\{ \frac{p(1 - p)}{N_X}
         + \frac{1}{N_Y}\Bigl[G_0 - p^2 + \frac{(p - G_0)^2}{g}\Bigr] \Bigr\} .
 
+    Nominal weights mean equating is linear in the sample means, with the constant
+    :math:`c = w_2\gamma_1 + w_1\gamma_2`, so its variance is exact and the same at every score:
+
+    .. math::
+
+        \mathrm{SE}^2 = \frac{\sigma_1^2(X) - 2c\,\sigma_1(X, V) + c^2\sigma_1^2(V)}{N_1}
+        + \frac{\sigma_2^2(Y) - 2c\,\sigma_2(Y, V) + c^2\sigma_2^2(V)}{N_2} .
+
+    A circle arc depends on the data through its middle point only, so
+    :math:`\mathrm{SE}^2 = g(x)^\top \operatorname{Cov}(\hat x_M, \hat y_M)\, g(x)` with
+    :math:`g(x) = (\partial e_Y(x)/\partial x_M, \partial e_Y(x)/\partial y_M)`; it is zero at
+    the end points, which are fixed. With ``identity_weight`` the standard error of every method
+    is multiplied by :math:`1 - w_I`, because the identity is not estimated. R ``equate`` has no
+    standard errors for these three; they are derived by the delta method and checked against
+    closed forms, an independent numerical delta method and simulation.
+
     ``"analytic_normal"`` replaces :math:`\Omega` by its value under (bivariate) normality: third
     moments zero and :math:`\mu_{ABCD} - \sigma_{AB}\sigma_{CD} = \sigma_{AC}\sigma_{BD} +
     \sigma_{AD}\sigma_{BC}`. It exists for the methods that depend on moments only.
@@ -846,14 +865,17 @@ def equate(
     braun_holland                         yes          no                  yes
     frequency_estimation                  no           no                  yes
     chained_equipercentile                no           no                  yes
-    nominal_weights, circle_arc           no           no                  yes
-    any method with ``identity_weight``   no           no                  yes
+    nominal_weights                       yes          yes                 yes
+    circle_arc                            yes          yes (a)             yes
+    any method with ``identity_weight``   (b)          (b)                 yes
     ===================================== ============ =================== =============
 
     All of them treat the frequencies as observed. For a presmoothed distribution the analytic
     standard errors and the bootstrap ignore that a model was fitted (the bootstrap then draws
     from the smoothed distribution without refitting it), and the total frequency is taken as
     the sample size.
+
+    (a) Not with ``midpoint="braun_holland"``. (b) Available whenever the method has one.
 
     Parameters
     ----------
@@ -1148,7 +1170,115 @@ def _analytic_see(
     *,
     normal: bool,
 ) -> FloatArray:
-    """Delta-method standard errors of equating; see :func:`equate` for what is available."""
+    r"""Delta-method standard errors of equating; see :func:`equate` for what is available.
+
+    With ``identity_weight`` :math:`w_I` the identity is not estimated, so
+    :math:`\mathrm{SE}[(1 - w_I)\,\hat e_Y(x) + w_I x] = (1 - w_I)\,\mathrm{SE}[\hat e_Y(x)]`.
+    """
+    see = _analytic_see_base(x, y, point, method, ddof, anchor, normal=normal)
+    if point.identity_weight is None:
+        return see
+    return np.asarray((1.0 - point.identity_weight) * see, dtype=np.float64)
+
+
+def _small_sample_see(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    point: EquatingResult,
+    ddof: int,
+    *,
+    normal: bool,
+) -> FloatArray | None:
+    r"""Return the standard errors of nominal weights mean equating or circle-arc equating.
+
+    Both are functions of a point :math:`(x_M, y_M)` estimated from the data:
+    :math:`e_Y(x) = x - x_M + y_M` for the nominal weights method and the arc through the fixed
+    end points for circle-arc equating. With :math:`g(x) = (\partial e/\partial x_M,
+    \partial e/\partial y_M)` (:meth:`CircleArc.midpoint_gradient`; :math:`(-1, 1)` for the
+    nominal weights method),
+
+    .. math::
+
+        \mathrm{SE}[\hat e_Y(x)]^2 = g(x)^\top \operatorname{Cov}(\hat x_M, \hat y_M)\, g(x).
+
+    The covariance matrix of the point is :math:`\operatorname{diag}(\sigma_X^2/N_X,
+    \sigma_Y^2/N_Y)` for equivalent groups, the covariance matrix of the two means over
+    :math:`N` for a single group, and :math:`G\,\Omega\,G^\top` with the gradients of
+    :func:`flexpyequate._standard_errors.middle_point_gradients` for an anchor test (the delta
+    method on the cell probabilities for the Braun-Holland middle point).
+
+    Returns ``None`` when the Braun-Holland middle point has no derivative.
+    """
+    scores = point.scores
+    if point.method == "circle_arc":
+        assert point.arc is not None and point.low_point is not None
+        assert point.midpoint is not None and point.high_point is not None
+        function = circle_arc(point.low_point, point.midpoint, point.high_point, point.arc)
+        gradient = function.midpoint_gradient(scores)
+    else:
+        gradient = np.tile([-1.0, 1.0], (scores.size, 1))
+    if point.design == "equivalent_groups":
+        omega = np.diag(
+            [
+                point.x.variance(ddof=ddof) / point.x.n,
+                point.y.variance(ddof=ddof) / point.y.n,
+            ]
+        )
+        return gradient_se(gradient, omega)
+    if point.design == "single_group":
+        assert isinstance(x, BivariateScoreDistribution)
+        omega = moment_covariance(
+            x.x_scores, x.y_scores, x.probabilities, x.n, ddof=ddof, normal=normal
+        )[:2, :2]
+        return gradient_se(gradient, omega)
+    assert isinstance(x, BivariateScoreDistribution)
+    assert isinstance(y, BivariateScoreDistribution)
+    source = "nominal_weights" if point.method == "nominal_weights" else point.midpoint_method
+    if source == "braun_holland":
+        assert point.synthetic_weight is not None
+        return post_stratified_mean_se(
+            x.x_scores,
+            y.x_scores,
+            x.probabilities,
+            y.probabilities,
+            x.n,
+            y.n,
+            point.synthetic_weight,
+            gradient,
+        )
+    assert source in (
+        "nominal_weights",
+        "tucker",
+        "levine_observed",
+        "chained_mean",
+        "chained_linear",
+    )
+    d_x, d_y = middle_point_gradients(
+        source,
+        GroupMoments.of(x, ddof),
+        GroupMoments.of(y, ddof),
+        point.synthetic_weight,
+        point.anchor,
+        point.gamma if source == "nominal_weights" else None,
+    )
+    omega = _block_diagonal(
+        moment_covariance(x.x_scores, x.y_scores, x.probabilities, x.n, ddof=ddof, normal=normal),
+        moment_covariance(y.x_scores, y.y_scores, y.probabilities, y.n, ddof=ddof, normal=normal),
+    )
+    return gradient_se(gradient[:, :1] * d_x[None, :] + gradient[:, 1:] * d_y[None, :], omega)
+
+
+def _analytic_see_base(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    point: EquatingResult,
+    method: EquatingMethod,
+    ddof: int,
+    anchor: Anchor | None,
+    *,
+    normal: bool,
+) -> FloatArray:
+    """Return the standard errors of the equating function before averaging with the identity."""
     scores = point.scores
     name = "analytic_normal" if normal else "analytic"
 
@@ -1161,9 +1291,15 @@ def _analytic_see(
     if method == "identity":
         return np.zeros_like(scores)
     if method in ("nominal_weights", "circle_arc"):
-        raise unavailable("no formula is implemented for the small-sample methods.")
-    if point.identity_weight is not None:
-        raise unavailable("no formula is implemented for an average with the identity.")
+        if normal and point.midpoint_method == "braun_holland":
+            raise unavailable(
+                "the Braun-Holland middle point depends on the whole joint distributions, not "
+                "on their moments."
+            )
+        small_sample = _small_sample_see(x, y, point, ddof, normal=normal)
+        if small_sample is None:
+            raise unavailable("an anchor score was observed in one population only.")
+        return small_sample
     if point.design == "nonequivalent_groups":
         assert isinstance(x, BivariateScoreDistribution)
         assert isinstance(y, BivariateScoreDistribution)

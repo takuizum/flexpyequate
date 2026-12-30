@@ -398,19 +398,6 @@ def test_identity_weight_must_lie_in_the_unit_interval(weight: Any) -> None:
 
 
 # ----------------------------------------------------------------- standard errors
-def test_no_analytic_standard_error_for_the_small_sample_methods() -> None:
-    x, y = _forms()
-    xa, ya = _populations()
-    with pytest.raises(SpecificationError, match="small-sample methods"):
-        equate(x, y, method="circle_arc", standard_error="analytic")
-    with pytest.raises(SpecificationError, match="small-sample methods"):
-        equate(xa, ya, method="nominal_weights", standard_error="analytic_normal")
-    with pytest.raises(SpecificationError, match="average with the identity"):
-        equate(x, y, method="linear", identity_weight=0.5, standard_error="analytic")
-    zero = equate(x, y, method="identity", identity_weight=0.5, standard_error="analytic")
-    assert zero.see is not None and not zero.see.any()
-
-
 @pytest.mark.parametrize("method", ["linear", "equipercentile", "circle_arc"])
 def test_bootstrap_standard_error_scales_with_the_identity_weight(method: EquatingMethod) -> None:
     x, y = _forms()
