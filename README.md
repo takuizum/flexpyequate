@@ -28,7 +28,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`seed()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error="bootstrap"` with `n_replications` and `rng` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
-| Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap` |
+| Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 
 ## Installation
 
@@ -106,6 +106,7 @@ fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8, 8))  # low p
 fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
 
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # halfway between Tucker and identity
+fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # zero at the end points
 fe.equate(x, y, method="circle_arc", standard_error="bootstrap", n_replications=1000, rng=1).table
 ```
 
