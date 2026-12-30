@@ -11,6 +11,7 @@ flexpyequate の公開 API（`from flexpyequate import ...` で使えるもの�
 
 - 得点分布: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
 - 等化: [`equate`](#equate), [`EquatingResult`](#equatingresult), 手法のオブジェクト（[`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)）, [`Bootstrap`](#bootstrap), [手法が使った値](#details-of-the-methods)
+- 等化関数の評価: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
 - 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
 - カーネル等化: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - 例外と警告: [`flexpyequate.errors`](#flexpyequateerrors)
@@ -362,6 +363,8 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 | `standard_error` | str / `None` | `see` の求め方: `"analytic"`、`"analytic_normal"`、`"bootstrap"` |
 | `n_replications` | int / `None` | ブートストラップ: `see` のもとになった標本の数（等化できなかった標本は除く） |
 | `bootstrap_mean` | 配列 / `None` | ブートストラップ: 標本にわたる等化後得点の平均。`equated` との差が等化関数の偏りの推定値になる |
+| `bootstrap_bias` | 配列 / `None` | ブートストラップ: `bootstrap_mean` から [`Bootstrap`](#bootstrap) の規準（既定では `equated`）を引いたもの |
+| `bootstrap_rmse` | 配列 / `None` | ブートストラップ: 規準に対する平均二乗誤差の平方根 $\sqrt{\frac{1}{B}\sum_b [\hat e_b(x) - \mathrm{criterion}(x)]^2}$。$\sqrt{\mathrm{bias}^2 + \frac{B - 1}{B}\,\mathrm{see}^2}$ に等しい |
 
 | メンバー | 戻り値 | 説明 |
 |---|---|---|
@@ -440,7 +443,7 @@ CircleArc(*, arc="simplified", midpoint=None, low_point=None, high_point=None)
 ### `Bootstrap`
 
 ```text
-Bootstrap(*, rng, n_replications=1000)
+Bootstrap(*, rng, n_replications=1000, criterion=None)
 ```
 
 等化のブートストラップ標準誤差（Kolen & Brennan, 2014）。[`equate`](#equate) の `standard_error` に渡す。
@@ -450,9 +453,16 @@ Bootstrap(*, rng, n_replications=1000)
 |---|---|---|
 | `rng` | `numpy.random.Generator` / int | 乱数生成器、または非負の整数のシード。結果を再現できるように、必須である |
 | `n_replications` | int、既定 `1000` | ブートストラップ標本の数（2 以上） |
+| `criterion` | 配列、省略可 | 結果の `bootstrap_bias` と `bootstrap_rmse` の規準にする等化関数。X 版のとりうる得点ごとに 1 つの値。既定では、標本全体から推定した関数 |
 
-**例外**: `SpecificationError`。`rng` が生成器でも非負の整数でもない、`n_replications` が 2 以上の整数でない
-場合。
+[`standard_error_of_difference`](#standard_error_of_difference) の `standard_error` にも渡せる。そこでは
+`criterion` は使われない。
+
+**例外**: `SpecificationError`。`rng` が生成器でも非負の整数でもない、`n_replications` が 2 以上の整数でない、
+`criterion` が有限の数の 1 次元配列でない場合。`criterion` の長さがとりうる得点の数と違うときは `equate` が出す。
+
+**照合**: 偏りと RMSE は `equate::bootstrap(crit = )` と照合している。R 自身の反復から計算すると丸め誤差の
+範囲で一致し、flexpyequate の標本では統計的に一致する。
 
 <a id="details-of-the-methods"></a>
 
@@ -525,6 +535,193 @@ X と Y の平均と標準偏差の `pandas.DataFrame`（行 `x`・`y`、列 `me
 | `center` | `(float, float)` / `None` | 式の円の中心（簡易版では、両端を通る直線に足す円の中心）。中間点がその直線の上にあるときは `None` |
 | `radius` | float / `None` | その円の半径。中間点が直線の上にあるときは `None` |
 | `midpoint_details` | 手法が使った値のオブジェクト / `None` | 中間点を求めた手法が使った値（`NominalWeightsDetails`、`TuckerDetails`、`LevineObservedDetails`、`BraunHollandDetails`。`synthetic_moments` は `None`）。アンカーテストがないときと、連鎖による中間点では `None` |
+
+---
+
+## 等化関数の評価
+
+### `standard_error_of_difference`
+
+```text
+standard_error_of_difference(x, y=None, *, methods, standard_error="analytic", design=None,
+                             ddof=0, synthetic_weight=None) -> pandas.DataFrame
+```
+
+同じデータに [`equate`](#equate) の 2 つの手法を当てはめたときの、差の標準誤差（SEED。von Davier,
+Holland & Thayer, 2004 がカーネル等化について定義した）。
+
+$$
+\mathrm{SEED}(x) = \sqrt{\operatorname{Var}\bigl[\hat e_1(x) - \hat e_2(x)\bigr]}
+= \sqrt{\operatorname{Var}[\hat e_1(x)] + \operatorname{Var}[\hat e_2(x)]
+- 2 \operatorname{Cov}[\hat e_1(x), \hat e_2(x)]} .
+$$
+
+2 つの推定値は同じ標本から求めるので、SEED は 2 つの等化の標準誤差からは求められない。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `x`、`y` | 分布 | データ。[`equate`](#equate) と同じ |
+| `methods` | 2 つの手法のタプル | それぞれ文字列または手法のオブジェクト（[`equate`](#equate) の `method` と同じ）。差は 1 つめ − 2 つめ |
+| `standard_error` | `"analytic"` / `"analytic_normal"` / [`Bootstrap`](#bootstrap)、既定 `"analytic"` | SEED の求め方（下記） |
+| `design` | str、省略可 | データ収集デザイン。[`equate`](#equate) と同じ |
+| `ddof` | int、既定 `0` | 分散と共分散の自由度の補正。両方の手法に使う |
+| `synthetic_weight` | float、省略可 | 合成母集団での、X 版を受けた母集団の重み。両方の手法に使う（これを使うアンカーテストの手法） |
+
+**戻り値**: `pandas.DataFrame`。列は `score`（X 版のとりうる得点）、`difference`
+（$\hat e_1(x) - \hat e_2(x)$）、`seed`。
+
+- `"analytic"`、`"analytic_normal"`: 差についてのデルタ法。両方の手法が、標本の平均・分散・共分散
+  $\theta$ の関数でなければならない: 恒等、平均、線形、Tucker、Levine、連鎖線形、名目重み、円弧
+  （中間点が Braun–Holland のものを除く）。$g_k(x) = \partial e_k(x)/\partial\theta$、
+  $\Omega = \operatorname{Cov}(\hat\theta)$（`equate` の標準誤差と同じ）として、
+
+$$
+\mathrm{SEED}(x)^2 = [g_1(x) - g_2(x)]^\top\, \Omega\, [g_1(x) - g_2(x)] .
+$$
+
+- `"analytic"` で、等価群の等パーセンタイル等化を恒等・平均・線形・円弧のどれかと比べる場合
+  （Moses & Zhang, 2011）: 両方の関数を 2 つの版の得点の確率で微分する。確率の共分散は、独立な
+  2 つの多項標本のものである。この導関数では、$x_{j^*}$ の等パーセンタイル等化値の分散の X 版の項は
+  $[F(x_{j^*-1}) + r_{j^*}/4 - p^2]/N_X$ になる（$p$ は $x_{j^*}$ のパーセンタイル順位を割合で
+  表したもの、$r_{j^*}$ はその相対度数）。`equate` が等化の標準誤差に使う Lord (1982) の式では
+  $p(1 - p)/N_X$ である。このため、等パーセンタイル等化と恒等関数の SEED は、その標準誤差より少し
+  小さい。
+- [`Bootstrap`](#bootstrap): ブートストラップ標本ごとに両方の手法で等化し、差の標準偏差（分母
+  $B - 1$）を SEED とする。どの手法の組でも使える。
+
+**例外**: `SpecificationError`。`methods` が 2 つ組でない、手法が未知またはそのデザインで使えない、
+その組に解析的な SEED がない（ブートストラップを使う）場合。
+
+**照合**: ブートストラップの SEED は、`equate::bootstrap` の差の標準偏差と照合している。これらの手法の
+解析的な SEED は R にない。flexpyequate の値は、厳密に成り立つ関係（恒等関数との SEED は等化の標準誤差に
+等しい）、閉じた式、全セルの確率についての独立した数値的なデルタ法、シミュレーション、ブートストラップと
+照合している。
+
+2 つのカーネル等化関数の差は
+[`KernelEquatingResult.standard_error_of_difference`](#kernelequatingresult) を参照。
+
+### `population_invariance`
+
+```text
+population_invariance(total, subgroups, *, weights=None, ddof=0) -> PopulationInvariance
+```
+
+等化関数が部分母集団にどれだけ依存するか（Dorans & Holland, 2000）。母集団 $P$ を部分母集団 $P_j$
+（重み $w_j$）に分ける。$e_P$ は $P$ で求めた関数、$e_{P_j}$ は $P_j$ で求めた関数、$\sigma_{YP}$ は
+$P$ での Y 版の標準偏差である。
+
+$$
+\mathrm{RMSD}(x) = \frac{\sqrt{\sum_j w_j\,[e_{P_j}(x) - e_P(x)]^2}}{\sigma_{YP}}, \qquad
+\mathrm{REMSD} = \frac{\sqrt{\sum_j w_j\, E_P\{[e_{P_j}(X) - e_P(X)]^2\}}}{\sigma_{YP}},
+$$
+
+$E_P$ は $P$ での X 版の分布についての平均である。関数がどの部分母集団でも同じなら、どちらも 0 に
+なる。（Dorans & Holland は Y を X に対応づけ、X の標準偏差で割っている。）
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `total` | [`EquatingResult`](#equatingresult) / [`KernelEquatingResult`](#kernelequatingresult) | 母集団全体で求めた関数（等価群または単一群）。その `x` が $E_P$ の分布で、`y` から $\sigma_{YP}$ を求める |
+| `subgroups` | 結果の列 | 部分母集団で求めた関数。X 版のとりうる得点は `total` と同じ |
+| `weights` | 配列、省略可 | 重み $w_j$。非負で合計 1。既定では、部分集団の X 版の受験者数に比例する |
+| `ddof` | int、既定 `0` | $\sigma_{YP}$ の自由度の補正。0 または 1 |
+
+**戻り値**: [`PopulationInvariance`](#populationinvariance)。
+
+**例外**: `SpecificationError`。結果が等価群・単一群のものでない、とりうる得点が違う、部分集団が
+ない、重みが上の条件を満たさない場合。
+
+**照合**: `equate` の等化結果（平均・線形・等パーセンタイル。部分集団 2 つと 3 つ）の上で式を R に
+書き下したものと、傾きが同じ線形関数についての Dorans & Holland の閉じた式。
+
+### `PopulationInvariance`
+
+[`population_invariance`](#population_invariance) が返す。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `scores` | 配列 | X 版のとりうる得点 |
+| `rmsd` | 配列 | とりうる得点ごとの $\mathrm{RMSD}(x)$。母集団全体での Y 版の標準偏差を単位とする |
+| `remsd` | float | $\mathrm{REMSD}$。単位は同じ |
+| `weights` | 配列 | 部分母集団の重み $w_j$ |
+| `differences` | 配列、形 `(n_subgroups, n_scores)` | $e_{P_j}(x) - e_P(x)$。Y 版の得点の単位 |
+| `sd_y` | float | $\sigma_{YP}$ |
+| `table`（プロパティ） | `pandas.DataFrame` | 列 `score` と `rmsd` |
+
+### `average_equatings`
+
+```text
+average_equatings(functions, *, weights=None) -> CompositeEquatingResult
+```
+
+X 版から Y 版への等化関数の重みつき平均（Albano, 2016）。
+
+$$
+\mathrm{avg}_Y(x) = \sum_h w_h\, e_h(x), \qquad w_h \ge 0, \quad \sum_h w_h = 1
+$$
+
+線形関数の平均は線形である。一般には平均は対称でない。X から Y への平均の逆関数は、Y から X への
+関数の平均にならない。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `functions` | [`EquatingResult`](#equatingresult)・[`KernelEquatingResult`](#kernelequatingresult)・[`CompositeEquatingResult`](#compositeequatingresult) の列 | X 版と Y 版のとりうる得点がそれぞれ同じ関数 |
+| `weights` | 配列、省略可 | 関数ごとの非負の重み。合計 1。既定は等しい重み |
+
+**戻り値**: [`CompositeEquatingResult`](#compositeequatingresult)（`kind="average"`）。
+
+**例外**: `SpecificationError`。`functions` が空、等化の結果でないものを含む、とりうる得点が違う、
+重みが上の条件を満たさない場合。
+
+**照合**: `equate::composite`。恒等関数との平均は `equate(..., identity_weight=...)` に等しい。
+
+### `compose_equatings`
+
+```text
+compose_equatings(links) -> CompositeEquatingResult
+```
+
+中間の版を通る等化関数の連鎖。$e_1$ は X から $Y_1$ へ、$e_2$ は $Y_1$ から $Y_2$ へ、と続く。
+
+$$
+\mathrm{chain}(x) = e_L\bigl(\cdots e_2(e_1(x)) \cdots\bigr) .
+$$
+
+それぞれのリンクは、前のリンクの等化後得点で評価する（`transform`）。線形関数の連鎖は線形である。
+2 つのリンクでは傾きが $b_2 b_1$、切片が $c_2 + b_2 c_1$ になる。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `links` | [`EquatingResult`](#equatingresult)・[`KernelEquatingResult`](#kernelequatingresult)・[`CompositeEquatingResult`](#compositeequatingresult) の列 | 2 つ以上の関数。適用する順に並べる。各リンクの Y 版のとりうる得点は、次のリンクの X 版のとりうる得点でなければならない |
+
+**戻り値**: [`CompositeEquatingResult`](#compositeequatingresult)（`kind="chain"`）。
+
+**例外**: `SpecificationError`。リンクが 2 つ未満、等化の結果でないものを含む、隣り合うリンクの
+得点尺度が合わない場合。
+
+**照合**: R `equate`。ある等化の等化後得点を次の等化で変換する（`equate(scores, y = equating)`）。
+線形、等パーセンタイル、その混合の、リンク 2 つと 3 つの連鎖。
+
+### `CompositeEquatingResult`
+
+等化関数の重みつき平均または連鎖。[`average_equatings`](#average_equatings) と
+[`compose_equatings`](#compose_equatings) が返す。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `kind` | str | `"average"` または `"chain"` |
+| `components` | タプル | 組み合わせた関数。与えた順 |
+| `weights` | float のタプル / `None` | 平均の重み。連鎖では `None` |
+| `scores` | 配列 | X 版のとりうる得点（連鎖では最初のリンクのもの） |
+| `equated` | 配列 | `scores` に対応する Y 版の尺度での値（連鎖では最後のリンクのもの） |
+| `slope`、`intercept` | float / `None` | すべての成分が線形のときの $e(x) = \mathrm{intercept} + \mathrm{slope}\,x$ の係数。それ以外は `None` |
+| `target_scores` | 配列 | 関数の行き先の版のとりうる得点 |
+
+| メンバー | 戻り値 | 説明 |
+|---|---|---|
+| `table`（プロパティ） | `pandas.DataFrame` | 列 `score` と `equated` |
+| `transform(values)` | 配列 | 任意の X 版の得点に対応する値。形は `values` と同じ |
+
+平均と連鎖の標準誤差は提供しない。
 
 ---
 
@@ -888,6 +1085,8 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
 
 ## 参考文献
 
+- Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
+  Statistical Software, 74*(8).
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
 - Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
@@ -899,6 +1098,8 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
 - Braun, H. I., & Holland, P. W. (1982). Observed-score test equating: A mathematical analysis
   of some ETS equating procedures. In P. W. Holland & D. B. Rubin (Eds.), *Test equating*
   (pp. 9–49). Academic Press.
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
@@ -926,6 +1127,9 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   Statistics, 7*, 165–174.
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
   461–464.
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
