@@ -1268,9 +1268,11 @@ E9 での実測値（全ケースでの最大）:
 | 指示変数の項つきの当てはめた度数（相対） | `equate::presmoothing(scorefun = )` | 5.8e-10 |
 | $G^2$、Pearson と Freeman–Tukey のカイ二乗、AIC（相対） | `glm` | 1.1e-11 |
 | 受験者数による BIC（相対） | R で `logLik` から組み直したもの | 6.2e-15 |
+| CAIC（相対）: 返す値。$G^2 +$ 罰則の形 | R で `logLik` から組み直したもの。`deviance` から | 6.0e-15、2.4e-14 |
+| `equate` の CAIC の列から $G^2 + p\,(1 + \log N)$ を引いた値と $1 + \log N$ の差 | `equate::presmoothing(compare = TRUE)` | 4.3e-11 |
 | $\Delta G^2$。p 値（相対） | R での逸脱度の差と `pchisq` | 3.1e-12、2.6e-13 |
 | $G^2$、AIC、Freeman–Tukey のカイ二乗。1e-12 より大きい p 値（相対） | `equate::presmoothing(compare = TRUE)` | 5.0e-10、2.4e-11 |
-| 選ばれるモデル: AIC、尤度比の規則（水準 3 つ）、BIC | `equate`（`choose = TRUE`）。R での手計算 | 全ケースで一致 |
+| 選ばれるモデル: AIC、尤度比の規則（水準 3 つ）、BIC、CAIC | `equate`（`choose = TRUE`。CAIC はその列の最小値）。R での手計算 | 全ケースで一致 |
 | Freeman–Tukey 残差 | `kequate::FTres` | 1.4e-10 |
 | 条件つきの平均・分散・歪度・尖度（1 を超える値では相対）: 観測。当てはめ | `kequate::cdist` | 1.3e-13、1.4e-11 |
 
