@@ -575,8 +575,9 @@ Babcock et al. (2012) はこの手法を**内部アンカー**について書い
 いない。flexpyequate は与えられた同時分布に同じ式を当てはめるので、外部アンカーでの結果は論文の
 範囲を超える。それを拒否するかどうかはオーナーの判断が要る点として残す。
 
-**決定**: `method="nominal_weights"`。項目数は `n_items=(K_X, K_Y, K_V)` で渡す。`n_items=None` の
-ときは、それぞれ得点尺度の刻みの数 $(\text{最高点} - \text{最低点})/\delta$ とする。正答数得点
+**決定**: `method=NominalWeights(n_items_x=K_X, n_items_y=K_Y, n_items_anchor=K_V)`（§5）。
+`method="nominal_weights"` は `NominalWeights()` の短縮形。項目数は 3 つとも渡すか、3 つとも省く。
+省いたときは、それぞれ得点尺度の刻みの数 $(\text{最高点} - \text{最低点})/\delta$ とする。正答数得点
 $0, 1, \dots, K$ ならこれは項目数に等しい。`ScoreDistribution` は何項目から作られたかを知らないので、
 それ以外の採点方法では項目数を渡す必要がある。
 
@@ -624,7 +625,7 @@ $$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}.$$
 *中間点。* 等価群と単一群では $(\mu_X, \mu_Y)$、つまり X の平均での平均等化。アンカーテストがある
 とき、Livingston & Kim (2009, p. 336) が提案するのは新版の平均での連鎖線形等化
 $y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]$ で、これが
-`midpoint="chained_linear"` である。ほかの選択肢は Albano (2016) の「Methods for the circle-arc
+`CircleArc(midpoint="chained_linear")` である。ほかの選択肢は Albano (2016) の「Methods for the circle-arc
 function」節と「Chained linear equating」節のもの。
 
 | `midpoint` | $(x_M, y_M)$ |
@@ -633,7 +634,10 @@ function」節と「Chained linear equating」節のもの。
 | `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
 | `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
 
-**決定**: `method="circle_arc"` と `arc="simplified"`（既定）または `"symmetric"`。単純化版は
+**決定**: `method=CircleArc(arc=..., midpoint=..., low_point=..., high_point=...)`（§5）。
+`method="circle_arc"` は `CircleArc()` の短縮形。`arc="simplified"`（既定）または `"symmetric"`。
+`midpoint` は上の表の文字列か、項目数を持つ `NominalWeights` オブジェクト（`"nominal_weights"` は
+`NominalWeights()` の短縮形）。単純化版は
 Livingston & Kim (2009) が提案している版で、Kim & Livingston (2010) は両者の精度の差はごく小さく
 単純化版がわずかに良いと報告している。`equate` の既定でもある。
 
@@ -651,8 +655,8 @@ Livingston & Kim (2009) が提案している版で、Kim & Livingston (2010) �
 `SparseDataWarning` を出す）。実際のテストデータでは中間点は $\ell$ の近くにあり、条件には十分な
 余裕がある。
 
-**決定**: 端点の既定は最低点と最高点、$(x_1, y_1)$ と $(x_J, y_K)$。`low_point=(x, y)` と
-`high_point=(x, y)` で変えられる。$x_L < x_M < x_H$ が必要。Livingston & Kim (2009) では、上端は
+**決定**: 端点の既定は最低点と最高点、$(x_1, y_1)$ と $(x_J, y_K)$。
+`CircleArc(low_point=(x, y), high_point=(x, y))` で変えられる。$x_L < x_M < x_H$ が必要。Livingston & Kim (2009) では、上端は
 取りうる最高点、下端は「意味のある」最低点（多肢選択テストなら当て推量で期待される得点）である。
 したがって**論文の推奨は `low_point=(X の当て推量の期待得点, Y の当て推量の期待得点)`** である。
 下端の既定を取りうる最低点にするのは `equate` に合わせたここでの決定で、`ScoreDistribution` が
@@ -678,7 +682,8 @@ $r^{*2} - y_c^{*2} = h^2$ なのでこれは $y_c^* \pm \sqrt{r^{*2} - d^2}$ に
 $h^2/(2|y_M^*|)$ の 2 数の引き算を避けられる。
 
 **決定**: アンカーテストがあるとき `midpoint` に既定値はない。手法によって中間点が違うので、何を
-選んだかが呼び出しに見えるようにする。Livingston & Kim (2009) の提案は `"chained_linear"` である。`midpoint="levine_observed"` には `anchor` が必要で、
+選んだかが呼び出しに見えるようにする。Livingston & Kim (2009) の提案は `"chained_linear"` である。アンカーテストがないとき、中間点は平均の
+組なので `midpoint` は受け付けない。`midpoint="levine_observed"` には `equate()` の `anchor` が必要。`midpoint="levine_observed"` には `anchor` が必要で、
 `synthetic_weight` は §4.6 と同じように効く。`ddof` はどの中間点にも影響しない（分散は 1 つの母集団
 の中の比としてだけ現れる）。
 
@@ -702,7 +707,7 @@ $$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
 p. 612）。`equate` の恒等関数は 2 つの尺度の端点を通る直線で、
 尺度が一致するときだけ $x$ になる。その連結（linking）の版は扱わない。
 
-**標準誤差。** `standard_error="bootstrap"` は 3 つの手法すべてで使える（端点、`n_items`、
+**標準誤差。** `standard_error="bootstrap"` は 3 つの手法すべてで使える（端点、項目数、
 `identity_weight` はブートストラップ標本を通して固定する）。
 
 **決定**: 解析的な標準誤差も出す。`equate` に比べる相手はなく、論文にも式はない。上の式に
@@ -835,17 +840,38 @@ fe.kernel_equate(smooth_x, smooth_y, kernel="uniform", bandwidth_x=1.0, bandwidt
 fe.penalty_bandwidth(smooth_x, kernel="logistic")
 fe.kernel_equate(smooth_x, smooth_y, bandwidth_method="double_smoothing")  # "rule_of_thumb"、
 ke.kernel, ke.bandwidth_method  # "cross_validation" も
-# 小標本向けの手法（E8）。
-fe.equate(xa, ya, method="nominal_weights")  # K は得点の範囲から
-fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12), synthetic_weight=1.0)
-arc = fe.equate(x, y, method="circle_arc")  # 単純化版、端点は得点の範囲
-arc = fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8.0, 8.0))
-arc.low_point, arc.midpoint, arc.high_point, arc.circle  # circle: center_x, center_y, radius
-fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
+# 小標本向けの手法（E8）。オプションを持つ手法はオブジェクトで指定する。手法名の文字列は、
+# 既定のオプションを持つオブジェクトの短縮形。
+fe.equate(xa, ya, method="nominal_weights", standard_error="analytic")  # fe.NominalWeights()
+items = fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12)
+nw = fe.equate(xa, ya, method=items, synthetic_weight=1.0)
+nw.method, nw.method_options, nw.details  # "nominal_weights", items, NominalWeightsDetails(...)
+arc = fe.equate(x, y, method="circle_arc")  # fe.CircleArc(): 単純化版、端点は尺度の両端
+arc = fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+arc.details.center, arc.details.radius
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+fe.equate(xa, ya, method=fe.CircleArc(midpoint=items))  # 名目重みによる中間点
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # 恒等関数との合成
 fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
 ```
 
+- **決定**（オーナー、2026-12-30）: オプションを持つ手法は frozen dataclass で指定し、オプションのない
+  手法は文字列で指定する。`fe.CircleArc(arc="simplified", midpoint=None, low_point=None,
+  high_point=None)` と `fe.NominalWeights(n_items_x=None, n_items_y=None, n_items_anchor=None)` は
+  keyword-only で、データなしで検査できることは作る時点で検査する（`SpecificationError`）。データに
+  依存することは `equate()` で検査する。理由: 手法に関係ない引数を渡せないようにし、手法を足しても
+  `equate()` のシグネチャを増やさないため。複数の手法にまたがる引数（`ddof`、`synthetic_weight`、
+  `anchor`、`identity_weight`、標準誤差まわりの引数）は `equate()` に残す。**E1〜E7 の引数（`anchor`、
+  `n_replications`、`rng`）と結果フィールドを同じ形に移すかは未決定。**
+- `EquatingResult.method` は常に手法名（文字列）。`method_options` は渡された指定（`CircleArc`、
+  `NominalWeights`。2 つの短縮形の文字列では、それが表すオブジェクト。オプションのない手法では
+  `None`）で、既定値を解決した後の値ではない。`details` は、手法が既定値をデータから解決したあとに
+  使った値を、手法ごとの frozen dataclass で持つ: `CircleArcDetails(arc, midpoint_method, low_point,
+  midpoint, high_point, center, radius, midpoint_details)` と `NominalWeightsDetails(n_items_x,
+  n_items_y, n_items_anchor)`。ほかの手法では `None`。`midpoint_details` は、名目重みによる中間点の
+  `NominalWeightsDetails`。E1〜E7 の結果フィールド（`gamma`、`synthetic_moments`、`anchor` など）と
+  `identity_weight` は結果の本体に残す。
 - データより後ろの引数はすべて keyword-only。選択肢は小文字 snake_case の `Literal` 文字列:
   `method="identity" | "mean" | "linear" | "equipercentile"`（EG・SG）と
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
@@ -861,10 +887,11 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   `rng` を伴う）。`kernel_equate()` の `kernel="gaussian" | "logistic" | "uniform"` と
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"`
   （§4.8、§4.9）。
-- `equate()` の小標本向けの引数（§4.10）: `arc="simplified" | "symmetric"`、
-  `midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
-  "chained_linear"`、`low_point` と `high_point`（`(x, y)` の組）、`n_items=(K_X, K_Y, K_V)`、
-  `identity_weight`。R の名前（`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
+- 小標本向けのオプション（§4.10）: `CircleArc(arc="simplified" | "symmetric",
+  midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
+  "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`、
+  `NominalWeights(n_items_x, n_items_y, n_items_anchor)`、`equate()` の `identity_weight`。R の名前
+  （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
 
 ## 6. 構成
 
@@ -875,6 +902,7 @@ docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
+  methods.py          CircleArc、NominalWeights とその details（オプションを持つ手法）
   _neat.py            アンカーテストつき非等価群の式
   _small_sample.py    円弧等化と名目重みの式
   _standard_errors.py 従来手法のデルタ法による標準誤差
@@ -1125,7 +1153,7 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   1.4e-3）。生成スクリプトは刻み 1e-7 の 5 点差分を使う。
 - **`equate` の名目重み**は、$\gamma$ を項目数の比ではなく最高点の比
   `max(scales(x)) / max(scales(v))` とする。0 から始まる正答数得点では両者は一致する。flexpyequate は
-  項目数（`n_items`）を使い、既定では得点尺度の刻みの数とする。ほかの平均等化と同じく
+  項目数（`NominalWeights`）を使い、既定では得点尺度の刻みの数とする。ほかの平均等化と同じく
   `type = "mean"` の傾きは（Y の得点範囲）/（X の得点範囲）なので、参照値は `sx = 1, sy = 1` を
   指定して生成している。
 - **`equate` のアンカーテストつきの円弧等化**は、中間点を `equate` 自身の合成母集団の平均からとる。

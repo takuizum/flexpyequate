@@ -647,8 +647,9 @@ flexpyequate applies the same formula to whatever joint distributions it is give
 external anchor the result goes beyond the article; whether to refuse that is an open question
 for the owner.
 
-**Decision**: `method="nominal_weights"`. The numbers of items are passed as
-`n_items=(K_X, K_Y, K_V)`. With `n_items=None` each is taken as the number of score steps
+**Decision**: `method=NominalWeights(n_items_x=K_X, n_items_y=K_Y, n_items_anchor=K_V)` (§5);
+`method="nominal_weights"` is short for `NominalWeights()`. The three numbers are given together
+or not at all. When they are not given each is taken as the number of score steps
 $(\text{highest} - \text{lowest possible score})/\delta$ of the scale, which is the number of
 items for number-right scores $0, 1, \dots, K$. A `ScoreDistribution` does not know how many
 items produced it, so for any other scoring the numbers must be given.
@@ -699,7 +700,7 @@ with the sign of $y_M^*$.
 *Middle point.* Equivalent groups and single group: $(\mu_X, \mu_Y)$, that is, mean equating at
 the mean of X. With an anchor test Livingston & Kim (2009, p. 336) propose chained linear
 equating of the mean of the new form, $y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}
-[\mu_1(V) - \mu_2(V)]$: `midpoint="chained_linear"`. The other choices are those of Albano
+[\mu_1(V) - \mu_2(V)]$: `CircleArc(midpoint="chained_linear")`. The other choices are those of Albano
 (2016, sections "Methods for the circle-arc function" and "Chained linear equating"):
 
 | `midpoint` | $(x_M, y_M)$ |
@@ -708,7 +709,10 @@ equating of the mean of the new form, $y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigm
 | `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
 | `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
 
-**Decision**: `method="circle_arc"` with `arc="simplified"` (default) or `"symmetric"`. The
+**Decision**: `method=CircleArc(arc=..., midpoint=..., low_point=..., high_point=...)` (§5);
+`method="circle_arc"` is short for `CircleArc()`. `arc="simplified"` (default) or `"symmetric"`.
+`midpoint` is one of the strings of the table above or a `NominalWeights` object carrying the
+numbers of items (`"nominal_weights"` is short for `NominalWeights()`). The
 simplified form is the one that Livingston & Kim (2009) propose, Kim & Livingston (2010) report
 that the two differ very little in accuracy, with the simplified form slightly better, and it
 is the default of `equate`.
@@ -729,7 +733,7 @@ happens is left out, with a `SparseDataWarning`). With real test data the middle
 to $\ell$ and the condition holds by a wide margin.
 
 **Decision**: the end points default to the lowest and highest possible scores,
-$(x_1, y_1)$ and $(x_J, y_K)$. `low_point=(x, y)` and `high_point=(x, y)` override them.
+$(x_1, y_1)$ and $(x_J, y_K)$. `CircleArc(low_point=(x, y), high_point=(x, y))` overrides them.
 $x_L < x_M < x_H$ is required. In Livingston & Kim (2009) the high point is the highest possible
 score and the low point is the lowest *meaningful* score, for a multiple-choice test the score
 expected by chance; **their recommendation is therefore `low_point=(chance score on X, chance
@@ -760,7 +764,8 @@ $r^{*2} - y_c^{*2} = h^2$, and it avoids subtracting two numbers of size $h^2/(2
 
 **Decision**: with an anchor test there is no default `midpoint`; the methods give different
 middle points and the choice should be visible in the call. The proposal of Livingston & Kim
-(2009) is `"chained_linear"`. `anchor` is required for
+(2009) is `"chained_linear"`. Without an anchor test the middle point is the pair of means and
+a `midpoint` is refused. The `anchor` argument of `equate()` is required for
 `midpoint="levine_observed"` and `synthetic_weight` applies as in §4.6. `ddof` has no effect on
 any middle point (the variances enter as ratios within one population only).
 
@@ -789,7 +794,7 @@ the end points of the two scales and equals $x$ only when the scales coincide; t
 version is not covered.
 
 **Standard errors.** `standard_error="bootstrap"` works for the three methods (the end points,
-`n_items` and `identity_weight` are held fixed over the bootstrap samples).
+the numbers of items and `identity_weight` are held fixed over the bootstrap samples).
 
 **Decision**: analytic standard errors are offered as well. `equate` has none to compare with
 and the articles contain no formula; they follow from the delta method of §4.8 applied to the
@@ -932,17 +937,41 @@ fe.kernel_equate(smooth_x, smooth_y, kernel="uniform", bandwidth_x=1.0, bandwidt
 fe.penalty_bandwidth(smooth_x, kernel="logistic")
 fe.kernel_equate(smooth_x, smooth_y, bandwidth_method="double_smoothing")  # or "rule_of_thumb",
 ke.kernel, ke.bandwidth_method  # "cross_validation"
-# Small-sample methods (E8).
-fe.equate(xa, ya, method="nominal_weights", standard_error="analytic")  # K from the score ranges
-fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12), synthetic_weight=1.0)
-arc = fe.equate(x, y, method="circle_arc")  # simplified arc, end points = score range
-arc = fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8.0, 8.0))
-arc.low_point, arc.midpoint, arc.high_point, arc.circle  # circle: center_x, center_y, radius
-fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
+# Small-sample methods (E8). A method with options is an object; its name is short for the
+# object with default options.
+fe.equate(xa, ya, method="nominal_weights", standard_error="analytic")  # fe.NominalWeights()
+items = fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12)
+nw = fe.equate(xa, ya, method=items, synthetic_weight=1.0)
+nw.method, nw.method_options, nw.details  # "nominal_weights", items, NominalWeightsDetails(...)
+arc = fe.equate(x, y, method="circle_arc")  # fe.CircleArc(): simplified arc, ends of the scales
+arc = fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+arc.details.center, arc.details.radius
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+fe.equate(xa, ya, method=fe.CircleArc(midpoint=items))  # nominal weights middle point
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # synthetic function
 fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
 ```
 
+- **Decision** (owner, 2026-12-30): a method that takes options is specified by a frozen
+  dataclass, a method without options by a string. `fe.CircleArc(arc="simplified", midpoint=None,
+  low_point=None, high_point=None)` and `fe.NominalWeights(n_items_x=None, n_items_y=None,
+  n_items_anchor=None)` are keyword-only and check what can be checked without the data when
+  they are created (`SpecificationError`); what depends on the data is checked in `equate()`.
+  The reasons: an option cannot be passed to a method it does not belong to, and adding a
+  method does not add arguments to `equate()`. Arguments that several methods share
+  (`ddof`, `synthetic_weight`, `anchor`, `identity_weight`, the standard-error arguments) stay
+  on `equate()`. **Whether the arguments of E1–E7 (`anchor`, `n_replications`, `rng`) and the
+  result fields of E1–E7 move to the same form is undecided.**
+- `EquatingResult.method` is always the name of the method (a string). `method_options` is the
+  specification that was passed (`CircleArc`, `NominalWeights`; for the two short strings the
+  object they stand for; `None` for methods without options), not the resolved values.
+  `details` holds what the method used after resolving its defaults from the data, in a frozen
+  dataclass per method: `CircleArcDetails(arc, midpoint_method, low_point, midpoint,
+  high_point, center, radius, midpoint_details)` and `NominalWeightsDetails(n_items_x,
+  n_items_y, n_items_anchor)`; `None` for the other methods. `midpoint_details` is the
+  `NominalWeightsDetails` of a nominal weights middle point. The result fields of E1–E7
+  (`gamma`, `synthetic_moments`, `anchor`, ...) and `identity_weight` stay on the result.
 - All arguments after the data are keyword-only. Options are `Literal` strings in lower
   snake_case: `method="identity" | "mean" | "linear" | "equipercentile"` (EG, SG) and
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
@@ -959,10 +988,11 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   `rng`) for `equate()`; `kernel="gaussian" | "logistic" | "uniform"` and
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"` for
   `kernel_equate()` (§4.8, §4.9).
-- Small-sample options of `equate()` (§4.10): `arc="simplified" | "symmetric"`,
-  `midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
-  "chained_linear"`, `low_point` and `high_point` (pairs `(x, y)`), `n_items=(K_X, K_Y, K_V)`
-  and `identity_weight`. R's names (`simple`, `chainmidp`, `lowp`, `highp`, `wc`) are not used.
+- Small-sample options (§4.10): `CircleArc(arc="simplified" | "symmetric",
+  midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
+  "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`,
+  `NominalWeights(n_items_x, n_items_y, n_items_anchor)`, and `identity_weight` of `equate()`.
+  R's names (`simple`, `chainmidp`, `lowp`, `highp`, `wc`) are not used.
 
 ## 6. Layout
 
@@ -973,6 +1003,7 @@ docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
+  methods.py          CircleArc, NominalWeights and their details (methods with options)
   _neat.py            formulas for non-equivalent groups with an anchor test
   _small_sample.py    circle-arc and nominal weights formulas
   _standard_errors.py delta-method standard errors of the traditional methods
@@ -1241,7 +1272,7 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   with step 1e-7.
 - **`equate`'s nominal weights** take $\gamma$ as the ratio of the highest possible scores,
   `max(scales(x)) / max(scales(v))`, not of the numbers of items. The two agree for number-right
-  scores starting at 0; flexpyequate takes the numbers of items (`n_items`), by default the
+  scores starting at 0; flexpyequate takes the numbers of items (`NominalWeights`), by default the
   number of score steps. As for the other mean equatings, `type = "mean"` has slope
   (range of Y)/(range of X), so the references pass `sx = 1, sy = 1`.
 - **`equate`'s circle-arc equating with an anchor test** takes the middle point from its own
