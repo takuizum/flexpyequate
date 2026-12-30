@@ -163,7 +163,10 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
 - R `equate`'s circle-arc equating returns a curve that misses the end points when the middle
   point is far from the line through them, and (simplified arc) the form-X score itself when
   the middle point lies exactly on that line; flexpyequate raises an error in the first case
-  and returns the line in the second. For nominal weights, `equate` takes the ratio of the
+  and returns the line in the second. Below a low point that is not the bottom of the score
+  scale, flexpyequate follows Livingston & Kim (2009) and joins the low point to the lowest
+  possible scores (and a high point to the highest possible scores); `equate` continues the
+  line through the two end points. For nominal weights, `equate` takes the ratio of the
   highest scores where flexpyequate takes the ratio of the numbers of items (`n_items`); they
   agree for number-right scores.
 
