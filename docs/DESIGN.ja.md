@@ -549,10 +549,10 @@ Andersson & von Davier (2014) の SEE。CB デザインでの経験則。
 ### 4.10 小標本向けの手法（E8）
 
 上の手法には標本が小さすぎるときのための 3 つの手法: 名目重み平均等化、円弧等化、恒等関数との合成
-（synthetic function）。式は Albano (2016) が書き下しているものを使う。同論文はこれらを Babcock,
-Albano & Raymond (2012)、Livingston & Kim (2009, 2010)、Kim, von Davier & Haberman (2008) のものと
-している。**この節を書いた時点で原論文は入手できていない**。Albano (2016) に書かれていない点は、
-以下で「決定」として示す。
+（synthetic function）。式ははじめ Albano (2016) からとり、そのあと**原論文と照合した**（2026-12-30）。
+円弧等化は Livingston & Kim (2009)、その 2 つの版は Kim & Livingston (2010)、名目重み法は Babcock,
+Albano & Raymond (2012)。Kim, von Davier & Haberman (2008) は入手できていない（下の「恒等関数との
+合成」を参照）。論文に書かれていない点は、以下で「決定」として示す。
 
 **名目重み平均等化**（NEAT。Babcock, Albano & Raymond, 2012。Albano, 2016 の「Nominal weights」節）。
 §4.6 の合成母集団での平均等化で、Tucker 法の回帰の傾き $\gamma$ をテストの長さの比に置き換える。
@@ -566,7 +566,14 @@ $\mu_s(Y) = \mu_2(Y) + w_1\gamma_2[\mu_1(V) - \mu_2(V)]$ を使って
 $$e_Y(x) = x - \mu_s(X) + \mu_s(Y).$$
 
 分散も共分散も推定しない。全体のテストとアンカーが同じものを測り、1 項目あたりの難しさが同じで
-あることを仮定している。
+あることを仮定している。これは Babcock et al. (2012) の式 11〜15 である。同論文が提案しているのは
+平均等化の版だけで、合成母集団の重みは標本サイズに比例させることが多いとしている（§4.6 の既定）。
+
+Babcock et al. (2012) はこの手法を**内部アンカー**について書いている。アンカー項目は両方の版に
+含まれ、$K_X$ と $K_Y$ はアンカー項目を含む版全体の項目数で、付録の導出もそれを前提にしている
+（全体得点とアンカー得点の共分散 / アンカー得点の分散 $\approx K_X/K_V$）。外部アンカーは扱って
+いない。flexpyequate は与えられた同時分布に同じ式を当てはめるので、外部アンカーでの結果は論文の
+範囲を超える。それを拒否するかどうかはオーナーの判断が要る点として残す。
 
 **決定**: `method="nominal_weights"`。項目数は `n_items=(K_X, K_Y, K_V)` で渡す。`n_items=None` の
 ときは、それぞれ得点尺度の刻みの数 $(\text{最高点} - \text{最低点})/\delta$ とする。正答数得点
@@ -576,7 +583,12 @@ $0, 1, \dots, K$ ならこれは項目数に等しい。`ScoreDistribution` は�
 **決定**: 平均等化の版だけを扱う。`equate` には線形の版（名目の $\gamma$ を入れた §4.6 の合成母集団
 の標準偏差を使う）もあるが、Babcock et al. (2012) が提案したものではないので扱わない。
 
-**円弧等化**（Livingston & Kim, 2009。Albano, 2016 の「Circle-arc functions」節）。等化関数は 3 点を
+**円弧等化**（Livingston & Kim, 2009。Kim & Livingston, 2010。Albano, 2016 の「Circle-arc functions」
+節）。Livingston & Kim (2009, pp. 334–336) が式を与えているのは下の単純化版である（$L(x)$、
+$y^* = y - L(x)$、$x_c$、$y_c$、$r$、符号の規則）。3 点を通る円そのものを使う案は「可能」と述べる
+だけである。「symmetric」「simplified」の名前は Kim & Livingston (2010, p. 287) によるもので、同論文は
+この 2 つが Livingston & Kim (2008) の ETS 報告の「Method 1」「Method 2」に当たると述べている。下の
+対称版の式は、3 点を通る円という定義からここで導いたものである。等化関数は 3 点を
 通る円の弧である。あらかじめ決めておく下端 $(x_L, y_L)$ と上端 $(x_H, y_H)$、データから推定する
 中間点 $(x_M, y_M)$。2 つの端点を通る直線を
 
@@ -610,8 +622,10 @@ $$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}.$$
 符号は $y_M^*$ の符号。
 
 *中間点。* 等価群と単一群では $(\mu_X, \mu_Y)$、つまり X の平均での平均等化。アンカーテストがある
-ときは `midpoint` で指定した手法で求める（Albano, 2016 の「Methods for the circle-arc function」節と
-「Chained linear equating」節）。
+とき、Livingston & Kim (2009, p. 336) が提案するのは新版の平均での連鎖線形等化
+$y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]$ で、これが
+`midpoint="chained_linear"` である。ほかの選択肢は Albano (2016) の「Methods for the circle-arc
+function」節と「Chained linear equating」節のもの。
 
 | `midpoint` | $(x_M, y_M)$ |
 |---|---|
@@ -619,7 +633,9 @@ $$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}.$$
 | `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
 | `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
 
-**決定**: `method="circle_arc"` と `arc="simplified"`（既定。`equate` と同じ）または `"symmetric"`。
+**決定**: `method="circle_arc"` と `arc="simplified"`（既定）または `"symmetric"`。単純化版は
+Livingston & Kim (2009) が提案している版で、Kim & Livingston (2010) は両者の精度の差はごく小さく
+単純化版がわずかに良いと報告している。`equate` の既定でもある。
 
 **決定**: 端点を通らない弧はエラーにする。どちらの式も円の半分（$y_c \pm \sqrt{\cdot}$）をとるので、
 その半円が両端点を含むのは、中間点が $\ell$ から離れすぎていないときだけである。
@@ -630,16 +646,28 @@ $$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}.$$
 - 対称版: $\pm(y_L - y_c) \ge 0$ かつ $\pm(y_H - y_c) \ge 0$。
 
 そうでないとき、式は端点の一方または両方を通らない曲線を返す（$x_L$ で $y_L$ でなく $2y_c - y_L$ に
-なる）。Albano (2016) はこの条件に触れておらず、`equate` はその曲線を返す。ここでは
+なる）。論文はこの条件に触れておらず、`equate` はその曲線を返す。ここでは
 `SpecificationError` を投げる（ブートストラップ標本で起きたときはその標本を除き、
 `SparseDataWarning` を出す）。実際のテストデータでは中間点は $\ell$ の近くにあり、条件には十分な
 余裕がある。
 
 **決定**: 端点の既定は最低点と最高点、$(x_1, y_1)$ と $(x_J, y_K)$。`low_point=(x, y)` と
-`high_point=(x, y)` で変えられる（たとえば当て推量で期待される得点）。$x_L < x_M < x_H$ が必要。
+`high_point=(x, y)` で変えられる。$x_L < x_M < x_H$ が必要。Livingston & Kim (2009) では、上端は
+取りうる最高点、下端は「意味のある」最低点（多肢選択テストなら当て推量で期待される得点）である。
+したがって**論文の推奨は `low_point=(X の当て推量の期待得点, Y の当て推量の期待得点)`** である。
+下端の既定を取りうる最低点にするのは `equate` に合わせたここでの決定で、`ScoreDistribution` が
+当て推量の期待得点を知らないためである。
 
-**決定**: $[x_L, x_H]$ の外の得点（端点を指定したときだけ起こる）は直線 $\ell$ で等化する。そこで
-どうするかは Albano (2016) に書かれていない。`equate` はこうしており、端点で連続になる。
+**決定**: 下端より下の得点は、取りうる最低点 $(x_1, y_1)$ と下端を結ぶ直線で等化する。
+
+$$e_Y(x) = y_1 + \frac{y_L - y_1}{x_L - x_1}\,(x - x_1), \qquad x < x_L.$$
+
+これは Livingston & Kim (2009, p. 332) の定めである（弧の下端を、2 つの版の取りうる最低点を表す点と
+線分で結ぶ）。上端より上の得点は、上端と取りうる最高点 $(x_J, y_K)$ を結ぶ直線で等化する。
+**論文にこの場合の記述はない**（論文の上端は常に取りうる最高点である）。対称性からここで決めた。
+どちらも端点で連続で、4 つの点がすべて固定なので標準誤差はそこで 0 になる。端点を得点尺度の外に
+指定したときは結ぶ相手がないので、$\ell$ を延長する。`equate` は両側とも $\ell$ を延長する（§7 の
+既知の違い）。
 
 **決定**: 中間点が $\ell$ の上にあるとき（$1$ と $|y_H - y_L|$ の大きいほうの $10^{-12}$ 倍以内）は
 円が退化するので、等化関数は $\ell$ そのものとする。
@@ -650,13 +678,16 @@ $r^{*2} - y_c^{*2} = h^2$ なのでこれは $y_c^* \pm \sqrt{r^{*2} - d^2}$ に
 $h^2/(2|y_M^*|)$ の 2 数の引き算を避けられる。
 
 **決定**: アンカーテストがあるとき `midpoint` に既定値はない。手法によって中間点が違うので、何を
-選んだかが呼び出しに見えるようにする。`midpoint="levine_observed"` には `anchor` が必要で、
+選んだかが呼び出しに見えるようにする。Livingston & Kim (2009) の提案は `"chained_linear"` である。`midpoint="levine_observed"` には `anchor` が必要で、
 `synthetic_weight` は §4.6 と同じように効く。`ddof` はどの中間点にも影響しない（分散は 1 つの母集団
 の中の比としてだけ現れる）。
 
 **恒等関数との合成**（synthetic function。Kim, von Davier & Haberman, 2008。Albano, 2016 の
-「Composite functions」節の合成関数で、2 つの成分の一方を恒等関数にしたもの）。等化関数と恒等関数の
-加重平均。
+「Composite functions」節の合成関数で、2 つの成分の一方を恒等関数にしたもの）。**原論文は入手できて
+おらず、照合していない。** 式は二次的な記述とは一致する: Babcock et al. (2012, 式 10) の
+$\mathrm{Syn} = w\,e + (1 - w)\,\mathrm{ID}$、Livingston & Kim (2009, 表 1) の「連鎖線形等化と
+恒等関数の平均」。重みの向きに注意: `identity_weight` $w_I$ は恒等関数の側の重みで、Babcock et al. の
+$w$ は等化関数の側の重みである（$w = 1 - w_I$）。等化関数と恒等関数の加重平均。
 
 $$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
 
@@ -667,14 +698,17 @@ $$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
 `synthetic_weight` がすでに合成母集団の意味で使っているから。`None`（既定）は平均をとらない。
 `0.0` は同じ等化後得点を返す。
 
-**決定**: 恒等関数は §4.2 と同じ $e(x) = x$。`equate` の恒等関数は 2 つの尺度の端点を通る直線で、
+**決定**: 恒等関数は §4.2 と同じ $e(x) = x$（「同じ観測得点を等価とみなす」。Babcock et al., 2012,
+p. 612）。`equate` の恒等関数は 2 つの尺度の端点を通る直線で、
 尺度が一致するときだけ $x$ になる。その連結（linking）の版は扱わない。
 
 **標準誤差。** `standard_error="bootstrap"` は 3 つの手法すべてで使える（端点、`n_items`、
 `identity_weight` はブートストラップ標本を通して固定する）。
 
-**決定**: 解析的な標準誤差も出す。`equate` に比べる相手はなく、文献から式をとってもいない。上の式に
-§4.8 のデルタ法を当てはめて導いたもので、理論値で検証する（§7 のケース T1〜T3）。
+**決定**: 解析的な標準誤差も出す。`equate` に比べる相手はなく、論文にも式はない。上の式に
+§4.8 のデルタ法を当てはめて導いたもので、理論値で検証する（§7 のケース T1〜T3）。Livingston & Kim
+(2009, p. 340) は、円弧等化の反復間の標準偏差が端点に近づくと 0 に減ると述べており、下の式の
+振る舞いと合う。
 
 *名目重み。* $c = w_2\gamma_1 + w_1\gamma_2$ は定数なので、等化後得点は 4 つの標本平均の 1 次式
 $e_Y(x) = x - [\bar X_1 - c\,\bar V_1] + [\bar Y_2 - c\,\bar V_2]$ になる。したがって分散は（分散・
@@ -729,8 +763,9 @@ $$\mathrm{SE}[(1 - w_I)\,\hat e_Y(x) + w_I x] = (1 - w_I)\,\mathrm{SE}[\hat e_Y(
 
 **扱わないもの**: 名目重み法の線形の版。複数のアンカーテスト。`equate` の一般線形関数
 （general linear）。線形関数の平均についての Holland & Strawderman (2011) の対称な重み。恒等関数と
-複数の等化関数の平均（E10 の合成関数で扱う予定）。これらを E8 に入れなかったのは、範囲の問題か、
-原論文を入手できなかったためで、R に照合先がないからではない。頻度推定による中間点は別の選択肢に
+複数の等化関数の平均（E10 の合成関数で扱う予定）。新版の標本のほうが参照版の標本より大きいときの、
+Livingston & Kim (2009, p. 337) の代わりの中間点（$y_M$ を参照版の平均とし、$x_M$ を連鎖線形等化で
+求める）。これらを E8 に入れなかったのは範囲の問題で、R に照合先がないからではない。頻度推定による中間点は別の選択肢に
 しない。その合成母集団の平均は `"braun_holland"` のものと同じである。
 
 ## 5. 公開 API のスケッチ
@@ -901,6 +936,7 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | T1 | 名目重み平均等化の解析的な標準誤差（合成母集団の重み 3 通り、`ddof` 0 と 1） | R に照合先なし。閉じた式（4 つの標本平均の和の分散）。すべてのセル確率についての数値微分で書き下したデルタ法。既知の母集団からのシミュレーション（4000 標本）。ブートストラップ | 理論値 | E8 |
 | T2 | 円弧等化（単純化版・対称版）の解析的な標準誤差。EG、SG、6 通りの中間点の手法による NEAT | R に照合先なし。弧の微分を差分と比較、中間点での値（$g = (-e'(x_M), 1)$）、端点での値（0）、中間点が直線上にある極限。EG の閉じた式。すべてのセル確率についての数値微分で書き下したデルタ法。$\mathrm{SE} \propto N^{-1/2}$。既知の母集団からのシミュレーション（3000 標本）。ブートストラップ | 理論値 | E8 |
 | T3 | `identity_weight`（0、0.25、0.9、1）を指定したときの解析的な標準誤差。解析的な標準誤差がある手法すべて | R に照合先なし。厳密な恒等式 $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$。セル確率についてのデルタ法。ブートストラップ | 理論値 | E8 |
+| T4 | 円弧等化: Livingston & Kim (2009, pp. 334–336) の数値例（端点 (5, 5)・(20, 20)、中間点 (12, 14)）。端点の外の得点（端点を得点の範囲の内側に指定したとき） | これらに R の照合先なし。文献: 変換後の点 (5, 0)・(12, 2)・(20, 0)、中心 (12.5, −13)、半径 $\sqrt{225.25}$。端点の外: §4.10 の直線を R で書き下したもの（`independent`）と、単体テストでの手計算。`equate` と一致するのは尺度の端が $\ell$ 上にあるときだけ | 理論値 | E8 |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1096,6 +1132,12 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   `method = "braun/holland"` では上に書いた実質的な重みが入る。`method = "frequency estimation"` は
   バージョン 2.0.9 ではエラーで止まり、ここでは `midpoint` に含めていない。`chainmidp = "mean"` が
   `midpoint="chained_mean"`、`chainmidp = "linear"` が `"chained_linear"` にあたる。
+- **端点の外で `equate` は端点を結ぶ直線 $\ell$ を延長する。** flexpyequate は下端を取りうる最低点と
+  （Livingston & Kim, 2009, p. 332）、上端を取りうる最高点と結ぶ（§4.10）。尺度の端が $\ell$ の上に
+  あれば両者は一致する（下端を (6, 7)、上端を尺度の上端にした参照ケースがそうである）。30 項目と
+  35 項目の版で端点を (6, 7) と (28, 33) にしたケースでは、得点 0〜5 と 29〜30 で違い、差は最大
+  0.36（$x = 30$ で `equate` は 35.36 と最高点を超え、flexpyequate は 35）。そこでは `equate` との
+  比較を端点の間の得点に限り、残りは独立 R 実装と比べる。
 - **`equate` の円弧は検査されていない。** 中間点が端点を結ぶ直線から離れすぎているとき（§4.10）、
   `equate` は端点を通らないほうの半円を返す。3 点が $(0, 0)$、$(2, 9)$、$(10, 10)$ のとき、$x = 0$ で
   4.71（単純化版）、6.43（対称版）になる。flexpyequate は `SpecificationError` を投げる。中間点が
@@ -1153,13 +1195,15 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
 - González, J. (2014). SNSequate: Standard and nonstandard statistical models and methods for test
   equating. *Journal of Statistical Software, 59*(7).
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
-  very small samples. *Educational and Psychological Measurement, 72*, 608–628. （未入手。Albano, 2016 を通じて引用）
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628. （照合済み、2026-12-30）
 - Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
   In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
   (pp. 89–107). Springer. （未入手。Albano, 2016 を通じて引用）
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
   linking function. *Journal of Educational Measurement, 45*, 325–342. （未入手。Albano, 2016 を通じて引用）
+- Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+  common-item design. *Journal of Educational Measurement, 47*, 286–298. （照合済み、2026-12-30）
+- Livingston, S. A., & Kim, S. (2008). *Small-sample equating by the circle-arc method* (ETS
+  Research Report). Educational Testing Service. （未入手。Kim & Livingston, 2010 を通じて引用）
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
-  *Journal of Educational Measurement, 46*, 330–343. （未入手。Albano, 2016 を通じて引用）
-- Livingston, S. A., & Kim, S. (2010). Random-groups equating with samples of 50 to 400 test
-  takers. *Journal of Educational Measurement, 47*, 175–185. （未入手。Albano, 2016 を通じて引用）
+  *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）

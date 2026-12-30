@@ -615,11 +615,12 @@ rule of thumb for the counterbalanced design.
 ### 4.10 Small-sample methods (E8)
 
 Three methods meant for samples too small for the methods above: nominal weights mean
-equating, circle-arc equating and the synthetic function. The formulas are those written out by
-Albano (2016), who attributes them to Babcock, Albano & Raymond (2012), Livingston & Kim (2009,
-2010) and Kim, von Davier & Haberman (2008). **The original articles were not available when
-this section was written**; anything that Albano (2016) does not state is marked as a decision
-below.
+equating, circle-arc equating and the synthetic function. The formulas were first taken from
+Albano (2016) and then **checked against the original articles** (2026-12-30): Livingston & Kim
+(2009) for circle-arc equating, Kim & Livingston (2010) for its two forms, and Babcock, Albano &
+Raymond (2012) for the nominal weights method. Kim, von Davier & Haberman (2008) was not
+available (see the synthetic function below). Anything that the articles do not state is marked
+as a decision.
 
 **Nominal weights mean equating** (NEAT; Babcock, Albano & Raymond, 2012; Albano, 2016, section "Nominal weights").
 Mean equating in the synthetic population of §4.6 in which the regression slopes $\gamma$ of the
@@ -634,7 +635,17 @@ $\mu_s(Y) = \mu_2(Y) + w_1\gamma_2[\mu_1(V) - \mu_2(V)]$ as in §4.6,
 $$e_Y(x) = x - \mu_s(X) + \mu_s(Y).$$
 
 No variance or covariance is estimated; the assumption is that total and anchor test measure
-the same thing with the same difficulty per item.
+the same thing with the same difficulty per item. These are equations 11 to 15 of Babcock et
+al. (2012), who propose the mean version only and say that the synthetic weights are usually
+taken proportional to the sample sizes (the default of §4.6).
+
+Babcock et al. (2012) write the method for an **internal anchor**: the anchor items are part of
+both forms, $K_X$ and $K_Y$ count all items of a form including the anchor items, and the
+derivation in their appendix rests on it (covariance of total and anchor score over the
+variance of the anchor score $\approx K_X/K_V$). They do not treat an external anchor.
+flexpyequate applies the same formula to whatever joint distributions it is given, so with an
+external anchor the result goes beyond the article; whether to refuse that is an open question
+for the owner.
 
 **Decision**: `method="nominal_weights"`. The numbers of items are passed as
 `n_items=(K_X, K_Y, K_V)`. With `n_items=None` each is taken as the number of score steps
@@ -646,7 +657,13 @@ items produced it, so for any other scoring the numbers must be given.
 standard deviations of §4.6 with the nominal $\gamma$); it is not what Babcock et al. (2012)
 proposed and is not covered.
 
-**Circle-arc equating** (Livingston & Kim, 2009; Albano, 2016, section "Circle-arc functions"). The equating
+**Circle-arc equating** (Livingston & Kim, 2009; Kim & Livingston, 2010; Albano, 2016, section
+"Circle-arc functions"). Livingston & Kim (2009, pp. 334–336) give the formulas of the
+simplified form below ($L(x)$, $y^* = y - L(x)$, $x_c$, $y_c$, $r$ and the rule for the sign);
+they mention using the circle through the three points itself only as a possibility. The names
+"symmetric" and "simplified" are those of Kim & Livingston (2010, p. 287), who identify the two
+with Method 1 and Method 2 of the ETS report of Livingston & Kim (2008). The symmetric formulas
+below are derived here from that definition, the circle through the three points. The equating
 function is an arc of a circle through three points: a low point $(x_L, y_L)$ and a high point
 $(x_H, y_H)$ fixed in advance, and a middle point $(x_M, y_M)$ estimated from the data. Let
 
@@ -680,8 +697,10 @@ $$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2},$$
 with the sign of $y_M^*$.
 
 *Middle point.* Equivalent groups and single group: $(\mu_X, \mu_Y)$, that is, mean equating at
-the mean of X. With an anchor test the method named by `midpoint` supplies it (Albano, 2016,
-sections "Methods for the circle-arc function" and "Chained linear equating"):
+the mean of X. With an anchor test Livingston & Kim (2009, p. 336) propose chained linear
+equating of the mean of the new form, $y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}
+[\mu_1(V) - \mu_2(V)]$: `midpoint="chained_linear"`. The other choices are those of Albano
+(2016, sections "Methods for the circle-arc function" and "Chained linear equating"):
 
 | `midpoint` | $(x_M, y_M)$ |
 |---|---|
@@ -689,8 +708,10 @@ sections "Methods for the circle-arc function" and "Chained linear equating"):
 | `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
 | `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
 
-**Decision**: `method="circle_arc"` with `arc="simplified"` (default, as in `equate`) or
-`"symmetric"`.
+**Decision**: `method="circle_arc"` with `arc="simplified"` (default) or `"symmetric"`. The
+simplified form is the one that Livingston & Kim (2009) propose, Kim & Livingston (2010) report
+that the two differ very little in accuracy, with the simplified form slightly better, and it
+is the default of `equate`.
 
 **Decision**: an arc that does not pass through its end points is an error. Both formulas take
 one half of a circle ($y_c \pm \sqrt{\cdot}$), and that half contains both end points only if
@@ -702,18 +723,32 @@ the middle point is not too far from $\ell$:
 - symmetric: $\pm(y_L - y_c) \ge 0$ and $\pm(y_H - y_c) \ge 0$.
 
 Otherwise the formula returns a curve that misses one or both end points (at $x_L$ it gives
-$2y_c - y_L$ instead of $y_L$). Albano (2016) does not mention the condition and `equate`
+$2y_c - y_L$ instead of $y_L$). The articles do not mention the condition and `equate`
 returns that curve; here `SpecificationError` is raised (and a bootstrap sample in which it
 happens is left out, with a `SparseDataWarning`). With real test data the middle point is close
 to $\ell$ and the condition holds by a wide margin.
 
 **Decision**: the end points default to the lowest and highest possible scores,
-$(x_1, y_1)$ and $(x_J, y_K)$. `low_point=(x, y)` and `high_point=(x, y)` override them, for
-example with the scores expected by chance. $x_L < x_M < x_H$ is required.
+$(x_1, y_1)$ and $(x_J, y_K)$. `low_point=(x, y)` and `high_point=(x, y)` override them.
+$x_L < x_M < x_H$ is required. In Livingston & Kim (2009) the high point is the highest possible
+score and the low point is the lowest *meaningful* score, for a multiple-choice test the score
+expected by chance; **their recommendation is therefore `low_point=(chance score on X, chance
+score on Y)`**. Defaulting the low point to the lowest possible score follows `equate` and is a
+decision made here, because a `ScoreDistribution` does not know the chance score.
 
-**Decision**: scores outside $[x_L, x_H]$ (possible only with a custom end point) are equated by
-the line $\ell$. Albano (2016) does not say what to do there; this is what `equate` does, and it
-is continuous at the end points.
+**Decision**: scores below the low point are equated by the line that joins the lowest possible
+scores $(x_1, y_1)$ to the low point,
+
+$$e_Y(x) = y_1 + \frac{y_L - y_1}{x_L - x_1}\,(x - x_1), \qquad x < x_L,$$
+
+as Livingston & Kim (2009, p. 332) prescribe ("connect the lower end of the arc to the point
+representing the minimum possible scores on the two forms by a line segment"). Scores above the
+high point are equated by the line that joins the high point to the highest possible scores
+$(x_J, y_K)$. **The article has no such case** (its high point is always the highest possible
+score); the rule is chosen here by symmetry. Both are continuous at the end points, and the
+standard errors are zero there because all four points are fixed. If an end point is given
+outside the score scale there is nothing to join it to and $\ell$ is continued. `equate`
+continues $\ell$ on both sides instead (§7, known differences).
 
 **Decision**: when the middle point lies on $\ell$ (to within $10^{-12}$ times the larger of
 $1$ and $|y_H - y_L|$) the circle degenerates and the equating function is $\ell$ itself.
@@ -724,13 +759,19 @@ $d = x - x_c^*$. Under the condition above this equals $y_c^* \pm \sqrt{r^{*2} -
 $r^{*2} - y_c^{*2} = h^2$, and it avoids subtracting two numbers of size $h^2/(2|y_M^*|)$.
 
 **Decision**: with an anchor test there is no default `midpoint`; the methods give different
-middle points and the choice should be visible in the call. `anchor` is required for
+middle points and the choice should be visible in the call. The proposal of Livingston & Kim
+(2009) is `"chained_linear"`. `anchor` is required for
 `midpoint="levine_observed"` and `synthetic_weight` applies as in §4.6. `ddof` has no effect on
 any middle point (the variances enter as ratios within one population only).
 
 **Synthetic function** (Kim, von Davier & Haberman, 2008; the composite function of Albano,
-2016, section "Composite functions", with the identity as one of two components). A weighted average of an equating
-function and the identity,
+2016, section "Composite functions", with the identity as one of two components). **The
+original article was not available and has not been checked.** The formula agrees with the
+secondary descriptions: Babcock et al. (2012, eq. 10), $\mathrm{Syn} = w\,e + (1 - w)\,
+\mathrm{ID}$, and Livingston & Kim (2009, Table 1), the average of chained linear equating and
+the identity. Note the direction of the weight: `identity_weight` $w_I$ is the weight of the
+identity, Babcock et al.'s $w$ is the weight of the equating function, $w = 1 - w_I$. A
+weighted average of an equating function and the identity,
 
 $$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
 
@@ -742,7 +783,8 @@ method, so that the bootstrap resamples the whole procedure. The name avoids "sy
 `synthetic_weight` already uses for the synthetic population. `None` (default) means no
 averaging; `0.0` gives the same equated scores.
 
-**Decision**: the identity is $e(x) = x$, as in §4.2. `equate`'s identity is the line through
+**Decision**: the identity is $e(x) = x$, as in §4.2 ("treat equal observed scores as
+equivalent", Babcock et al., 2012, p. 612). `equate`'s identity is the line through
 the end points of the two scales and equals $x$ only when the scales coincide; that linking
 version is not covered.
 
@@ -750,8 +792,10 @@ version is not covered.
 `n_items` and `identity_weight` are held fixed over the bootstrap samples).
 
 **Decision**: analytic standard errors are offered as well. `equate` has none to compare with
-and no formula was taken from the literature; they follow from the delta method of §4.8 applied
-to the formulas above, and are validated against theory (§7, cases T1–T3).
+and the articles contain no formula; they follow from the delta method of §4.8 applied to the
+formulas above, and are validated against theory (§7, cases T1–T3). Livingston & Kim (2009,
+p. 340) observe that the standard deviation of circle-arc equating over replications decreases
+to zero towards the end points, which is the behavior of the formula below.
 
 *Nominal weights.* With $c = w_2\gamma_1 + w_1\gamma_2$ constant, the equated score is linear
 in four sample means,
@@ -814,8 +858,10 @@ $$\mathrm{SE}[(1 - w_I)\,\hat e_Y(x) + w_I x] = (1 - w_I)\,\mathrm{SE}[\hat e_Y(
 **Not covered**: the linear version of the nominal weights method; multiple anchor tests;
 `equate`'s general linear function; the symmetric weights of Holland & Strawderman (2011) for
 averages of linear functions; averages of more than one equating function with the identity
-(planned with the composite functions of E10). These were left out of E8 as a matter of scope
-or because the original articles were not available, not for want of an R reference. A
+(planned with the composite functions of E10); the alternative middle point of Livingston & Kim
+(2009, p. 337) for a new-form sample that is larger than the reference-form sample ($y_M$ the
+mean of the reference form, $x_M$ by chained linear equating). These were left out of E8 as a
+matter of scope, not for want of an R reference. A
 frequency-estimation middle point is not a separate option: its synthetic means are those of
 `"braun_holland"`.
 
@@ -989,6 +1035,7 @@ those must be generated first.
 | T1 | Analytic standard error of nominal weights mean equating (three synthetic weights, `ddof` 0 and 1) | No R reference. Closed form: variance of a sum of four sample means; the delta method written out with numerical derivatives over all cell probabilities; simulation from known populations (4000 samples); bootstrap | Theory | E8 |
 | T2 | Analytic standard error of circle-arc equating, simplified and symmetric: EG, SG, and NEAT with the six middle-point methods | No R reference. Derivative of the arc against finite differences, at the middle point ($g = (-e'(x_M), 1)$), at the end points (zero) and in the limit of a middle point on the line; closed form for EG; the delta method written out with numerical derivatives over all cell probabilities; $\mathrm{SE} \propto N^{-1/2}$; simulation from known populations (3000 samples); bootstrap | Theory | E8 |
 | T3 | Analytic standard error with `identity_weight` (0, 0.25, 0.9, 1) for every method that has one | No R reference. Exact identity $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$; the delta method on the cells; bootstrap | Theory | E8 |
+| T4 | Circle-arc equating: the numerical example of Livingston & Kim (2009, pp. 334–336), end points (5, 5) and (20, 20), middle point (12, 14); scores outside the end points (custom end points inside the score range) | No R reference for these. Literature: transformed points (5, 0), (12, 2), (20, 0), center (12.5, −13), radius $\sqrt{225.25}$. Outside the end points: the lines of §4.10 written out in R (`independent`) and by hand in unit tests; `equate` agrees only where the scale ends lie on $\ell$ | Theory | E8 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1202,6 +1249,15 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   above. `method = "frequency estimation"` stops with an error in version 2.0.9 and is not a
   `midpoint` here. `chainmidp = "mean"` is `midpoint="chained_mean"`, `chainmidp = "linear"` is
   `"chained_linear"`.
+- **Outside the end points `equate` continues the line $\ell$ through them**; flexpyequate joins
+  the low point to the lowest possible scores (Livingston & Kim, 2009, p. 332) and the high
+  point to the highest possible scores (§4.10). The two agree when those scale ends lie on
+  $\ell$, as in the reference case with the low point at (6, 7) and the high point at the top
+  of the scale. In the case with end points (6, 7) and (28, 33) on forms of 30 and 35 items
+  they differ at the scores 0–5 and 29–30, by up to 0.36 (at $x = 30$: `equate` 35.36, above the
+  highest possible score; flexpyequate 35). There the comparison with `equate` is limited to
+  the scores between the end points and the rest is compared with the independent R
+  implementation.
 - **`equate`'s circle arc is not checked.** When the middle point is too far from the line
   through the end points (§4.10) `equate` returns the half-circle that misses the end points:
   with the points $(0, 0)$, $(2, 9)$, $(10, 10)$ it gives 4.71 (simplified) and 6.43 (symmetric)
@@ -1263,13 +1319,16 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 - González, J. (2014). SNSequate: Standard and nonstandard statistical models and methods for test
   equating. *Journal of Statistical Software, 59*(7).
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
-  very small samples. *Educational and Psychological Measurement, 72*, 608–628. (Not consulted; cited through Albano, 2016.)
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628. (Checked, 2026-12-30.)
 - Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
   In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
   (pp. 89–107). Springer. (Not consulted; cited through Albano, 2016.)
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
   linking function. *Journal of Educational Measurement, 45*, 325–342. (Not consulted; cited through Albano, 2016.)
+- Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+  common-item design. *Journal of Educational Measurement, 47*, 286–298. (Checked, 2026-12-30.)
+- Livingston, S. A., & Kim, S. (2008). *Small-sample equating by the circle-arc method* (ETS
+  Research Report). Educational Testing Service. (Not consulted; cited through Kim &
+  Livingston, 2010.)
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
-  *Journal of Educational Measurement, 46*, 330–343. (Not consulted; cited through Albano, 2016.)
-- Livingston, S. A., & Kim, S. (2010). Random-groups equating with samples of 50 to 400 test
-  takers. *Journal of Educational Measurement, 47*, 175–185. (Not consulted; cited through Albano, 2016.)
+  *Journal of Educational Measurement, 46*, 330–343. (Checked, 2026-12-30.)
