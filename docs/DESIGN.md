@@ -1083,7 +1083,7 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   and `seed()` work as before and issue a `DeprecationWarning` that names the replacement.
   Giving the old and the new form together (`LevineObserved(...)` with `anchor=`,
   `Bootstrap(...)` with `rng=` or `n_replications=`) is a `SpecificationError`. They are
-  removed in 0.3.0. One minor version is enough because the library is at 0.x with one
+  removed in 0.3.0 (schedule confirmed by the owner, 2026-12-30). One minor version is enough because the library is at 0.x with one
   release so far, and every replacement is a mechanical rewrite of the call.
 - `seed()` is renamed `standard_error_of_difference()`: `seed` reads as the seed of a random
   number generator. The column `seed` of the returned table keeps its name (the abbreviation

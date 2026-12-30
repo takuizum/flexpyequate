@@ -972,7 +972,7 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   `standard_error` は文字列のまま（`Bootstrap` なら `"bootstrap"`）。
 - **非推奨。** 0.2.0 では、旧い引数、文字列 `"bootstrap"`、旧い結果フィールド、`seed()` は従来どおり動き、
   置き換え先を示す `DeprecationWarning` を出す。旧い形と新しい形を同時に渡す（`LevineObserved(...)` と
-  `anchor=`、`Bootstrap(...)` と `rng=` または `n_replications=`）と `SpecificationError`。0.3.0 で削除する。
+  `anchor=`、`Bootstrap(...)` と `rng=` または `n_replications=`）と `SpecificationError`。0.3.0 で削除する（この時期はオーナーが確定、2026-12-30）。
   マイナーバージョン 1 つで足りるとした理由: ライブラリは 0.x でリリースはまだ 1 回であり、置き換えはどれも
   呼び出しの機械的な書き換えで済む。
 - `seed()` を `standard_error_of_difference()` に改名する。`seed` は乱数のシードと読めるため。返す表の列
