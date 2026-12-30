@@ -2,8 +2,9 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.6 (2026-12-30). Milestones E1–E7 are implemented and validated against R
-> (§7), and so is E8 (§4.10). Decisions are marked "Decision".
+> Status: draft v0.7 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> (§7), and so is E8 (§4.10); the analytic standard errors of E8, for which R has no reference,
+> are validated against theory (§7). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -12,7 +13,8 @@ English | [日本語](DESIGN.ja.md)
   find the function $e_Y(x)$ that puts form-X scores on the form-Y scale.
 - Cover the observed-score methods of Kolen & Brennan (2014) and the kernel method of von Davier,
   Holland & Thayer (2004), each implemented from the published formulas and checked numerically
-  against R (`equate`, `kequate`, `SNSequate`).
+  against R (`equate`, `kequate`, `SNSequate`) or, where R has no reference, against theory
+  (principle 1).
 - A light distribution: NumPy, SciPy and pandas only.
 
 ### Non-goals
@@ -23,8 +25,20 @@ English | [日本語](DESIGN.ja.md)
 - Reproducing the argument names or object structure of the R packages.
 
 ### Principles (shared with flexpyirt)
-1. Correctness over speed over number of features. A method is "done" when its comparison test
-   against an R reference passes; only validated methods appear in the README.
+1. Correctness over speed over number of features. A method is "done" when its validation
+   tests pass; only validated methods appear in the README.
+
+   **Decision** (owner, 2026-12-30): there are two kinds of validation.
+   - *R comparison*: a numerical comparison with an R reference. Required whenever R
+     (`equate`, `kequate`, `SNSequate`) has a reference for the quantity.
+   - *Theory and synthetic data*: where R has no reference, a feature may still be implemented
+     if it can be tested against theoretical values (closed forms, known special cases and
+     limits, numerical examples in the literature) or on synthetic data (an independent
+     computation of the same quantity, simulation from a known population).
+
+   What does not change: a formula that cannot be established, because the literature is not
+   available, is not written from a guess. §7 records for every case which kind of validation
+   it was completed with; the README lists the validated methods without saying which kind.
 2. Formulas first: the code is written from the formulas in §4, and the R packages are reference
    values only. Where an R package deviates from the published formula, the deviation is recorded
    in §7 and the published formula wins.
@@ -733,14 +747,77 @@ the end points of the two scales and equals $x$ only when the scales coincide; t
 version is not covered.
 
 **Standard errors.** `standard_error="bootstrap"` works for the three methods (the end points,
-`n_items` and `identity_weight` are held fixed over the bootstrap samples). No analytic standard
-error is offered for `"nominal_weights"`, for `"circle_arc"`, or when `identity_weight` is
-given: `equate` has none to compare with.
+`n_items` and `identity_weight` are held fixed over the bootstrap samples).
+
+**Decision**: analytic standard errors are offered as well. `equate` has none to compare with
+and no formula was taken from the literature; they follow from the delta method of §4.8 applied
+to the formulas above, and are validated against theory (§7, cases T1–T3).
+
+*Nominal weights.* With $c = w_2\gamma_1 + w_1\gamma_2$ constant, the equated score is linear
+in four sample means,
+$e_Y(x) = x - [\bar X_1 - c\,\bar V_1] + [\bar Y_2 - c\,\bar V_2]$, so its variance is exact
+(given the variances) and the same at every score:
+
+$$\mathrm{SE}^2 = \frac{\sigma_1^2(X) - 2c\,\sigma_1(X, V) + c^2\sigma_1^2(V)}{N_1}
++ \frac{\sigma_2^2(Y) - 2c\,\sigma_2(Y, V) + c^2\sigma_2^2(V)}{N_2}.$$
+
+*Circle-arc.* The end points are fixed, so the arc depends on the data through the middle point
+only:
+
+$$\mathrm{SE}[\hat e_Y(x)]^2 = g(x)^\top \operatorname{Cov}(\hat x_M, \hat y_M)\, g(x),
+\qquad g(x) = \Bigl(\frac{\partial e_Y(x)}{\partial x_M},
+\frac{\partial e_Y(x)}{\partial y_M}\Bigr).$$
+
+The derivative of the arc. Every circle through the two end points has its center at
+$m + t\,n$, with $m$ the midpoint of the chord, $n$ a normal to it and $h$ half its length. A
+point $P$ lies on the circle with parameter
+$t = \psi(P) = (\lVert P - m\rVert^2 - h^2) / (2 (P - m)^\top n)$, and
+$\nabla\psi(P) = (P - C)/((P - m)^\top n)$ with $C$ the center. The equated score is defined by
+$\psi(x, e) = \psi(x_M, y_M)$, so for the symmetric arc, with $P = (x, e_Y(x))$ and
+$M = (x_M, y_M)$,
+
+$$g(x) = \frac{(P - m)^\top n}{(M - m)^\top n}\;\frac{M - C}{e_Y(x) - y_c}.$$
+
+For the simplified arc the same holds for the points $(x_L, 0)$, $(x_M, y_M^*)$, $(x_H, 0)$:
+with $s = e_Y(x) - \ell(x)$ and $b_\ell$ the slope of $\ell$,
+
+$$\frac{\partial e}{\partial y_M} = \frac{s}{s - y_c^*}\,\frac{y_M^* - y_c^*}{y_M^*}, \qquad
+\frac{\partial e}{\partial x_M} = \frac{s}{s - y_c^*}\,\frac{x_M - x_c^*}{y_M^*}
+- b_\ell\,\frac{\partial e}{\partial y_M}.$$
+
+When the middle point lies on $\ell$, both have the limit
+$\partial e/\partial y_M = (x_H - x)(x - x_L)/[(x_H - x_M)(x_M - x_L)]$ and
+$\partial e/\partial x_M = -b_\ell\,\partial e/\partial y_M$. At the end points and outside them
+$g = 0$: the standard error is zero there, as it must be for fixed points. At $x = x_M$,
+$g = (-e_Y'(x_M), 1)$.
+
+The covariance matrix of the middle point:
+
+| Design, `midpoint` | $\operatorname{Cov}(\hat x_M, \hat y_M)$ |
+|---|---|
+| Equivalent groups | $\operatorname{diag}(\sigma_X^2/N_X,\ \sigma_Y^2/N_Y)$ |
+| Single group | $\frac{1}{N}\begin{pmatrix}\sigma_X^2 & \sigma_{XY}\\ \sigma_{XY} & \sigma_Y^2\end{pmatrix}$ |
+| `"nominal_weights"`, `"chained_mean"` | $G\,\Omega\,G^\top$ with $\Omega$ of §4.8; the point is linear in the means, so this is exact |
+| `"tucker"`, `"levine_observed"` | $G\,\Omega\,G^\top$ with $d\mu_s(X)$, $d\mu_s(Y)$ of §4.8 |
+| `"chained_linear"` | $G\,\Omega\,G^\top$ with $dy_M = d\mu_2(Y) + \Delta_\mu\,dk + k\,d\Delta_\mu$, $k = \sigma_2(Y)/\sigma_2(V)$ |
+| `"braun_holland"` | delta method on the cell probabilities as in §4.8, with $A_j = g_1(x)\,x_j$ and $B_k = g_2(x)\,y_k$ |
+
+`"analytic_normal"` uses the normal-theory $\Omega$; it differs from `"analytic"` only for the
+Tucker, Levine and chained linear middle points (the others depend on means only) and does not
+exist for the Braun–Holland middle point.
+
+*Synthetic function.* The identity is not estimated, so for every method that has an analytic
+standard error
+
+$$\mathrm{SE}[(1 - w_I)\,\hat e_Y(x) + w_I x] = (1 - w_I)\,\mathrm{SE}[\hat e_Y(x)].$$
 
 **Not covered**: the linear version of the nominal weights method; multiple anchor tests;
 `equate`'s general linear function; the symmetric weights of Holland & Strawderman (2011) for
 averages of linear functions; averages of more than one equating function with the identity
-(planned with the composite functions of E10); analytic standard errors of these methods.
+(planned with the composite functions of E10). These were left out of E8 as a matter of scope
+or because the original articles were not available, not for want of an R reference. A
+frequency-estimation middle point is not a separate option: its synthetic means are those of
+`"braun_holland"`.
 
 ## 5. Public API sketch
 
@@ -810,7 +887,7 @@ fe.penalty_bandwidth(smooth_x, kernel="logistic")
 fe.kernel_equate(smooth_x, smooth_y, bandwidth_method="double_smoothing")  # or "rule_of_thumb",
 ke.kernel, ke.bandwidth_method  # "cross_validation"
 # Small-sample methods (E8).
-fe.equate(xa, ya, method="nominal_weights")  # K from the score ranges
+fe.equate(xa, ya, method="nominal_weights", standard_error="analytic")  # K from the score ranges
 fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12), synthetic_weight=1.0)
 arc = fe.equate(x, y, method="circle_arc")  # simplified arc, end points = score range
 arc = fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8.0, 8.0))
@@ -862,6 +939,15 @@ validation/r/equate_*.R reference generators (not run in CI)
 
 ## 7. Validation plan
 
+**Decision** (owner, 2026-12-30; principle 1 of §1): a case is completed by one of two kinds
+of validation, named in the column "Validation" of the table of cases.
+
+- **R**: numerical comparison with an R reference. Used whenever R has a reference.
+- **Theory**: no R reference exists. The tests compare with theoretical values (closed forms,
+  special cases, limits) and with computations on synthetic data (an independent delta method
+  with numerical derivatives over all cell probabilities; simulation from a known population).
+  These tests live in `tests/test_*.py` without a reference file.
+
 Reference values come from R and are committed as JSON under `tests/reference/`; each file records
 the R and package versions. CI does not run R. To regenerate, run from the repository root:
 
@@ -882,24 +968,27 @@ those must be generated first.
 
 ### Cases
 
-| ID | Contents | R reference | MS |
-|---|---|---|---|
-| Q1 | Mean and linear equating, EG (`ACTmath`, simulated forms with different lengths and increments) and SG (bivariate simulated) | `equate::equate(type = "mean", sx = 1, sy = 1)`, `equate(type = "linear")` | E1 |
-| Q2 | Percentile ranks and equipercentile equating, EG and SG, including distributions with zero frequencies inside and at the ends, and non-unit score increments | `equate::px`, `equate::equate(type = "equipercentile")`; an independent R implementation of Kolen & Brennan ch. 2 without rounding | E1 |
-| Q3 | Log-linear presmoothing: univariate (degrees 2–8), bivariate with and without cross terms; equipercentile equating of the smoothed distributions | `stats::glm(family = poisson)` with a strict tolerance; `equate::presmoothing(smoothmethod = "loglinear")`; `equate(..., smoothmethod = "loglinear")` | E2 |
-| Q4 | Kernel equating, EG: continuized CDFs, equated scores, SEE, PRE with given bandwidths; with presmoothing (three data sets) and without (one) | `kequate::kequate("EG", ...)`; `SNSequate::ker.eq`; an independent R implementation with a strict root tolerance and a finite-difference SEE | E3 |
-| Q5 | Penalty function values and penalty bandwidths ($K = 0$ and $K = 1$) | `kequate` (`KPEN = 0`), `SNSequate::bandwidth`, independent R implementation | E3 |
-| Q6 | Tucker, Levine observed score, Braun–Holland (four synthetic weights each), Levine true score, chained linear; internal anchor (`KBneat`) and external anchor (simulated, unequal sample sizes and form lengths) | `equate::equate(type = "linear", method = "tucker" / "levine" / "braun/holland" / "chained", lts = )`; the Kolen & Brennan formulas written out in R with population moments | E4 |
-| Q7 | Frequency estimation (four synthetic weights) and chained equipercentile equating on `KBneat` and the simulated external-anchor data; both methods on `KBneat` presmoothed with a bivariate log-linear model | `equate::equate(type = "equipercentile", method = "frequency estimation" / "chained", smoothmethod = )`; Kolen & Brennan written out in R without rounding | E5 |
-| Q8 | Kernel equating for SG (presmoothed and observed), CB (three pairs of weights), NEAT PSE (three weights) and NEAT CE: equated scores, SEE, linear version and SEED between kernel and linear, PRE, penalty bandwidths | `kequate::kequate("SG" / "CB" / "NEAT_PSE" / "NEAT_CE", ...)`; the design functions written out in R with a finite-difference SEE over all cell probabilities | E6 |
-| Q9 | Analytic standard errors: mean and linear equating, EG (three data sets) and SG; Lord's standard error of equipercentile equating, EG; Tucker and Levine observed score (three synthetic weights), Levine true score, chained linear and Braun–Holland on `KBneat` (internal anchor) and the simulated external-anchor data; distribution-free and normal-theory versions | `equate::equate(..., verbose = TRUE)$concordance$se` (linear and equipercentile EG; Tucker, Levine observed, chained: `se.g` and `se.n`), also with all frequencies times 1e6; the delta method written out in R with finite-difference Jacobians with respect to all cell probabilities (and to the moments, for the normal-theory version) | E7 |
-| Q10 | Bootstrap standard errors (2000 replications): linear and equipercentile, EG and SG; Tucker, chained linear, frequency estimation and chained equipercentile | `equate::bootstrap(reps = 2000)`: **statistical** comparison of two Monte Carlo estimates (R's random numbers cannot be reproduced); unit tests against the analytic standard errors and of the resampling mechanics | E7 |
-| Q11 | Logistic and uniform kernels in every design (EG, SG, CB with two pairs of weights, PSE with two weights, CE): continuized CDF and density, equated scores, SEE, SEED against the Gaussian linear function, PRE; penalty values and penalty bandwidths | `kequate::kequate(..., kernel = "logistic" / "uniform")`, `kequate:::PEN`; `SNSequate::bandwidth(kert = "logis" / "unif")`; the general-kernel continuization written out in R with a finite-difference SEE | E7 |
-| Q12 | Rule-of-thumb, double-smoothing and leave-one-out cross-validation bandwidths (eight distributions with 9 to 41 possible scores); criterion values on a grid; end to end for EG and CE | `kequate:::bandwidth.select("altopt" / "DS" / "CV")`, `kequate:::DS`, `kequate:::CV`, `kequate(..., DS = TRUE)`, `kequate(..., CV = TRUE)`; the criteria written out in R | E7 |
-| Q13 | Nominal weights mean equating with four synthetic weights: `KBneat` (internal anchor) and simulated data with an external anchor and forms of different length | `equate::equate(type = "mean", method = "nominal weights", ws = , sx = 1, sy = 1)`; the formulas of §4.10 written out in R | E8 |
-| Q14 | Circle-arc equating, simplified and symmetric: EG (`ACTmath`; simulated forms of different length, also with the end points at the chance scores), SG, and NEAT with the six middle-point methods (`KBneat`, external anchor) | `equate::equate(type = "circle-arc", simple = , method = , chainmidp = , lowp = , highp = )`; the formulas of §4.10 written out in R (plain form, without the rearrangement of the simplified arc) | E8 |
-| Q15 | Synthetic function with identity weights 0.25, 0.5 and 0.9: linear, equipercentile and circle-arc equating (EG), Tucker, nominal weights and chained equipercentile equating (`KBneat`) | `equate::composite(list(identity, equating), wc = c(w_I, 1 - w_I))`; the weighted average written out in R | E8 |
-| Q16 | Bootstrap standard errors (2000 replications): nominal weights; circle-arc for EG and with the Tucker middle point | `equate::bootstrap(reps = 2000)`, statistical comparison as in Q10; with `identity_weight` the bootstrap standard error must be $(1 - w_I)$ times the one without (same seed, unit test) | E8 |
+| ID | Contents | Reference | Validation | MS |
+|---|---|---|---|---|
+| Q1 | Mean and linear equating, EG (`ACTmath`, simulated forms with different lengths and increments) and SG (bivariate simulated) | `equate::equate(type = "mean", sx = 1, sy = 1)`, `equate(type = "linear")` | R | E1 |
+| Q2 | Percentile ranks and equipercentile equating, EG and SG, including distributions with zero frequencies inside and at the ends, and non-unit score increments | `equate::px`, `equate::equate(type = "equipercentile")`; an independent R implementation of Kolen & Brennan ch. 2 without rounding | R | E1 |
+| Q3 | Log-linear presmoothing: univariate (degrees 2–8), bivariate with and without cross terms; equipercentile equating of the smoothed distributions | `stats::glm(family = poisson)` with a strict tolerance; `equate::presmoothing(smoothmethod = "loglinear")`; `equate(..., smoothmethod = "loglinear")` | R | E2 |
+| Q4 | Kernel equating, EG: continuized CDFs, equated scores, SEE, PRE with given bandwidths; with presmoothing (three data sets) and without (one) | `kequate::kequate("EG", ...)`; `SNSequate::ker.eq`; an independent R implementation with a strict root tolerance and a finite-difference SEE | R | E3 |
+| Q5 | Penalty function values and penalty bandwidths ($K = 0$ and $K = 1$) | `kequate` (`KPEN = 0`), `SNSequate::bandwidth`, independent R implementation | R | E3 |
+| Q6 | Tucker, Levine observed score, Braun–Holland (four synthetic weights each), Levine true score, chained linear; internal anchor (`KBneat`) and external anchor (simulated, unequal sample sizes and form lengths) | `equate::equate(type = "linear", method = "tucker" / "levine" / "braun/holland" / "chained", lts = )`; the Kolen & Brennan formulas written out in R with population moments | R | E4 |
+| Q7 | Frequency estimation (four synthetic weights) and chained equipercentile equating on `KBneat` and the simulated external-anchor data; both methods on `KBneat` presmoothed with a bivariate log-linear model | `equate::equate(type = "equipercentile", method = "frequency estimation" / "chained", smoothmethod = )`; Kolen & Brennan written out in R without rounding | R | E5 |
+| Q8 | Kernel equating for SG (presmoothed and observed), CB (three pairs of weights), NEAT PSE (three weights) and NEAT CE: equated scores, SEE, linear version and SEED between kernel and linear, PRE, penalty bandwidths | `kequate::kequate("SG" / "CB" / "NEAT_PSE" / "NEAT_CE", ...)`; the design functions written out in R with a finite-difference SEE over all cell probabilities | R | E6 |
+| Q9 | Analytic standard errors: mean and linear equating, EG (three data sets) and SG; Lord's standard error of equipercentile equating, EG; Tucker and Levine observed score (three synthetic weights), Levine true score, chained linear and Braun–Holland on `KBneat` (internal anchor) and the simulated external-anchor data; distribution-free and normal-theory versions | `equate::equate(..., verbose = TRUE)$concordance$se` (linear and equipercentile EG; Tucker, Levine observed, chained: `se.g` and `se.n`), also with all frequencies times 1e6; the delta method written out in R with finite-difference Jacobians with respect to all cell probabilities (and to the moments, for the normal-theory version) | R | E7 |
+| Q10 | Bootstrap standard errors (2000 replications): linear and equipercentile, EG and SG; Tucker, chained linear, frequency estimation and chained equipercentile | `equate::bootstrap(reps = 2000)`: **statistical** comparison of two Monte Carlo estimates (R's random numbers cannot be reproduced); unit tests against the analytic standard errors and of the resampling mechanics | R | E7 |
+| Q11 | Logistic and uniform kernels in every design (EG, SG, CB with two pairs of weights, PSE with two weights, CE): continuized CDF and density, equated scores, SEE, SEED against the Gaussian linear function, PRE; penalty values and penalty bandwidths | `kequate::kequate(..., kernel = "logistic" / "uniform")`, `kequate:::PEN`; `SNSequate::bandwidth(kert = "logis" / "unif")`; the general-kernel continuization written out in R with a finite-difference SEE | R | E7 |
+| Q12 | Rule-of-thumb, double-smoothing and leave-one-out cross-validation bandwidths (eight distributions with 9 to 41 possible scores); criterion values on a grid; end to end for EG and CE | `kequate:::bandwidth.select("altopt" / "DS" / "CV")`, `kequate:::DS`, `kequate:::CV`, `kequate(..., DS = TRUE)`, `kequate(..., CV = TRUE)`; the criteria written out in R | R | E7 |
+| Q13 | Nominal weights mean equating with four synthetic weights: `KBneat` (internal anchor) and simulated data with an external anchor and forms of different length | `equate::equate(type = "mean", method = "nominal weights", ws = , sx = 1, sy = 1)`; the formulas of §4.10 written out in R | R | E8 |
+| Q14 | Circle-arc equating, simplified and symmetric: EG (`ACTmath`; simulated forms of different length, also with the end points at the chance scores), SG, and NEAT with the six middle-point methods (`KBneat`, external anchor) | `equate::equate(type = "circle-arc", simple = , method = , chainmidp = , lowp = , highp = )`; the formulas of §4.10 written out in R (plain form, without the rearrangement of the simplified arc) | R | E8 |
+| Q15 | Synthetic function with identity weights 0.25, 0.5 and 0.9: linear, equipercentile and circle-arc equating (EG), Tucker, nominal weights and chained equipercentile equating (`KBneat`) | `equate::composite(list(identity, equating), wc = c(w_I, 1 - w_I))`; the weighted average written out in R | R | E8 |
+| Q16 | Bootstrap standard errors (2000 replications): nominal weights; circle-arc for EG and with the Tucker middle point | `equate::bootstrap(reps = 2000)`, statistical comparison as in Q10; with `identity_weight` the bootstrap standard error must be $(1 - w_I)$ times the one without (same seed, unit test) | R | E8 |
+| T1 | Analytic standard error of nominal weights mean equating (three synthetic weights, `ddof` 0 and 1) | No R reference. Closed form: variance of a sum of four sample means; the delta method written out with numerical derivatives over all cell probabilities; simulation from known populations (4000 samples); bootstrap | Theory | E8 |
+| T2 | Analytic standard error of circle-arc equating, simplified and symmetric: EG, SG, and NEAT with the six middle-point methods | No R reference. Derivative of the arc against finite differences, at the middle point ($g = (-e'(x_M), 1)$), at the end points (zero) and in the limit of a middle point on the line; closed form for EG; the delta method written out with numerical derivatives over all cell probabilities; $\mathrm{SE} \propto N^{-1/2}$; simulation from known populations (3000 samples); bootstrap | Theory | E8 |
+| T3 | Analytic standard error with `identity_weight` (0, 0.25, 0.9, 1) for every method that has one | No R reference. Exact identity $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$; the delta method on the cells; bootstrap | Theory | E8 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -957,6 +1046,12 @@ those must be generated first.
 | Synthetic function: equated scores (linear, circle-arc, Tucker, nominal weights) | `equate::composite`; independent R implementation | 1e-9 |
 | Synthetic function: equated scores (equipercentile methods, ranks strictly between 0 and 1) | `equate::composite` | 1e-6 |
 | Bootstrap SE of the small-sample methods (2000 replications, relative): each score / mean over scores | `equate::bootstrap` (2000 replications) | 0.12 / 0.06 (statistical) |
+| Theory: nominal weights SE (relative); circle-arc SE for EG (relative) | closed forms | 1e-12 |
+| Theory: derivative of the arc with respect to the middle point | finite differences | 1e-6 |
+| Theory: SE of the small-sample methods, all designs and middle points (`ddof=0`) | delta method with numerical derivatives over the cell probabilities | 1e-6 |
+| Theory: SE with `identity_weight` (relative) | $(1 - w_I)$ times the SE without | 1e-13 |
+| Theory: SE against the standard deviation over samples from known populations (relative) | simulation, $R$ samples | $5/\sqrt{2R}$ for the nominal weights (exact formula); $5/\sqrt{2R} + 0.03$ for circle-arc |
+| Theory: SE against the bootstrap (1500 replications, relative) | bootstrap | $5/\sqrt{3000} + 0.03$ |
 
 Observed differences are well inside these: about 1e-8 for the SEE and 2e-7 for the equated
 scores against `kequate` (the latter is `kequate`'s root tolerance).
@@ -996,6 +1091,10 @@ Measured in E8 (largest over all cases):
 | Synthetic function: equated scores (linear, circle-arc, Tucker, nominal weights) | `equate::composite`; independent R implementation | 5.7e-14; 6.4e-14 |
 | Synthetic function: equated scores (equipercentile, chained equipercentile) | `equate::composite` | 7.2e-8 |
 | Bootstrap SE (relative): worst score; mean over scores, worst case | `equate::bootstrap` | 0.034; 0.032 |
+| Theory: SE of the small-sample methods, 21 cases | delta method with numerical derivatives over the cells | 2.2e-8 |
+| Theory: nominal weights SE (relative) | simulation, 4000 samples (Monte Carlo SE 1.1%) | 0.031 (0.002 with 40000 samples) |
+| Theory: circle-arc SE, EG, simplified; symmetric (relative, worst score) | simulation, 3000 samples | 0.012; 0.021 |
+| Theory: SE (relative): worst score; mean over scores, worst case | bootstrap, 1500 replications | 0.027; 0.019 |
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
