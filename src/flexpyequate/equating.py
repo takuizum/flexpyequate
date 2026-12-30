@@ -1040,7 +1040,7 @@ def _method_and_options(method: object, options: _Options) -> tuple[EquatingMeth
         midpoint: MidpointMethod | None
         n_items = None
         if isinstance(method.midpoint, NominalWeights):
-            midpoint, n_items = "nominal_weights", method.midpoint.n_items
+            midpoint, n_items = "nominal_weights", method.midpoint._n_items()
         else:
             midpoint = method.midpoint
         return "circle_arc", replace(
@@ -1053,7 +1053,7 @@ def _method_and_options(method: object, options: _Options) -> tuple[EquatingMeth
             spec=method,
         )
     if isinstance(method, NominalWeights):
-        return "nominal_weights", replace(options, n_items=method.n_items, spec=method)
+        return "nominal_weights", replace(options, n_items=method._n_items(), spec=method)
     if not (isinstance(method, str) and method in get_args(EquatingMethod)):
         raise SpecificationError(
             f"Unknown method {method!r}; choose one of {', '.join(get_args(EquatingMethod))}, "

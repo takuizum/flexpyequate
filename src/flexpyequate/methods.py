@@ -110,9 +110,8 @@ class NominalWeights:
                 raise SpecificationError(f"{name} must be positive and finite, got {value!r}.")
             object.__setattr__(self, name, number)
 
-    @property
-    def n_items(self) -> tuple[float, float, float] | None:
-        """The three numbers of items :math:`(K_X, K_Y, K_V)`, or ``None`` if not given."""
+    def _n_items(self) -> tuple[float, float, float] | None:
+        """Return the numbers of items :math:`(K_X, K_Y, K_V)`, or ``None`` if not given."""
         if self.n_items_x is None or self.n_items_y is None or self.n_items_anchor is None:
             return None
         return self.n_items_x, self.n_items_y, self.n_items_anchor

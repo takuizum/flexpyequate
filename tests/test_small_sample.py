@@ -333,8 +333,8 @@ def test_nominal_weights_object_checks_its_options() -> None:
     with pytest.raises(TypeError):
         NominalWeights(30, 30, 10)  # type: ignore[call-arg]
     given = NominalWeights(n_items_x=30, n_items_y=28, n_items_anchor=10)
-    assert given.n_items == (30.0, 28.0, 10.0)
-    assert NominalWeights().n_items is None
+    assert (given.n_items_x, given.n_items_y, given.n_items_anchor) == (30.0, 28.0, 10.0)
+    assert not hasattr(given, "n_items")
 
 
 def test_method_objects_are_frozen_and_hashable() -> None:
