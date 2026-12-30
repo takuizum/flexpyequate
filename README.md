@@ -6,7 +6,8 @@ Equating of test score distributions in Python. Given the score distributions of
 flexpyequate finds the function that puts scores of form X on the scale of form Y.
 
 - **Checked against R**: every method is compared numerically with R `equate`, `kequate` and
-  `SNSequate`, and with independent implementations of the published formulas.
+  `SNSequate`, and with independent implementations of the published formulas. The few features
+  that R does not offer are checked against theoretical values and simulated data.
 - **Light**: NumPy, SciPy and pandas only.
 - **Scope**: observed-score equating of score distributions. Equating that needs item parameters
   (IRT true-score and observed-score equating, scale linking) is in
