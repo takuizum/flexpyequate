@@ -25,7 +25,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Equipercentile equating | `equate(x, y, method="equipercentile")` with the percentile-rank definition of Kolen & Brennan (2014), including distributions with zero frequencies | R `equate`; independent R implementation of the textbook formulas |
 | Linear equating with an anchor test | `equate(xa, ya, method=...)` with `"tucker"`, `"levine_observed"`, `"levine_true"` (internal or external anchor), `"braun_holland"` and `"chained_linear"`; synthetic population weights | R `equate`; independent R implementation of the textbook formulas |
 | Equipercentile equating with an anchor test | `equate(xa, ya, method="frequency_estimation")` (post-stratification, synthetic population weights) and `method="chained_equipercentile"`; presmoothed joint distributions can be passed | R `equate`; independent R implementation of the textbook formulas |
-| Log-linear presmoothing | `presmooth()`: polynomial log-linear models for one score or for the joint distribution of two scores (with cross terms); likelihood-ratio, Pearson and Freeman–Tukey chi-squares, AIC | R `glm`, `equate` |
+| Log-linear presmoothing | `presmooth()`: polynomial log-linear models for one score or for the joint distribution of two scores (with cross terms), indicator terms for particular scores; likelihood-ratio, Pearson and Freeman–Tukey chi-squares, AIC, BIC, Freeman–Tukey residuals; `compare_presmoothing()` and `select_presmoothing()` to compare fitted models and choose one by AIC, BIC or likelihood-ratio tests; `conditional_moments()` of a joint distribution to check a bivariate model | R `glm`, `equate`, `kequate` |
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`seed()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error=Bootstrap(rng=..., n_replications=...)` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
@@ -119,7 +119,17 @@ Presmoothing and kernel equating:
 smooth_x = fe.presmooth(x, degree=6)  # log-linear model with the powers x^1..x^6
 smooth_y = fe.presmooth(y, degree=6)
 smooth_x.distribution  # the smoothed ScoreDistribution
-smooth_x.fit_statistics  # likelihood ratio, Pearson, Freeman-Tukey, AIC, ...
+smooth_x.fit_statistics  # likelihood ratio, Pearson, Freeman-Tukey, AIC, BIC, ...
+
+# Choosing the degree, and diagnostics of the fit
+models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
+# one row per model: chi-squares, AIC, BIC, test against the model before
+fe.compare_presmoothing(models)
+chosen = fe.select_presmoothing(models, criterion="aic")  # or "bic", "likelihood_ratio"
+chosen.index, chosen.model
+smooth_x.freeman_tukey_residuals
+# extra terms: one for the score 0, one shared by the scores 5, 10 and 15
+fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])
 
 fe.equate(smooth_x.distribution, smooth_y.distribution, method="equipercentile")
 
@@ -131,6 +141,9 @@ kernel.percent_relative_error  # first ten moments
 # Other designs take presmoothed joint distributions.
 xa_fit = fe.presmooth(xa, degree=(4, 3), cross_terms=[(1, 1)])
 ya_fit = fe.presmooth(ya, degree=(4, 3), cross_terms=[(1, 1)])
+# moments of X given each anchor score, observed and fitted
+xa_fit.observed.conditional_moments(given="y")
+xa_fit.distribution.conditional_moments(given="y")
 chained = fe.kernel_equate(xa_fit, ya_fit, design="chained")
 post = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification")
 linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
@@ -163,6 +176,11 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   weights (`counterbalance_weights`) and its standard errors hold for any of them.
 - `kernel_equate()` selects bandwidths with both penalty terms of the book (`penalty_weight=1`);
   `kequate` uses the first term only by default (`penalty_weight=0` reproduces it).
+- The BIC of `presmooth()` is −2 log L + p log N with N the number of examinees. R's `BIC()` of
+  the Poisson `glm`, which `equate` reports, uses the number of possible scores in place of N,
+  so the two can choose different models. The likelihood-ratio rule of `select_presmoothing()`
+  is `equate`'s; its `significance_level` is the level of each test (default 0.05), where
+  `equate` by default lowers the level so that all tests together have the level 0.05.
 - R `equate`'s circle-arc equating returns a curve that misses the end points when the middle
   point is far from the line through them, and (simplified arc) the form-X score itself when
   the middle point lies exactly on that line; flexpyequate raises an error in the first case

@@ -1372,6 +1372,20 @@ Measured in E8 (largest over all cases):
 | Theory: circle-arc SE, EG, simplified; symmetric (relative, worst score) | simulation, 3000 samples | 0.012; 0.021 |
 | Theory: SE (relative): worst score; mean over scores, worst case | bootstrap, 1500 replications | 0.027; 0.019 |
 
+Measured in E9 (largest over all cases):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Fitted frequencies (relative): univariate; with indicator terms; bivariate (cells above 1e-12) | `glm` (`epsilon = 1e-13`) | 1.9e-10; 1.4e-10; 3.5e-10 |
+| Fitted frequencies with indicator terms (relative) | `equate::presmoothing(scorefun = )` | 5.8e-10 |
+| $G^2$, Pearson and Freeman–Tukey chi-squares, AIC (relative) | `glm` | 1.1e-11 |
+| BIC with the number of examinees (relative) | rebuilt in R from `logLik` | 6.2e-15 |
+| $\Delta G^2$; p-values (relative) | differences of deviances and `pchisq` in R | 3.1e-12; 2.6e-13 |
+| $G^2$, AIC, Freeman–Tukey chi-square; p-values above 1e-12 (relative) | `equate::presmoothing(compare = TRUE)` | 5.0e-10; 2.4e-11 |
+| Chosen model: AIC, likelihood-ratio rule (three levels), BIC | `equate` (`choose = TRUE`); by hand in R | identical in all cases |
+| Freeman–Tukey residuals | `kequate::FTres` | 1.4e-10 |
+| Conditional mean, variance, skewness, kurtosis (relative above 1): observed; fitted | `kequate::cdist` | 1.3e-13; 1.4e-11 |
+
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
 same quantity; with $B = 2000$ replications each their ratio has a standard deviation of about
@@ -1508,9 +1522,13 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 - **`equate`'s likelihood-ratio rule has a different default level**: $1 - 0.95^{1/(M - 1)}$ for
   $M$ models (0.0073 for eight). flexpyequate's `significance_level` is the level of each test
   and defaults to 0.05; `equate` is reproduced by passing its level.
-- **`equate` fits with `glm`'s default tolerance and raw powers**, so its table agrees with the
-  strict fit only to about 1e-6 (relative). The columns CAIC, CR and GM of its table are not
-  provided.
+- **The columns CAIC, CR and GM of `equate`'s table** are not provided, and neither is a
+  choice by them.
+- **`glm` replaces fitted frequencies below the machine epsilon (2.2e-16) by the machine
+  epsilon** ("fitted rates numerically 0 occurred"). In four of the five bivariate models of
+  `KBneat`, 12 to 15 of the 481 cells are affected; flexpyequate returns the fitted values themselves
+  (down to 1e-21). The comparison of the fitted frequencies has an absolute tolerance of
+  1e-15 for this reason.
 - **An indicator term for a set with zero observed frequency** makes `glm` return fitted
   frequencies near zero with a warning ("fitted rates numerically 0 occurred"); the
   maximum-likelihood estimate does not exist. flexpyequate raises `SpecificationError`.
