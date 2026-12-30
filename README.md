@@ -129,7 +129,8 @@ smooth_x.fit_statistics  # likelihood ratio, Pearson, Freeman-Tukey, AIC, BIC, C
 models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
 # one row per model: chi-squares, AIC, BIC, CAIC, test against the model before
 fe.compare_presmoothing(models)
-chosen = fe.select_presmoothing(models, criterion="aic")  # or "bic", "caic", "likelihood_ratio"
+# or "bic", "caic", "likelihood_ratio"
+chosen = fe.select_presmoothing(models, criterion="aic")
 chosen.index, chosen.model
 smooth_x.freeman_tukey_residuals
 # extra terms: one for the score 0, one shared by the scores 5, 10 and 15

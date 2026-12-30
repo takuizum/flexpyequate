@@ -127,9 +127,8 @@ smooth_x.fit_statistics  # 尤度比、Pearson、Freeman-Tukey、AIC、BIC、CAI
 models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
 # モデルごとに 1 行: カイ二乗、AIC、BIC、CAIC、1 つ前のモデルに対する検定
 fe.compare_presmoothing(models)
-chosen = fe.select_presmoothing(
-    models, criterion="aic"
-)  # "bic"、"caic"、"likelihood_ratio" も選べる
+# "bic"、"caic"、"likelihood_ratio" も選べる
+chosen = fe.select_presmoothing(models, criterion="aic")
 chosen.index, chosen.model
 smooth_x.freeman_tukey_residuals
 # 項を足す: 0 点に 1 つ、5・10・15 点が共有する項を 1 つ
