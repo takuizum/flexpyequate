@@ -2,8 +2,8 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.5 (2026-11-25). Milestones E1–E7 are implemented and validated against R
-> (§7). Decisions are marked "Decision".
+> Status: draft v0.6 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> (§7); E8 (§4.10) is being added. Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -598,6 +598,140 @@ rules for kernels other than the Gaussian; the likelihood cross-validation of Li
 Davier (2014); the SEE of Andersson & von Davier (2014) for a data-dependent bandwidth; the
 rule of thumb for the counterbalanced design.
 
+### 4.10 Small-sample methods (E8)
+
+Three methods meant for samples too small for the methods above: nominal weights mean
+equating, circle-arc equating and the synthetic function. The formulas are those written out by
+Albano (2016), who attributes them to Babcock, Albano & Raymond (2012), Livingston & Kim (2009,
+2010) and Kim, von Davier & Haberman (2008). **The original articles were not available when
+this section was written**; anything that Albano (2016) does not state is marked as a decision
+below.
+
+**Nominal weights mean equating** (NEAT; Babcock, Albano & Raymond, 2012; Albano, 2016, section "Nominal weights").
+Mean equating in the synthetic population of §4.6 in which the regression slopes $\gamma$ of the
+Tucker method are replaced by ratios of test lengths,
+
+$$\gamma_1 = \frac{K_X}{K_V}, \qquad \gamma_2 = \frac{K_Y}{K_V},$$
+
+with $K_X$, $K_Y$, $K_V$ the numbers of items of X, Y and the anchor V. With
+$\mu_s(X) = \mu_1(X) - w_2\gamma_1[\mu_1(V) - \mu_2(V)]$ and
+$\mu_s(Y) = \mu_2(Y) + w_1\gamma_2[\mu_1(V) - \mu_2(V)]$ as in §4.6,
+
+$$e_Y(x) = x - \mu_s(X) + \mu_s(Y).$$
+
+No variance or covariance is estimated; the assumption is that total and anchor test measure
+the same thing with the same difficulty per item.
+
+**Decision**: `method="nominal_weights"`. The numbers of items are passed as
+`n_items=(K_X, K_Y, K_V)`. With `n_items=None` each is taken as the number of score steps
+$(\text{highest} - \text{lowest possible score})/\delta$ of the scale, which is the number of
+items for number-right scores $0, 1, \dots, K$. A `ScoreDistribution` does not know how many
+items produced it, so for any other scoring the numbers must be given.
+
+**Decision**: only the mean version. `equate` also offers a linear version (the synthetic
+standard deviations of §4.6 with the nominal $\gamma$); it is not what Babcock et al. (2012)
+proposed and is not covered.
+
+**Circle-arc equating** (Livingston & Kim, 2009; Albano, 2016, section "Circle-arc functions"). The equating
+function is an arc of a circle through three points: a low point $(x_L, y_L)$ and a high point
+$(x_H, y_H)$ fixed in advance, and a middle point $(x_M, y_M)$ estimated from the data. Let
+
+$$\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}\,(x - x_L)$$
+
+be the line through the two end points.
+
+*Symmetric* circle-arc: the circle through the three points. Its center $(x_c, y_c)$ solves
+
+$$2(x_L - x_H)\,x_c + 2(y_L - y_H)\,y_c = x_L^2 - x_H^2 + y_L^2 - y_H^2,$$
+
+$$2(x_M - x_H)\,x_c + 2(y_M - y_H)\,y_c = x_M^2 - x_H^2 + y_M^2 - y_H^2,$$
+
+its radius is $r = \sqrt{(x_c - x_L)^2 + (y_c - y_L)^2}$, and
+
+$$e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2},$$
+
+with $+$ when $y_M > \ell(x_M)$ and $-$ when $y_M < \ell(x_M)$.
+
+*Simplified* circle-arc: the line $\ell$ plus an arc through $(x_L, 0)$, $(x_M, y_M^*)$ and
+$(x_H, 0)$, where $y_M^* = y_M - \ell(x_M)$. The center of that circle is
+
+$$x_c^* = \frac{x_H^2 - x_L^2}{2(x_H - x_L)}, \qquad
+y_c^* = \frac{x_L^2 (x_H - x_M) - (x_M^2 + y_M^{*2})(x_H - x_L) + x_H^2 (x_M - x_L)}
+{2\,y_M^* (x_L - x_H)},$$
+
+its radius is $r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}}$, and
+
+$$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2},$$
+
+with the sign of $y_M^*$.
+
+*Middle point.* Equivalent groups and single group: $(\mu_X, \mu_Y)$, that is, mean equating at
+the mean of X. With an anchor test the method named by `midpoint` supplies it (Albano, 2016,
+sections "Methods for the circle-arc function" and "Chained linear equating"):
+
+| `midpoint` | $(x_M, y_M)$ |
+|---|---|
+| `"nominal_weights"`, `"tucker"`, `"levine_observed"`, `"braun_holland"` | $(\mu_s(X), \mu_s(Y))$, the synthetic means of that method (§4.6 and above) |
+| `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
+| `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
+
+**Decision**: `method="circle_arc"` with `arc="simplified"` (default) or `"symmetric"`. The
+simplified arc is the default because it is defined for every middle point with
+$x_L < x_M < x_H$ ($r^* \ge (x_H - x_L)/2$, so the square root is real on the whole interval),
+whereas the symmetric arc is a function of $x$ on $[x_L, x_H]$ only if both end points lie on
+the half of the circle given by the sign rule. When they do not, `SpecificationError` is raised
+rather than returning the other half.
+
+**Decision**: the end points default to the lowest and highest possible scores,
+$(x_1, y_1)$ and $(x_J, y_K)$. `low_point=(x, y)` and `high_point=(x, y)` override them, for
+example with the scores expected by chance. $x_L < x_M < x_H$ is required.
+
+**Decision**: scores outside $[x_L, x_H]$ (possible only with a custom end point) are equated by
+the line $\ell$. Albano (2016) does not say what to do there; this is what `equate` does, and it
+is continuous at the end points.
+
+**Decision**: when the middle point lies on $\ell$ (to within $10^{-12}$ times the larger of
+$1$ and $|y_H - y_L|$) the circle degenerates and the equating function is $\ell$ itself.
+
+**Decision**: the simplified arc is evaluated as
+$\pm\,(h^2 - d^2)\big/\bigl(\sqrt{r^{*2} - d^2} + |y_c^*|\bigr)$ with $h = (x_H - x_L)/2$ and
+$d = x - x_c^*$ when the center lies on the other side of the chord from the middle point
+($|y_M^*| < h$). This equals $y_c^* \pm \sqrt{r^{*2} - d^2}$ because $r^{*2} - y_c^{*2} = h^2$,
+and avoids subtracting two numbers of size $h^2/(2|y_M^*|)$.
+
+**Decision**: with an anchor test there is no default `midpoint`; the methods give different
+middle points and the choice should be visible in the call. `anchor` is required for
+`midpoint="levine_observed"` and `synthetic_weight` applies as in §4.6. `ddof` has no effect on
+any middle point (the variances enter as ratios within one population only).
+
+**Synthetic function** (Kim, von Davier & Haberman, 2008; the composite function of Albano,
+2016, section "Composite functions", with the identity as one of two components). A weighted average of an equating
+function and the identity,
+
+$$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
+
+For a linear method the result is again linear, with slope $(1 - w_I)\,b + w_I$ and intercept
+$(1 - w_I)\,c$.
+
+**Decision**: `identity_weight` ($w_I$) is an argument of `equate()` and combines with every
+method, so that the bootstrap resamples the whole procedure. The name avoids "synthetic", which
+`synthetic_weight` already uses for the synthetic population. `None` (default) means no
+averaging; `0.0` gives the same equated scores.
+
+**Decision**: the identity is $e(x) = x$, as in §4.2. `equate`'s identity is the line through
+the end points of the two scales and equals $x$ only when the scales coincide; that linking
+version is not covered.
+
+**Standard errors.** `standard_error="bootstrap"` works for the three methods (the end points,
+`n_items` and `identity_weight` are held fixed over the bootstrap samples). No analytic standard
+error is offered for `"nominal_weights"`, for `"circle_arc"`, or when `identity_weight` is
+given: `equate` has none to compare with.
+
+**Not covered**: the linear version of the nominal weights method; multiple anchor tests;
+`equate`'s general linear function; the symmetric weights of Holland & Strawderman (2011) for
+averages of linear functions; averages of more than one equating function with the identity
+(planned with the composite functions of E10); analytic standard errors of these methods.
+
 ## 5. Public API sketch
 
 ```python
@@ -665,12 +799,22 @@ fe.kernel_equate(smooth_x, smooth_y, kernel="uniform", bandwidth_x=1.0, bandwidt
 fe.penalty_bandwidth(smooth_x, kernel="logistic")
 fe.kernel_equate(smooth_x, smooth_y, bandwidth_method="double_smoothing")  # or "rule_of_thumb",
 ke.kernel, ke.bandwidth_method  # "cross_validation"
+# Small-sample methods (E8).
+fe.equate(xa, ya, method="nominal_weights")  # K from the score ranges
+fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12), synthetic_weight=1.0)
+arc = fe.equate(x, y, method="circle_arc")  # simplified arc, end points = score range
+arc = fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8.0, 8.0))
+arc.low_point, arc.midpoint, arc.high_point, arc.circle  # circle: center_x, center_y, radius
+fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
+fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # synthetic function
+fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
 ```
 
 - All arguments after the data are keyword-only. Options are `Literal` strings in lower
   snake_case: `method="identity" | "mean" | "linear" | "equipercentile"` (EG, SG) and
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
-  "frequency_estimation" | "chained_equipercentile"` (NEAT).
+  "frequency_estimation" | "chained_equipercentile"` (NEAT); `"nominal_weights"` (NEAT) and
+  `"circle_arc"` (every design) from §4.10.
 - Results are frozen dataclasses (`EquatingResult`, `LoglinearResult`, `KernelEquatingResult`)
   holding NumPy arrays (read-only) and exposing DataFrames as properties.
 - Errors are `flexpyequate.errors` classes: `ScoreDistributionError` (invalid scores or
@@ -682,6 +826,10 @@ ke.kernel, ke.bandwidth_method  # "cross_validation"
   `rng`) for `equate()`; `kernel="gaussian" | "logistic" | "uniform"` and
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"` for
   `kernel_equate()` (§4.8, §4.9).
+- Small-sample options of `equate()` (§4.10): `arc="simplified" | "symmetric"`,
+  `midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
+  "chained_linear"`, `low_point` and `high_point` (pairs `(x, y)`), `n_items=(K_X, K_Y, K_V)`
+  and `identity_weight`. R's names (`simple`, `chainmidp`, `lowp`, `highp`, `wc`) are not used.
 
 ## 6. Layout
 
@@ -693,6 +841,7 @@ src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
   _neat.py            formulas for non-equivalent groups with an anchor test
+  _small_sample.py    circle-arc and nominal weights formulas
   _standard_errors.py delta-method standard errors of the traditional methods
   presmoothing.py     presmooth(), LoglinearResult
   kernel.py           kernel_equate(), KernelEquatingResult
@@ -715,6 +864,7 @@ Rscript validation/r/equate_e5_reference.R
 Rscript validation/r/equate_e6_reference.R
 Rscript validation/r/equate_e7_standard_errors_reference.R  # ~10 min (equate::bootstrap)
 Rscript validation/r/equate_e7_kernel_reference.R           # reads the E3 and E6 files
+Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bootstrap)
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -736,6 +886,10 @@ those must be generated first.
 | Q10 | Bootstrap standard errors (2000 replications): linear and equipercentile, EG and SG; Tucker, chained linear, frequency estimation and chained equipercentile | `equate::bootstrap(reps = 2000)`: **statistical** comparison of two Monte Carlo estimates (R's random numbers cannot be reproduced); unit tests against the analytic standard errors and of the resampling mechanics | E7 |
 | Q11 | Logistic and uniform kernels in every design (EG, SG, CB with two pairs of weights, PSE with two weights, CE): continuized CDF and density, equated scores, SEE, SEED against the Gaussian linear function, PRE; penalty values and penalty bandwidths | `kequate::kequate(..., kernel = "logistic" / "uniform")`, `kequate:::PEN`; `SNSequate::bandwidth(kert = "logis" / "unif")`; the general-kernel continuization written out in R with a finite-difference SEE | E7 |
 | Q12 | Rule-of-thumb, double-smoothing and leave-one-out cross-validation bandwidths (eight distributions with 9 to 41 possible scores); criterion values on a grid; end to end for EG and CE | `kequate:::bandwidth.select("altopt" / "DS" / "CV")`, `kequate:::DS`, `kequate:::CV`, `kequate(..., DS = TRUE)`, `kequate(..., CV = TRUE)`; the criteria written out in R | E7 |
+| Q13 | Nominal weights mean equating with four synthetic weights: `KBneat` (internal anchor) and simulated data with an external anchor and forms of different length | `equate::equate(type = "mean", method = "nominal weights", ws = , sx = 1, sy = 1)`; the formulas of §4.10 written out in R | E8 |
+| Q14 | Circle-arc equating, simplified and symmetric: EG (`ACTmath`; simulated forms of different length, also with the end points at the chance scores), SG, and NEAT with the six middle-point methods (`KBneat`, external anchor) | `equate::equate(type = "circle-arc", simple = , method = , chainmidp = , lowp = , highp = )`; the formulas of §4.10 written out in R (plain form, without the rearrangement of the simplified arc) | E8 |
+| Q15 | Synthetic function with identity weights 0.25, 0.5 and 0.9: linear, equipercentile and circle-arc equating (EG), Tucker, nominal weights and chained equipercentile equating (`KBneat`) | `equate::composite(list(identity, equating), wc = c(w_I, 1 - w_I))`; the weighted average written out in R | E8 |
+| Q16 | Bootstrap standard errors (2000 replications): nominal weights; circle-arc for EG and with the Tucker middle point | `equate::bootstrap(reps = 2000)`, statistical comparison as in Q10; with `identity_weight` the bootstrap standard error must be $(1 - w_I)$ times the one without (same seed, unit test) | E8 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -787,6 +941,12 @@ those must be generated first.
 | Cross-validation bandwidth | `kequate` without its variance factor; independent R implementation | 1e-5 |
 | Rule-of-thumb bandwidth (relative) | `kequate` after its factor $\sqrt{N/(N-1)}$; independent R implementation | 1e-10 |
 | Double smoothing, cross-validation end to end (EG, CE): equated scores; SEE (relative) | `kequate(..., DS = TRUE / CV = TRUE)` without its variance factor | 1e-5; 1e-5 |
+| Nominal weights: intercept, $\gamma$, synthetic means, equated scores | `equate`; independent R implementation | 1e-10 |
+| Circle-arc: middle point; equated scores | `equate`; independent R implementation | 1e-10; 1e-9 |
+| Circle-arc: center and radius (relative) | `equate`; independent R implementation | 1e-9 |
+| Synthetic function: equated scores (linear, circle-arc, Tucker, nominal weights) | `equate::composite`; independent R implementation | 1e-9 |
+| Synthetic function: equated scores (equipercentile methods, ranks strictly between 0 and 1) | `equate::composite` | 1e-6 |
+| Bootstrap SE of the small-sample methods (2000 replications, relative): each score / mean over scores | `equate::bootstrap` (2000 replications) | 0.12 / 0.06 (statistical) |
 
 Observed differences are well inside these: about 1e-8 for the SEE and 2e-7 for the equated
 scores against `kequate` (the latter is `kequate`'s root tolerance).
@@ -911,6 +1071,22 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 - A two-point finite difference with step 1e-6 is not accurate enough for the independent SEE
   where a score probability is about 5e-6 (error 1.4e-3); the generator uses a five-point stencil
   with step 1e-7.
+- **`equate`'s nominal weights** take $\gamma$ as the ratio of the highest possible scores,
+  `max(scales(x)) / max(scales(v))`, not of the numbers of items. The two agree for number-right
+  scores starting at 0; flexpyequate takes the numbers of items (`n_items`), by default the
+  number of score steps. As for the other mean equatings, `type = "mean"` has slope
+  (range of Y)/(range of X), so the references pass `sx = 1, sy = 1`.
+- **`equate`'s circle-arc equating with an anchor test** takes the middle point from its own
+  synthetic means; for `method = "braun/holland"` these carry the effective weight described
+  above. `method = "frequency estimation"` stops with an error in version 2.0.9 and is not a
+  `midpoint` here. `chainmidp = "mean"` is `midpoint="chained_mean"`, `chainmidp = "linear"` is
+  `"chained_linear"`.
+- **`equate` has no standard error** for circle-arc equating, for the nominal weights method or
+  for composites (the `concordance` has no `se` column), so flexpyequate offers the bootstrap
+  only.
+- **`equate::composite`** averages `equate` objects; its identity component is the line through
+  the end points of the two scales. The references use forms with the same score scale, where
+  that line is $x$.
 
 ## References
 
@@ -955,3 +1131,14 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   with the package kequate. *Journal of Statistical Software, 55*(6).
 - González, J. (2014). SNSequate: Standard and nonstandard statistical models and methods for test
   equating. *Journal of Statistical Software, 59*(7).
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628. (Not consulted; cited through Albano, 2016.)
+- Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
+  In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
+  (pp. 89–107). Springer. (Not consulted; cited through Albano, 2016.)
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342. (Not consulted; cited through Albano, 2016.)
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343. (Not consulted; cited through Albano, 2016.)
+- Livingston, S. A., & Kim, S. (2010). Random-groups equating with samples of 50 to 400 test
+  takers. *Journal of Educational Measurement, 47*, 175–185. (Not consulted; cited through Albano, 2016.)
