@@ -132,7 +132,8 @@ ya_fit = fe.presmooth(ya, degree=(4, 3), cross_terms=[(1, 1)])
 chained = fe.kernel_equate(xa_fit, ya_fit, design="chained")
 post = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification")
 linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
-post.standard_error_of_difference(linear)  # カーネル等化と線形等化の差と、その標準誤差
+# カーネル等化と線形等化の差と、その標準誤差
+post.standard_error_of_difference(linear)
 chained.standard_error_of_difference(post)
 fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
 ```
