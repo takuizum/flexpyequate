@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from flexpyequate import CircleArc, NominalWeights
+
 REFERENCE_DIR = Path(__file__).parent / "reference"
 
 
@@ -19,3 +21,30 @@ def load_reference(name: str) -> dict[str, Any]:
 def cases_by_name(name: str) -> dict[str, dict[str, Any]]:
     """Return the cases of a reference file keyed by their ``name``."""
     return {case["name"]: case for case in load_reference(name)["cases"]}
+
+
+def with_method_object(options: dict[str, Any]) -> dict[str, Any]:
+    """Turn a flat test case into keyword arguments of ``equate``.
+
+    Test cases are written as flat dictionaries, ``{"method": "circle_arc", "arc": "symmetric",
+    "midpoint": "tucker"}``. The options of a method (``arc``, ``midpoint``, ``low_point``,
+    ``high_point``; ``n_items`` as a triple) are moved into the ``CircleArc`` or
+    ``NominalWeights`` object that ``equate`` takes as ``method``.
+    """
+    options = dict(options)
+    arc_options = {
+        key: options.pop(key)
+        for key in ("arc", "midpoint", "low_point", "high_point")
+        if key in options
+    }
+    items = options.pop("n_items", None)
+    nominal = None
+    if items is not None:
+        nominal = NominalWeights(n_items_x=items[0], n_items_y=items[1], n_items_anchor=items[2])
+    if options.get("method") == "circle_arc":
+        if nominal is not None and arc_options.get("midpoint") == "nominal_weights":
+            arc_options["midpoint"] = nominal
+        options["method"] = CircleArc(**arc_options)
+    elif nominal is not None:
+        options["method"] = nominal
+    return options

@@ -37,7 +37,10 @@ flexpyequate is one of three related packages, each in its own repository with i
   merged into until CI (`test (3.12/3.13)`) and `pr-rules` pass.
 - The repository owner reviews PRs before merging them (no automatic merging).
 - Changes to numerical code must pass the agreement tests against R (equate, kequate, SNSequate). The
-  reference values are committed in `tests/reference/`; CI does not run R.
+  reference values are committed in `tests/reference/`; CI does not run R. Where R has no reference
+  for a feature, it must pass tests against theoretical values (closed forms, known special cases
+  and limits, numerical examples in the literature) or on synthetic data instead. A feature that R
+  has a reference for is compared with R.
 
 ## Releases
 

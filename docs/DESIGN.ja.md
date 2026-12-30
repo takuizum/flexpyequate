@@ -2,8 +2,8 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.5（2026-11-25）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。
-> 決めたことは「決定」と書く。
+> 状態: ドラフト v0.7（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）も同じ。
+> E8 の解析的な標準誤差は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
 ## 1. 目的と対象外
 
@@ -11,7 +11,8 @@
 - **得点分布**の等化。2 つのテスト版 X・Y の得点分布から、X 版の得点を Y 版の尺度に対応づける関数
   $e_Y(x)$ を求める。
 - Kolen & Brennan (2014) の観測得点等化と、von Davier, Holland & Thayer (2004) のカーネル等化を扱う。
-  どの手法も公刊された式から実装し、R（`equate`・`kequate`・`SNSequate`）と数値照合する。
+  どの手法も公刊された式から実装し、R（`equate`・`kequate`・`SNSequate`）と数値照合する。R に照合先が
+  ないものは理論値で検証する（原則 1）。
 - 軽い配布物にする。依存は NumPy・SciPy・pandas のみ。
 
 ### 対象外
@@ -21,8 +22,18 @@
 - R パッケージの引数名やオブジェクト構造の再現。
 
 ### 原則（flexpyirt と共通）
-1. 正しさ > 速さ > 機能の多さ。手法は R 参照値との照合テストが通って初めて「完成」とし、README には
-   照合済みの手法だけを載せる。
+1. 正しさ > 速さ > 機能の多さ。手法は検証のテストが通って初めて「完成」とし、README には検証済みの
+   手法だけを載せる。
+
+   **決定**（オーナー、2026-12-30）: 検証には 2 種類ある。
+   - *R 照合*: R の参照値との数値照合。その量について R（`equate`・`kequate`・`SNSequate`）に
+     照合先があるときは、必ずこれを行う。
+   - *理論値・人工データ*: R に照合先がない機能でも、理論値（閉じた式、既知の特殊ケースや極限、
+     文献の数値例）や人工データ（同じ量の独立な計算、既知の母集団からのシミュレーション）でテスト
+     できるなら実装してよい。
+
+   変わらない点: 文献を入手できず式を確定できないものを、推測で書かない。どちらの種類の検証で完成と
+   したかは、§7 のケース表に手法ごとに書く。README には検証済みの手法を載せ、検証の種類は書かない。
 2. 数式から実装する。コードは §4 の式から書き、R パッケージは参照値としてのみ使う。R パッケージが
    公刊された式と異なる場合は §7 に記録し、公刊された式を優先する。
 3. 内部は配列に対する純粋関数、検証と DataFrame は公開層で扱う。
@@ -535,6 +546,233 @@ $F_h$ が平らになる。分位点は台の中に収め、等化後得点で Y
 バンド幅規則。Liang & von Davier (2014) の尤度交差検証。データに依存するバンド幅についての
 Andersson & von Davier (2014) の SEE。CB デザインでの経験則。
 
+### 4.10 小標本向けの手法（E8）
+
+上の手法には標本が小さすぎるときのための 3 つの手法: 名目重み平均等化、円弧等化、恒等関数との合成
+（synthetic function）。式ははじめ Albano (2016) からとり、そのあと**原論文と照合した**（2026-12-30）。
+円弧等化は Livingston & Kim (2009)、その 2 つの版は Kim & Livingston (2010)、名目重み法は Babcock,
+Albano & Raymond (2012)。Kim, von Davier & Haberman (2008) は入手できていない（下の「恒等関数との
+合成」を参照）。論文に書かれていない点は、以下で「決定」として示す。
+
+**名目重み平均等化**（NEAT。Babcock, Albano & Raymond, 2012。Albano, 2016 の「Nominal weights」節）。
+§4.6 の合成母集団での平均等化で、Tucker 法の回帰の傾き $\gamma$ をテストの長さの比に置き換える。
+
+$$\gamma_1 = \frac{K_X}{K_V}, \qquad \gamma_2 = \frac{K_Y}{K_V}$$
+
+$K_X$、$K_Y$、$K_V$ は X、Y、アンカー V の項目数。§4.6 と同じ
+$\mu_s(X) = \mu_1(X) - w_2\gamma_1[\mu_1(V) - \mu_2(V)]$、
+$\mu_s(Y) = \mu_2(Y) + w_1\gamma_2[\mu_1(V) - \mu_2(V)]$ を使って
+
+$$e_Y(x) = x - \mu_s(X) + \mu_s(Y).$$
+
+分散も共分散も推定しない。全体のテストとアンカーが同じものを測り、1 項目あたりの難しさが同じで
+あることを仮定している。これは Babcock et al. (2012) の式 11〜15 である。同論文が提案しているのは
+平均等化の版だけで、合成母集団の重みは標本サイズに比例させることが多いとしている（§4.6 の既定）。
+
+Babcock et al. (2012) はこの手法を**内部アンカー**について書いている。アンカー項目は両方の版に
+含まれ、$K_X$ と $K_Y$ はアンカー項目を含む版全体の項目数で、付録の導出もそれを前提にしている
+（全体得点とアンカー得点の共分散 / アンカー得点の分散 $\approx K_X/K_V$）。外部アンカーは扱って
+いない。flexpyequate は与えられた同時分布に同じ式を当てはめるので、外部アンカーでの結果は論文の
+範囲を超える。それを拒否するかどうかはオーナーの判断が要る点として残す。
+
+**決定**: `method=NominalWeights(n_items_x=K_X, n_items_y=K_Y, n_items_anchor=K_V)`（§5）。
+`method="nominal_weights"` は `NominalWeights()` の短縮形。項目数は 3 つとも渡すか、3 つとも省く。
+省いたときは、それぞれ得点尺度の刻みの数 $(\text{最高点} - \text{最低点})/\delta$ とする。正答数得点
+$0, 1, \dots, K$ ならこれは項目数に等しい。`ScoreDistribution` は何項目から作られたかを知らないので、
+それ以外の採点方法では項目数を渡す必要がある。
+
+**決定**: 平均等化の版だけを扱う。`equate` には線形の版（名目の $\gamma$ を入れた §4.6 の合成母集団
+の標準偏差を使う）もあるが、Babcock et al. (2012) が提案したものではないので扱わない。
+
+**円弧等化**（Livingston & Kim, 2009。Kim & Livingston, 2010。Albano, 2016 の「Circle-arc functions」
+節）。Livingston & Kim (2009, pp. 334–336) が式を与えているのは下の単純化版である（$L(x)$、
+$y^* = y - L(x)$、$x_c$、$y_c$、$r$、符号の規則）。3 点を通る円そのものを使う案は「可能」と述べる
+だけである。「symmetric」「simplified」の名前は Kim & Livingston (2010, p. 287) によるもので、同論文は
+この 2 つが Livingston & Kim (2008) の ETS 報告の「Method 1」「Method 2」に当たると述べている。下の
+対称版の式は、3 点を通る円という定義からここで導いたものである。等化関数は 3 点を
+通る円の弧である。あらかじめ決めておく下端 $(x_L, y_L)$ と上端 $(x_H, y_H)$、データから推定する
+中間点 $(x_M, y_M)$。2 つの端点を通る直線を
+
+$$\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}\,(x - x_L)$$
+
+とする。
+
+*対称版*（symmetric）: 3 点を通る円。中心 $(x_c, y_c)$ は次の連立方程式の解。
+
+$$2(x_L - x_H)\,x_c + 2(y_L - y_H)\,y_c = x_L^2 - x_H^2 + y_L^2 - y_H^2,$$
+
+$$2(x_M - x_H)\,x_c + 2(y_M - y_H)\,y_c = x_M^2 - x_H^2 + y_M^2 - y_H^2,$$
+
+半径は $r = \sqrt{(x_c - x_L)^2 + (y_c - y_L)^2}$ で、
+
+$$e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2}.$$
+
+符号は $y_M > \ell(x_M)$ のとき $+$、$y_M < \ell(x_M)$ のとき $-$。
+
+*単純化版*（simplified）: 直線 $\ell$ に、$(x_L, 0)$、$(x_M, y_M^*)$、$(x_H, 0)$ を通る弧を加える。
+ここで $y_M^* = y_M - \ell(x_M)$。その円の中心は
+
+$$x_c^* = \frac{x_H^2 - x_L^2}{2(x_H - x_L)}, \qquad
+y_c^* = \frac{x_L^2 (x_H - x_M) - (x_M^2 + y_M^{*2})(x_H - x_L) + x_H^2 (x_M - x_L)}
+{2\,y_M^* (x_L - x_H)},$$
+
+半径は $r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}}$ で、
+
+$$e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}.$$
+
+符号は $y_M^*$ の符号。
+
+*中間点。* 等価群と単一群では $(\mu_X, \mu_Y)$、つまり X の平均での平均等化。アンカーテストがある
+とき、Livingston & Kim (2009, p. 336) が提案するのは新版の平均での連鎖線形等化
+$y_M = \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]$ で、これが
+`CircleArc(midpoint="chained_linear")` である。ほかの選択肢は Albano (2016) の「Methods for the circle-arc
+function」節と「Chained linear equating」節のもの。
+
+| `midpoint` | $(x_M, y_M)$ |
+|---|---|
+| `"nominal_weights"`、`"tucker"`、`"levine_observed"`、`"braun_holland"` | $(\mu_s(X), \mu_s(Y))$。その手法の合成母集団での平均（§4.6 と上記） |
+| `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
+| `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
+
+**決定**: `method=CircleArc(arc=..., midpoint=..., low_point=..., high_point=...)`（§5）。
+`method="circle_arc"` は `CircleArc()` の短縮形。`arc="simplified"`（既定）または `"symmetric"`。
+`midpoint` は上の表の文字列か、項目数を持つ `NominalWeights` オブジェクト（`"nominal_weights"` は
+`NominalWeights()` の短縮形）。単純化版は
+Livingston & Kim (2009) が提案している版で、Kim & Livingston (2010) は両者の精度の差はごく小さく
+単純化版がわずかに良いと報告している。`equate` の既定でもある。
+
+**決定**: 端点を通らない弧はエラーにする。どちらの式も円の半分（$y_c \pm \sqrt{\cdot}$）をとるので、
+その半円が両端点を含むのは、中間点が $\ell$ から離れすぎていないときだけである。
+
+- 単純化版: $(x_M - x_c^*)^2 + y_M^{*2} \le (x_H - x_L)^2/4$。つまり $(x_M, y_M^*)$ が、
+  $(x_L, 0)$ と $(x_H, 0)$ を結ぶ弦を直径とする円の内側にある。中心が弦の向こう側にある
+  （$\pm y_c^* \le 0$）ことと同じ。
+- 対称版: $\pm(y_L - y_c) \ge 0$ かつ $\pm(y_H - y_c) \ge 0$。
+
+そうでないとき、式は端点の一方または両方を通らない曲線を返す（$x_L$ で $y_L$ でなく $2y_c - y_L$ に
+なる）。論文はこの条件に触れておらず、`equate` はその曲線を返す。ここでは
+`SpecificationError` を投げる（ブートストラップ標本で起きたときはその標本を除き、
+`SparseDataWarning` を出す）。実際のテストデータでは中間点は $\ell$ の近くにあり、条件には十分な
+余裕がある。
+
+**決定**: 端点の既定は最低点と最高点、$(x_1, y_1)$ と $(x_J, y_K)$。
+`CircleArc(low_point=(x, y), high_point=(x, y))` で変えられる。$x_L < x_M < x_H$ が必要。Livingston & Kim (2009) では、上端は
+取りうる最高点、下端は「意味のある」最低点（多肢選択テストなら当て推量で期待される得点）である。
+したがって**論文の推奨は `low_point=(X の当て推量の期待得点, Y の当て推量の期待得点)`** である。
+下端の既定を取りうる最低点にするのは `equate` に合わせたここでの決定で、`ScoreDistribution` が
+当て推量の期待得点を知らないためである。
+
+**決定**: 下端より下の得点は、取りうる最低点 $(x_1, y_1)$ と下端を結ぶ直線で等化する。
+
+$$e_Y(x) = y_1 + \frac{y_L - y_1}{x_L - x_1}\,(x - x_1), \qquad x < x_L.$$
+
+これは Livingston & Kim (2009, p. 332) の定めである（弧の下端を、2 つの版の取りうる最低点を表す点と
+線分で結ぶ）。上端より上の得点は、上端と取りうる最高点 $(x_J, y_K)$ を結ぶ直線で等化する。
+**論文にこの場合の記述はない**（論文の上端は常に取りうる最高点である）。対称性からここで決めた。
+どちらも端点で連続で、4 つの点がすべて固定なので標準誤差はそこで 0 になる。端点を得点尺度の外に
+指定したときは結ぶ相手がないので、$\ell$ を延長する。`equate` は両側とも $\ell$ を延長する（§7 の
+既知の違い）。
+
+**決定**: 中間点が $\ell$ の上にあるとき（$1$ と $|y_H - y_L|$ の大きいほうの $10^{-12}$ 倍以内）は
+円が退化するので、等化関数は $\ell$ そのものとする。
+
+**決定**: 単純化版の弧は、$h = (x_H - x_L)/2$、$d = x - x_c^*$ として
+$\pm\,(h^2 - d^2)\big/\bigl(\sqrt{r^{*2} - d^2} + |y_c^*|\bigr)$ で計算する。上の条件のもとでは
+$r^{*2} - y_c^{*2} = h^2$ なのでこれは $y_c^* \pm \sqrt{r^{*2} - d^2}$ に等しく、大きさ
+$h^2/(2|y_M^*|)$ の 2 数の引き算を避けられる。
+
+**決定**: アンカーテストがあるとき `midpoint` に既定値はない。手法によって中間点が違うので、何を
+選んだかが呼び出しに見えるようにする。Livingston & Kim (2009) の提案は `"chained_linear"` である。アンカーテストがないとき、中間点は平均の
+組なので `midpoint` は受け付けない。`midpoint="levine_observed"` には `equate()` の `anchor` が必要。`midpoint="levine_observed"` には `anchor` が必要で、
+`synthetic_weight` は §4.6 と同じように効く。`ddof` はどの中間点にも影響しない（分散は 1 つの母集団
+の中の比としてだけ現れる）。
+
+**恒等関数との合成**（synthetic function。Kim, von Davier & Haberman, 2008。Albano, 2016 の
+「Composite functions」節の合成関数で、2 つの成分の一方を恒等関数にしたもの）。**原論文は入手できて
+おらず、照合していない。** 式は二次的な記述とは一致する: Babcock et al. (2012, 式 10) の
+$\mathrm{Syn} = w\,e + (1 - w)\,\mathrm{ID}$、Livingston & Kim (2009, 表 1) の「連鎖線形等化と
+恒等関数の平均」。重みの向きに注意: `identity_weight` $w_I$ は恒等関数の側の重みで、Babcock et al. の
+$w$ は等化関数の側の重みである（$w = 1 - w_I$）。等化関数と恒等関数の加重平均。
+
+$$e_Y^{\,syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x, \qquad 0 \le w_I \le 1.$$
+
+線形の手法では結果も線形で、傾きは $(1 - w_I)\,b + w_I$、切片は $(1 - w_I)\,c$。
+
+**決定**: `identity_weight`（$w_I$）は `equate()` の引数とし、すべての手法と組み合わせられる。
+こうするとブートストラップが手順全体を再抽出する。名前に「synthetic」を使わないのは、
+`synthetic_weight` がすでに合成母集団の意味で使っているから。`None`（既定）は平均をとらない。
+`0.0` は同じ等化後得点を返す。
+
+**決定**: 恒等関数は §4.2 と同じ $e(x) = x$（「同じ観測得点を等価とみなす」。Babcock et al., 2012,
+p. 612）。`equate` の恒等関数は 2 つの尺度の端点を通る直線で、
+尺度が一致するときだけ $x$ になる。その連結（linking）の版は扱わない。
+
+**標準誤差。** `standard_error="bootstrap"` は 3 つの手法すべてで使える（端点、項目数、
+`identity_weight` はブートストラップ標本を通して固定する）。
+
+**決定**: 解析的な標準誤差も出す。`equate` に比べる相手はなく、論文にも式はない。上の式に
+§4.8 のデルタ法を当てはめて導いたもので、理論値で検証する（§7 のケース T1〜T3）。Livingston & Kim
+(2009, p. 340) は、円弧等化の反復間の標準偏差が端点に近づくと 0 に減ると述べており、下の式の
+振る舞いと合う。
+
+*名目重み。* $c = w_2\gamma_1 + w_1\gamma_2$ は定数なので、等化後得点は 4 つの標本平均の 1 次式
+$e_Y(x) = x - [\bar X_1 - c\,\bar V_1] + [\bar Y_2 - c\,\bar V_2]$ になる。したがって分散は（分散・
+共分散を与えれば）厳密で、どの得点でも同じである。
+
+$$\mathrm{SE}^2 = \frac{\sigma_1^2(X) - 2c\,\sigma_1(X, V) + c^2\sigma_1^2(V)}{N_1}
++ \frac{\sigma_2^2(Y) - 2c\,\sigma_2(Y, V) + c^2\sigma_2^2(V)}{N_2}.$$
+
+*円弧等化。* 端点は固定なので、弧がデータによるのは中間点を通してだけである。
+
+$$\mathrm{SE}[\hat e_Y(x)]^2 = g(x)^\top \operatorname{Cov}(\hat x_M, \hat y_M)\, g(x),
+\qquad g(x) = \Bigl(\frac{\partial e_Y(x)}{\partial x_M},
+\frac{\partial e_Y(x)}{\partial y_M}\Bigr).$$
+
+弧の微分。2 つの端点を通る円の中心は $m + t\,n$ にある（$m$ は弦の中点、$n$ は弦の法線、$h$ は弦の
+長さの半分）。点 $P$ は、パラメータが
+$t = \psi(P) = (\lVert P - m\rVert^2 - h^2) / (2 (P - m)^\top n)$ の円の上にあり、
+$\nabla\psi(P) = (P - C)/((P - m)^\top n)$（$C$ は中心）。等化後得点は
+$\psi(x, e) = \psi(x_M, y_M)$ で決まるので、対称版では $P = (x, e_Y(x))$、$M = (x_M, y_M)$ として
+
+$$g(x) = \frac{(P - m)^\top n}{(M - m)^\top n}\;\frac{M - C}{e_Y(x) - y_c}.$$
+
+単純化版では、同じことが点 $(x_L, 0)$、$(x_M, y_M^*)$、$(x_H, 0)$ について成り立つ。
+$s = e_Y(x) - \ell(x)$、$\ell$ の傾きを $b_\ell$ として
+
+$$\frac{\partial e}{\partial y_M} = \frac{s}{s - y_c^*}\,\frac{y_M^* - y_c^*}{y_M^*}, \qquad
+\frac{\partial e}{\partial x_M} = \frac{s}{s - y_c^*}\,\frac{x_M - x_c^*}{y_M^*}
+- b_\ell\,\frac{\partial e}{\partial y_M}.$$
+
+中間点が $\ell$ の上にあるときは、どちらも極限
+$\partial e/\partial y_M = (x_H - x)(x - x_L)/[(x_H - x_M)(x_M - x_L)]$、
+$\partial e/\partial x_M = -b_\ell\,\partial e/\partial y_M$ をとる。端点とその外側では $g = 0$ で、
+標準誤差は 0 になる（固定した点なので当然である）。$x = x_M$ では $g = (-e_Y'(x_M), 1)$。
+
+中間点の共分散行列:
+
+| デザイン、`midpoint` | $\operatorname{Cov}(\hat x_M, \hat y_M)$ |
+|---|---|
+| 等価群 | $\operatorname{diag}(\sigma_X^2/N_X,\ \sigma_Y^2/N_Y)$ |
+| 単一群 | $\frac{1}{N}\begin{pmatrix}\sigma_X^2 & \sigma_{XY}\\ \sigma_{XY} & \sigma_Y^2\end{pmatrix}$ |
+| `"nominal_weights"`、`"chained_mean"` | §4.8 の $\Omega$ を使った $G\,\Omega\,G^\top$。中間点は平均の 1 次式なので厳密 |
+| `"tucker"`、`"levine_observed"` | §4.8 の $d\mu_s(X)$、$d\mu_s(Y)$ を使った $G\,\Omega\,G^\top$ |
+| `"chained_linear"` | $dy_M = d\mu_2(Y) + \Delta_\mu\,dk + k\,d\Delta_\mu$、$k = \sigma_2(Y)/\sigma_2(V)$ を使った $G\,\Omega\,G^\top$ |
+| `"braun_holland"` | §4.8 と同じセル確率についてのデルタ法。$A_j = g_1(x)\,x_j$、$B_k = g_2(x)\,y_k$ |
+
+`"analytic_normal"` は正規理論の $\Omega$ を使う。`"analytic"` と違う値になるのは Tucker、Levine、
+連鎖線形の中間点だけで（ほかは平均だけによる）、Braun–Holland の中間点にはない。
+
+*恒等関数との合成。* 恒等関数は推定しないので、解析的な標準誤差がある手法すべてで
+
+$$\mathrm{SE}[(1 - w_I)\,\hat e_Y(x) + w_I x] = (1 - w_I)\,\mathrm{SE}[\hat e_Y(x)].$$
+
+**扱わないもの**: 名目重み法の線形の版。複数のアンカーテスト。`equate` の一般線形関数
+（general linear）。線形関数の平均についての Holland & Strawderman (2011) の対称な重み。恒等関数と
+複数の等化関数の平均（E10 の合成関数で扱う予定）。新版の標本のほうが参照版の標本より大きいときの、
+Livingston & Kim (2009, p. 337) の代わりの中間点（$y_M$ を参照版の平均とし、$x_M$ を連鎖線形等化で
+求める）。これらを E8 に入れなかったのは範囲の問題で、R に照合先がないからではない。頻度推定による中間点は別の選択肢に
+しない。その合成母集団の平均は `"braun_holland"` のものと同じである。
+
 ## 5. 公開 API のスケッチ
 
 ```python
@@ -602,12 +840,43 @@ fe.kernel_equate(smooth_x, smooth_y, kernel="uniform", bandwidth_x=1.0, bandwidt
 fe.penalty_bandwidth(smooth_x, kernel="logistic")
 fe.kernel_equate(smooth_x, smooth_y, bandwidth_method="double_smoothing")  # "rule_of_thumb"、
 ke.kernel, ke.bandwidth_method  # "cross_validation" も
+# 小標本向けの手法（E8）。オプションを持つ手法はオブジェクトで指定する。手法名の文字列は、
+# 既定のオプションを持つオブジェクトの短縮形。
+fe.equate(xa, ya, method="nominal_weights", standard_error="analytic")  # fe.NominalWeights()
+items = fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12)
+nw = fe.equate(xa, ya, method=items, synthetic_weight=1.0)
+nw.method, nw.method_options, nw.details  # "nominal_weights", items, NominalWeightsDetails(...)
+arc = fe.equate(x, y, method="circle_arc")  # fe.CircleArc(): 単純化版、端点は尺度の両端
+arc = fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+arc.details.center, arc.details.radius
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+fe.equate(xa, ya, method=fe.CircleArc(midpoint=items))  # 名目重みによる中間点
+fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # 恒等関数との合成
+fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
 ```
 
+- **決定**（オーナー、2026-12-30）: オプションを持つ手法は frozen dataclass で指定し、オプションのない
+  手法は文字列で指定する。`fe.CircleArc(arc="simplified", midpoint=None, low_point=None,
+  high_point=None)` と `fe.NominalWeights(n_items_x=None, n_items_y=None, n_items_anchor=None)` は
+  keyword-only で、データなしで検査できることは作る時点で検査する（`SpecificationError`）。データに
+  依存することは `equate()` で検査する。理由: 手法に関係ない引数を渡せないようにし、手法を足しても
+  `equate()` のシグネチャを増やさないため。複数の手法にまたがる引数（`ddof`、`synthetic_weight`、
+  `anchor`、`identity_weight`、標準誤差まわりの引数）は `equate()` に残す。**E1〜E7 の引数（`anchor`、
+  `n_replications`、`rng`）と結果フィールドを同じ形に移すかは未決定。**
+- `EquatingResult.method` は常に手法名（文字列）。`method_options` は渡された指定（`CircleArc`、
+  `NominalWeights`。2 つの短縮形の文字列では、それが表すオブジェクト。オプションのない手法では
+  `None`）で、既定値を解決した後の値ではない。`details` は、手法が既定値をデータから解決したあとに
+  使った値を、手法ごとの frozen dataclass で持つ: `CircleArcDetails(arc, midpoint_method, low_point,
+  midpoint, high_point, center, radius, midpoint_details)` と `NominalWeightsDetails(n_items_x,
+  n_items_y, n_items_anchor)`。ほかの手法では `None`。`midpoint_details` は、名目重みによる中間点の
+  `NominalWeightsDetails`。E1〜E7 の結果フィールド（`gamma`、`synthetic_moments`、`anchor` など）と
+  `identity_weight` は結果の本体に残す。
 - データより後ろの引数はすべて keyword-only。選択肢は小文字 snake_case の `Literal` 文字列:
   `method="identity" | "mean" | "linear" | "equipercentile"`（EG・SG）と
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
-  "frequency_estimation" | "chained_equipercentile"`（NEAT）。
+  "frequency_estimation" | "chained_equipercentile"`（NEAT）。§4.10 の `"nominal_weights"`（NEAT）と
+  `"circle_arc"`（すべてのデザイン）。
 - 結果は frozen dataclass（`EquatingResult`、`LoglinearResult`、`KernelEquatingResult`）。NumPy 配列
   （読み取り専用）を持ち、DataFrame はプロパティで返す。
 - エラーは `flexpyequate.errors` のクラス: `ScoreDistributionError`（得点や度数が不正）、
@@ -618,6 +887,11 @@ ke.kernel, ke.bandwidth_method  # "cross_validation" も
   `rng` を伴う）。`kernel_equate()` の `kernel="gaussian" | "logistic" | "uniform"` と
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"`
   （§4.8、§4.9）。
+- 小標本向けのオプション（§4.10）: `CircleArc(arc="simplified" | "symmetric",
+  midpoint="nominal_weights" | "tucker" | "levine_observed" | "braun_holland" | "chained_mean" |
+  "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`、
+  `NominalWeights(n_items_x, n_items_y, n_items_anchor)`、`equate()` の `identity_weight`。R の名前
+  （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
 
 ## 6. 構成
 
@@ -628,7 +902,9 @@ docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
+  methods.py          CircleArc、NominalWeights とその details（オプションを持つ手法）
   _neat.py            アンカーテストつき非等価群の式
+  _small_sample.py    円弧等化と名目重みの式
   _standard_errors.py 従来手法のデルタ法による標準誤差
   presmoothing.py     presmooth(), LoglinearResult
   kernel.py           kernel_equate(), KernelEquatingResult
@@ -638,6 +914,14 @@ validation/r/equate_*.R 参照値の生成スクリプト（CI では実行し�
 ```
 
 ## 7. 検証計画
+
+**決定**（オーナー、2026-12-30。§1 の原則 1）: 各ケースは 2 種類の検証のどちらかで完成とする。
+どちらかは、ケース表の「検証」の列に書く。
+
+- **R**: R の参照値との数値照合。R に照合先があるときは必ずこれを使う。
+- **理論値**: R に照合先がない。理論値（閉じた式、特殊ケース、極限）と、人工データでの計算
+  （すべてのセル確率についての数値微分で書き下した独立なデルタ法、既知の母集団からの
+  シミュレーション）と比べる。このテストは参照ファイルなしで `tests/test_*.py` に置く。
 
 参照値は R で生成し、JSON として `tests/reference/` にコミットする。各ファイルに R とパッケージの
 バージョンを記録する。CI では R を実行しない。再生成するにはリポジトリルートで次を実行する。
@@ -651,6 +935,7 @@ Rscript validation/r/equate_e5_reference.R
 Rscript validation/r/equate_e6_reference.R
 Rscript validation/r/equate_e7_standard_errors_reference.R  # 約 10 分（equate::bootstrap）
 Rscript validation/r/equate_e7_kernel_reference.R           # E3・E6 のファイルを読む
+Rscript validation/r/equate_e8_reference.R                  # 約 1 分（equate::bootstrap）
 ```
 
 E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E6 の参照ファイルからデータを読む。それらを
@@ -658,20 +943,28 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 
 ### ケース
 
-| ID | 内容 | R の参照 | MS |
-|---|---|---|---|
-| Q1 | 平均・線形等化。EG（`ACTmath`、長さや刻み幅の異なるシミュレーションの版）と SG（2 変量シミュレーション） | `equate::equate(type = "mean", sx = 1, sy = 1)`、`equate(type = "linear")` | E1 |
-| Q2 | パーセンタイル順位と等パーセンタイル等化。EG と SG。途中や両端に度数 0 がある分布、刻み幅が 1 でない得点を含む | `equate::px`、`equate::equate(type = "equipercentile")`、丸めをしない Kolen & Brennan 2 章の独立 R 実装 | E1 |
-| Q3 | 対数線形モデルによる事前平滑化。1 変量（2〜8 次）、交差項あり・なしの 2 変量。平滑化後の分布の等パーセンタイル等化 | 厳しい収束判定の `stats::glm(family = poisson)`、`equate::presmoothing(smoothmethod = "loglinear")`、`equate(..., smoothmethod = "loglinear")` | E2 |
-| Q4 | カーネル等化（EG）。バンド幅を与えたときの連続化 CDF、等化後得点、SEE、PRE。事前平滑化あり（3 データ）・なし（1 データ） | `kequate::kequate("EG", ...)`、`SNSequate::ker.eq`、厳しい求根精度と有限差分 SEE による独立 R 実装 | E3 |
-| Q5 | ペナルティ関数の値と、ペナルティによるバンド幅（$K = 0$ と $K = 1$） | `kequate`（`KPEN = 0`）、`SNSequate::bandwidth`、独立 R 実装 | E3 |
-| Q6 | Tucker、Levine 観測得点、Braun–Holland（それぞれ合成母集団の重み 4 通り）、Levine 真値、連鎖線形。内部アンカー（`KBneat`）と外部アンカー（シミュレーション。標本サイズと版の長さが異なる） | `equate::equate(type = "linear", method = "tucker" / "levine" / "braun/holland" / "chained", lts = )`、母集団モーメントで Kolen & Brennan の式を書き下した R 実装 | E4 |
-| Q7 | 頻度推定（合成母集団の重み 4 通り）と連鎖等パーセンタイル等化。`KBneat` と外部アンカーのシミュレーションデータ。2 変量対数線形モデルで事前平滑化した `KBneat` での両手法 | `equate::equate(type = "equipercentile", method = "frequency estimation" / "chained", smoothmethod = )`、丸めをしない Kolen & Brennan の R 実装 | E5 |
-| Q8 | SG（事前平滑化あり・なし）、CB（重み 3 通り）、NEAT PSE（重み 3 通り）、NEAT CE のカーネル等化。等化後得点、SEE、線形版とカーネル対線形の SEED、PRE、ペナルティによるバンド幅 | `kequate::kequate("SG" / "CB" / "NEAT_PSE" / "NEAT_CE", ...)`、デザイン関数を書き下し全セル確率についての有限差分で SEE を求める R 実装 | E6 |
-| Q9 | 解析的標準誤差。平均・線形等化（EG の 3 データと SG）、等パーセンタイル等化の Lord の標準誤差（EG）、Tucker と Levine 観測得点（合成母集団の重み 3 通り）、Levine 真値、連鎖線形、Braun–Holland（内部アンカーの `KBneat` と外部アンカーのシミュレーションデータ）。分布を仮定しない版と正規理論版 | `equate::equate(..., verbose = TRUE)$concordance$se`（EG の線形と等パーセンタイル。Tucker、Levine 観測得点、連鎖は `se.g` と `se.n`）、全度数を 1e6 倍した同じ呼び出し、全セル確率（正規理論版はモーメント）についての有限差分ヤコビアンでデルタ法を書き下した R 実装 | E7 |
-| Q10 | ブートストラップ標準誤差（2000 回）。EG と SG の線形・等パーセンタイル、Tucker、連鎖線形、頻度推定、連鎖等パーセンタイル | `equate::bootstrap(reps = 2000)`。2 つのモンテカルロ推定値の**統計的な**比較（R の乱数は再現できない）。解析的標準誤差との単体テスト、再抽出の手順の単体テスト | E7 |
-| Q11 | すべてのデザイン（EG、SG、CB は重み 2 通り、PSE は重み 2 通り、CE）でのロジスティック・一様カーネル。連続化 CDF と密度、等化後得点、SEE、ガウスの線形関数に対する SEED、PRE、ペナルティの値とペナルティによるバンド幅 | `kequate::kequate(..., kernel = "logistic" / "uniform")`、`kequate:::PEN`、`SNSequate::bandwidth(kert = "logis" / "unif")`、一般のカーネルの連続化を書き下し有限差分で SEE を求める R 実装 | E7 |
-| Q12 | 経験則、二重平滑化、1 個抜き交差検証によるバンド幅（取りうる得点が 9〜41 個の 8 分布）。格子上の基準の値。EG と CE での一連の計算 | `kequate:::bandwidth.select("altopt" / "DS" / "CV")`、`kequate:::DS`、`kequate:::CV`、`kequate(..., DS = TRUE)`、`kequate(..., CV = TRUE)`、基準を書き下した R 実装 | E7 |
+| ID | 内容 | 参照 | 検証 | MS |
+|---|---|---|---|---|
+| Q1 | 平均・線形等化。EG（`ACTmath`、長さや刻み幅の異なるシミュレーションの版）と SG（2 変量シミュレーション） | `equate::equate(type = "mean", sx = 1, sy = 1)`、`equate(type = "linear")` | R | E1 |
+| Q2 | パーセンタイル順位と等パーセンタイル等化。EG と SG。途中や両端に度数 0 がある分布、刻み幅が 1 でない得点を含む | `equate::px`、`equate::equate(type = "equipercentile")`、丸めをしない Kolen & Brennan 2 章の独立 R 実装 | R | E1 |
+| Q3 | 対数線形モデルによる事前平滑化。1 変量（2〜8 次）、交差項あり・なしの 2 変量。平滑化後の分布の等パーセンタイル等化 | 厳しい収束判定の `stats::glm(family = poisson)`、`equate::presmoothing(smoothmethod = "loglinear")`、`equate(..., smoothmethod = "loglinear")` | R | E2 |
+| Q4 | カーネル等化（EG）。バンド幅を与えたときの連続化 CDF、等化後得点、SEE、PRE。事前平滑化あり（3 データ）・なし（1 データ） | `kequate::kequate("EG", ...)`、`SNSequate::ker.eq`、厳しい求根精度と有限差分 SEE による独立 R 実装 | R | E3 |
+| Q5 | ペナルティ関数の値と、ペナルティによるバンド幅（$K = 0$ と $K = 1$） | `kequate`（`KPEN = 0`）、`SNSequate::bandwidth`、独立 R 実装 | R | E3 |
+| Q6 | Tucker、Levine 観測得点、Braun–Holland（それぞれ合成母集団の重み 4 通り）、Levine 真値、連鎖線形。内部アンカー（`KBneat`）と外部アンカー（シミュレーション。標本サイズと版の長さが異なる） | `equate::equate(type = "linear", method = "tucker" / "levine" / "braun/holland" / "chained", lts = )`、母集団モーメントで Kolen & Brennan の式を書き下した R 実装 | R | E4 |
+| Q7 | 頻度推定（合成母集団の重み 4 通り）と連鎖等パーセンタイル等化。`KBneat` と外部アンカーのシミュレーションデータ。2 変量対数線形モデルで事前平滑化した `KBneat` での両手法 | `equate::equate(type = "equipercentile", method = "frequency estimation" / "chained", smoothmethod = )`、丸めをしない Kolen & Brennan の R 実装 | R | E5 |
+| Q8 | SG（事前平滑化あり・なし）、CB（重み 3 通り）、NEAT PSE（重み 3 通り）、NEAT CE のカーネル等化。等化後得点、SEE、線形版とカーネル対線形の SEED、PRE、ペナルティによるバンド幅 | `kequate::kequate("SG" / "CB" / "NEAT_PSE" / "NEAT_CE", ...)`、デザイン関数を書き下し全セル確率についての有限差分で SEE を求める R 実装 | R | E6 |
+| Q9 | 解析的標準誤差。平均・線形等化（EG の 3 データと SG）、等パーセンタイル等化の Lord の標準誤差（EG）、Tucker と Levine 観測得点（合成母集団の重み 3 通り）、Levine 真値、連鎖線形、Braun–Holland（内部アンカーの `KBneat` と外部アンカーのシミュレーションデータ）。分布を仮定しない版と正規理論版 | `equate::equate(..., verbose = TRUE)$concordance$se`（EG の線形と等パーセンタイル。Tucker、Levine 観測得点、連鎖は `se.g` と `se.n`）、全度数を 1e6 倍した同じ呼び出し、全セル確率（正規理論版はモーメント）についての有限差分ヤコビアンでデルタ法を書き下した R 実装 | R | E7 |
+| Q10 | ブートストラップ標準誤差（2000 回）。EG と SG の線形・等パーセンタイル、Tucker、連鎖線形、頻度推定、連鎖等パーセンタイル | `equate::bootstrap(reps = 2000)`。2 つのモンテカルロ推定値の**統計的な**比較（R の乱数は再現できない）。解析的標準誤差との単体テスト、再抽出の手順の単体テスト | R | E7 |
+| Q11 | すべてのデザイン（EG、SG、CB は重み 2 通り、PSE は重み 2 通り、CE）でのロジスティック・一様カーネル。連続化 CDF と密度、等化後得点、SEE、ガウスの線形関数に対する SEED、PRE、ペナルティの値とペナルティによるバンド幅 | `kequate::kequate(..., kernel = "logistic" / "uniform")`、`kequate:::PEN`、`SNSequate::bandwidth(kert = "logis" / "unif")`、一般のカーネルの連続化を書き下し有限差分で SEE を求める R 実装 | R | E7 |
+| Q12 | 経験則、二重平滑化、1 個抜き交差検証によるバンド幅（取りうる得点が 9〜41 個の 8 分布）。格子上の基準の値。EG と CE での一連の計算 | `kequate:::bandwidth.select("altopt" / "DS" / "CV")`、`kequate:::DS`、`kequate:::CV`、`kequate(..., DS = TRUE)`、`kequate(..., CV = TRUE)`、基準を書き下した R 実装 | R | E7 |
+| Q13 | 名目重み平均等化（合成母集団の重み 4 通り）。`KBneat`（内部アンカー）と、外部アンカーで版の長さが異なるシミュレーションデータ | `equate::equate(type = "mean", method = "nominal weights", ws = , sx = 1, sy = 1)`、§4.10 の式を書き下した R 実装 | R | E8 |
+| Q14 | 円弧等化の単純化版と対称版。EG（`ACTmath`。長さの異なるシミュレーションの版では端点を当て推量の得点にした場合も）、SG、NEAT の 6 通りの中間点（`KBneat`、外部アンカー） | `equate::equate(type = "circle-arc", simple = , method = , chainmidp = , lowp = , highp = )`、§4.10 の式を書き下した R 実装（単純化版の式変形をしない素直な形） | R | E8 |
+| Q15 | 恒等関数との合成（恒等関数の重み 0.25、0.5、0.9）。線形・等パーセンタイル・円弧等化（EG）、Tucker・名目重み・連鎖等パーセンタイル等化（`KBneat`） | `equate::composite(list(identity, equating), wc = c(w_I, 1 - w_I))`、加重平均を書き下した R 実装 | R | E8 |
+| Q16 | ブートストラップ標準誤差（2000 回）。名目重み、EG の円弧等化、Tucker の中間点による円弧等化 | `equate::bootstrap(reps = 2000)`。Q10 と同じ統計的な比較。`identity_weight` を指定したときのブートストラップ標準誤差は、指定しないときの $(1 - w_I)$ 倍になること（同じシード、単体テスト） | R | E8 |
+| T1 | 名目重み平均等化の解析的な標準誤差（合成母集団の重み 3 通り、`ddof` 0 と 1） | R に照合先なし。閉じた式（4 つの標本平均の和の分散）。すべてのセル確率についての数値微分で書き下したデルタ法。既知の母集団からのシミュレーション（4000 標本）。ブートストラップ | 理論値 | E8 |
+| T2 | 円弧等化（単純化版・対称版）の解析的な標準誤差。EG、SG、6 通りの中間点の手法による NEAT | R に照合先なし。弧の微分を差分と比較、中間点での値（$g = (-e'(x_M), 1)$）、端点での値（0）、中間点が直線上にある極限。EG の閉じた式。すべてのセル確率についての数値微分で書き下したデルタ法。$\mathrm{SE} \propto N^{-1/2}$。既知の母集団からのシミュレーション（3000 標本）。ブートストラップ | 理論値 | E8 |
+| T3 | `identity_weight`（0、0.25、0.9、1）を指定したときの解析的な標準誤差。解析的な標準誤差がある手法すべて | R に照合先なし。厳密な恒等式 $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$。セル確率についてのデルタ法。ブートストラップ | 理論値 | E8 |
+| T4 | 円弧等化: Livingston & Kim (2009, pp. 334–336) の数値例（端点 (5, 5)・(20, 20)、中間点 (12, 14)）。端点の外の得点（端点を得点の範囲の内側に指定したとき） | これらに R の照合先なし。文献: 変換後の点 (5, 0)・(12, 2)・(20, 0)、中心 (12.5, −13)、半径 $\sqrt{225.25}$。端点の外: §4.10 の直線を R で書き下したもの（`independent`）と、単体テストでの手計算。`equate` と一致するのは尺度の端が $\ell$ 上にあるときだけ | 理論値 | E8 |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -723,6 +1016,18 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | 交差検証のバンド幅 | 分散の係数を除いた `kequate`、独立 R 実装 | 1e-5 |
 | 経験則のバンド幅（相対） | 係数 $\sqrt{N/(N-1)}$ を掛けた上での `kequate`、独立 R 実装 | 1e-10 |
 | 二重平滑化・交差検証の一連の計算（EG、CE）: 等化後得点、SEE（相対） | 分散の係数を除いた `kequate(..., DS = TRUE / CV = TRUE)` | 1e-5、1e-5 |
+| 名目重み: 切片、$\gamma$、合成母集団の平均、等化後得点 | `equate`、独立 R 実装 | 1e-10 |
+| 円弧等化: 中間点 / 等化後得点 | `equate`、独立 R 実装 | 1e-10 / 1e-9 |
+| 円弧等化: 中心と半径（相対） | `equate`、独立 R 実装 | 1e-9 |
+| 恒等関数との合成: 等化後得点（線形、円弧、Tucker、名目重み） | `equate::composite`、独立 R 実装 | 1e-9 |
+| 恒等関数との合成: 等化後得点（等パーセンタイルの手法、順位が 0 と 1 の間にあるもの） | `equate::composite` | 1e-6 |
+| 小標本向けの手法のブートストラップ標準誤差（2000 回、相対）: 各得点 / 得点についての平均 | `equate::bootstrap`（2000 回） | 0.12 / 0.06（統計的） |
+| 理論値: 名目重みの標準誤差（相対）、EG の円弧等化の標準誤差（相対） | 閉じた式 | 1e-12 |
+| 理論値: 中間点についての弧の微分 | 差分 | 1e-6 |
+| 理論値: 小標本向けの手法の標準誤差。すべてのデザインと中間点（`ddof=0`） | セル確率についての数値微分で書き下したデルタ法 | 1e-6 |
+| 理論値: `identity_weight` を指定したときの標準誤差（相対） | 指定しないときの $(1 - w_I)$ 倍 | 1e-13 |
+| 理論値: 標準誤差と、既知の母集団からの標本についての標準偏差（相対） | シミュレーション、$R$ 標本 | 名目重み（式が厳密）は $5/\sqrt{2R}$、円弧等化は $5/\sqrt{2R} + 0.03$ |
+| 理論値: 標準誤差とブートストラップ（1500 回、相対） | ブートストラップ | $5/\sqrt{3000} + 0.03$ |
 
 実際の差はこれより十分小さい。`kequate` に対して SEE は 1e-8 程度、等化後得点は 2e-7 程度（後者は
 `kequate` の求根精度による）。
@@ -750,6 +1055,22 @@ E7 での実測値（全ケースでの最大）:
 | 交差検証のバンド幅 | `kequate`、独立実装 | 2.6e-7、1.3e-6 |
 | 経験則のバンド幅（相対） | `kequate`、独立実装 | 2.5e-13、4.9e-15 |
 | 一連の計算（EG、CE）: 等化後得点、SEE（相対） | `kequate(DS = TRUE / CV = TRUE)` | 7.7e-7、7.2e-7 |
+
+E8 での実測値（全ケースでの最大）:
+
+| 量 | 参照 | 実測 |
+|---|---|---|
+| 名目重み: 切片、$\gamma$、合成母集団の平均、等化後得点 | `equate`、独立 R 実装 | 5.3e-14 |
+| 円弧等化: 中間点 | `equate`、独立 R 実装 | 5.3e-14 |
+| 円弧等化: 等化後得点 | `equate`、独立 R 実装 | 1.8e-12、1.9e-12 |
+| 円弧等化: 中心と半径（相対） | `equate`、独立 R 実装 | 5.8e-14 |
+| 恒等関数との合成: 等化後得点（線形、円弧、Tucker、名目重み） | `equate::composite`、独立 R 実装 | 5.7e-14、6.4e-14 |
+| 恒等関数との合成: 等化後得点（等パーセンタイル、連鎖等パーセンタイル） | `equate::composite` | 7.2e-8 |
+| ブートストラップ標準誤差（相対）: 最悪の得点、得点についての平均（最悪のケース） | `equate::bootstrap` | 0.034、0.032 |
+| 理論値: 小標本向けの手法の標準誤差、21 ケース | セル確率についての数値微分で書き下したデルタ法 | 2.2e-8 |
+| 理論値: 名目重みの標準誤差（相対） | シミュレーション、4000 標本（モンテカルロ誤差 1.1%） | 0.031（40000 標本では 0.002） |
+| 理論値: EG の円弧等化の標準誤差、単純化版、対称版（相対、最悪の得点） | シミュレーション、3000 標本 | 0.012、0.021 |
+| 理論値: 標準誤差（相対）: 最悪の得点、得点についての平均（最悪のケース） | ブートストラップ、1500 回 | 0.027、0.019 |
 
 **ブートストラップの R との一致は統計的なもので、数値的なものではない。** R と NumPy の乱数生成器は
 異なるので、2 つのブートストラップ標準誤差は同じ量の 2 つのモンテカルロ推定値である。それぞれ
@@ -830,6 +1151,33 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   同じ。
 - 独立実装の SEE では、得点確率が 5e-6 程度のところで、刻み 1e-6 の 2 点差分は精度が足りない（誤差
   1.4e-3）。生成スクリプトは刻み 1e-7 の 5 点差分を使う。
+- **`equate` の名目重み**は、$\gamma$ を項目数の比ではなく最高点の比
+  `max(scales(x)) / max(scales(v))` とする。0 から始まる正答数得点では両者は一致する。flexpyequate は
+  項目数（`NominalWeights`）を使い、既定では得点尺度の刻みの数とする。ほかの平均等化と同じく
+  `type = "mean"` の傾きは（Y の得点範囲）/（X の得点範囲）なので、参照値は `sx = 1, sy = 1` を
+  指定して生成している。
+- **`equate` のアンカーテストつきの円弧等化**は、中間点を `equate` 自身の合成母集団の平均からとる。
+  `method = "braun/holland"` では上に書いた実質的な重みが入る。`method = "frequency estimation"` は
+  バージョン 2.0.9 ではエラーで止まり、ここでは `midpoint` に含めていない。`chainmidp = "mean"` が
+  `midpoint="chained_mean"`、`chainmidp = "linear"` が `"chained_linear"` にあたる。
+- **端点の外で `equate` は端点を結ぶ直線 $\ell$ を延長する。** flexpyequate は下端を取りうる最低点と
+  （Livingston & Kim, 2009, p. 332）、上端を取りうる最高点と結ぶ（§4.10）。尺度の端が $\ell$ の上に
+  あれば両者は一致する（下端を (6, 7)、上端を尺度の上端にした参照ケースがそうである）。30 項目と
+  35 項目の版で端点を (6, 7) と (28, 33) にしたケースでは、得点 0〜5 と 29〜30 で違い、差は最大
+  0.36（$x = 30$ で `equate` は 35.36 と最高点を超え、flexpyequate は 35）。そこでは `equate` との
+  比較を端点の間の得点に限り、残りは独立 R 実装と比べる。
+- **`equate` の円弧は検査されていない。** 中間点が端点を結ぶ直線から離れすぎているとき（§4.10）、
+  `equate` は端点を通らないほうの半円を返す。3 点が $(0, 0)$、$(2, 9)$、$(10, 10)$ のとき、$x = 0$ で
+  4.71（単純化版）、6.43（対称版）になる。flexpyequate は `SpecificationError` を投げる。中間点が
+  ちょうど直線の上にあるとき、`equate` の単純化版は直線でなく $x$ を返し（2 つの尺度が違うと一致
+  しない。尺度が 0〜30 と 0〜35 のとき、中央で 14 でなく 12）、対称版は「system is exactly singular」で
+  止まる。flexpyequate は直線を返す。後者は小さいデータのブートストラップ標本で実際に起こるので、
+  対称版のブートストラップの参照には `ACTmath` を使っている。
+- **`equate` には標準誤差がない**: 円弧等化、名目重み法、合成（composite）のいずれも `concordance` に
+  `se` の列がない。そのため flexpyequate の解析的な標準誤差は理論値で検証し
+  （ケース T1〜T3）、ブートストラップは `equate::bootstrap` と比べる。
+- **`equate::composite`** は `equate` オブジェクトを平均する。恒等関数の成分は 2 つの尺度の端点を
+  通る直線である。参照値には得点尺度が同じ版を使っており、そこではその直線は $x$ になる。
 
 ## 参考文献
 
@@ -874,3 +1222,17 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   with the package kequate. *Journal of Statistical Software, 55*(6).
 - González, J. (2014). SNSequate: Standard and nonstandard statistical models and methods for test
   equating. *Journal of Statistical Software, 59*(7).
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628. （照合済み、2026-12-30）
+- Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
+  In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
+  (pp. 89–107). Springer. （未入手。Albano, 2016 を通じて引用）
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342. （未入手。Albano, 2016 を通じて引用）
+- Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+  common-item design. *Journal of Educational Measurement, 47*, 286–298. （照合済み、2026-12-30）
+- Livingston, S. A., & Kim, S. (2008). Small-sample equating by the circle-arc method. *ETS
+  Research Report Series, 2008*(2). https://doi.org/10.1002/j.2333-8504.2008.tb02125.x
+  （書誌は Crossref による。本文は未照合で、Kim & Livingston, 2010 を通じて引用）
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）

@@ -6,7 +6,8 @@ Equating of test score distributions in Python. Given the score distributions of
 flexpyequate finds the function that puts scores of form X on the scale of form Y.
 
 - **Checked against R**: every method is compared numerically with R `equate`, `kequate` and
-  `SNSequate`, and with independent implementations of the published formulas.
+  `SNSequate`, and with independent implementations of the published formulas. The few features
+  that R does not offer are checked against theoretical values and simulated data.
 - **Light**: NumPy, SciPy and pandas only.
 - **Scope**: observed-score equating of score distributions. Equating that needs item parameters
   (IRT true-score and observed-score equating, scale linking) is in
@@ -28,6 +29,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`seed()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error="bootstrap"` with `n_replications` and `rng` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
+| Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 
 ## Installation
 
@@ -93,6 +95,23 @@ ya_smooth = fe.presmooth(ya, degree=(6, 6), cross_terms=[(1, 1)]).distribution
 fe.equate(xa_smooth, ya_smooth, method="frequency_estimation")
 ```
 
+Small samples: nominal weights mean equating, circle-arc equating, and averaging with the identity:
+
+```python
+fe.equate(xa, ya, method="nominal_weights")  # test lengths from the score ranges
+fe.equate(xa, ya, method=fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12))
+
+arc = fe.equate(x, y, method="circle_arc")  # arc through the ends of the score range
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+# Options of a method go into an object; "circle_arc" is short for fe.CircleArc().
+fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))  # low point at chance
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+
+fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # halfway between Tucker and identity
+fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # zero at the end points
+fe.equate(x, y, method="circle_arc", standard_error="bootstrap", n_replications=1000, rng=1).table
+```
+
 Presmoothing and kernel equating:
 
 ```python
@@ -142,6 +161,15 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   weights (`counterbalance_weights`) and its standard errors hold for any of them.
 - `kernel_equate()` selects bandwidths with both penalty terms of the book (`penalty_weight=1`);
   `kequate` uses the first term only by default (`penalty_weight=0` reproduces it).
+- R `equate`'s circle-arc equating returns a curve that misses the end points when the middle
+  point is far from the line through them, and (simplified arc) the form-X score itself when
+  the middle point lies exactly on that line; flexpyequate raises an error in the first case
+  and returns the line in the second. Below a low point that is not the bottom of the score
+  scale, flexpyequate follows Livingston & Kim (2009) and joins the low point to the lowest
+  possible scores (and a high point to the highest possible scores); `equate` continues the
+  line through the two end points. For nominal weights, `equate` takes the ratio of the
+  highest scores where flexpyequate takes the ratio of the numbers of items (`NominalWeights`); they
+  agree for number-right scores.
 
 ## References
 
@@ -150,6 +178,12 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   Springer.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628.
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342.
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating
