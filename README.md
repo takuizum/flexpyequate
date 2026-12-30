@@ -34,6 +34,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error=Bootstrap(rng=..., n_replications=...)` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
 | Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
+| Evaluation of equating functions | `standard_error_of_difference(x, y, methods=(a, b))`: standard error of the difference between two methods on the same data (delta method for the methods that depend on moments, and for equipercentile equating of equivalent groups, Moses & Zhang, 2011; bootstrap for every pair); `Bootstrap(criterion=...)`: bootstrap bias and RMSE; `population_invariance()`: RMSD and REMSD of Dorans & Holland (2000); `average_equatings()` and `compose_equatings()`: weighted averages and chains of equating functions | R `equate` (bootstrap, averages, chains); the formulas of Dorans & Holland written out in R; the analytic SEED, for which R has no reference, against a numerical delta method on the cell probabilities, simulation and the bootstrap |
 
 ## Installation
 
@@ -117,6 +118,43 @@ bootstrap = fe.Bootstrap(rng=1, n_replications=1000)
 fe.equate(x, y, method="circle_arc", standard_error=bootstrap).table
 ```
 
+Evaluation: differences between methods, bias, population invariance, averages and chains:
+
+```python
+# Difference between two methods on the same data, with its standard error (SEED)
+fe.standard_error_of_difference(xa, ya, methods=("tucker", "chained_linear"))
+fe.standard_error_of_difference(x, y, methods=("linear", "equipercentile"))
+# any pair of methods: both equate the same bootstrap samples
+bootstrap = fe.Bootstrap(rng=1, n_replications=1000)
+fe.standard_error_of_difference(
+    xa, ya, methods=("frequency_estimation", "chained_equipercentile"), standard_error=bootstrap
+)
+
+# Bootstrap bias and RMSE against a criterion function
+criterion = fe.equate(x, y, method="equipercentile").equated
+checked = fe.Bootstrap(rng=1, n_replications=1000, criterion=criterion)
+linear = fe.equate(x, y, method="linear", standard_error=checked)
+linear.bootstrap_bias, linear.bootstrap_rmse
+
+# Population invariance: the function of the whole group and of subgroups (x_1, y_1, ...)
+total = fe.equate(x, y, method="linear")
+groups = [fe.equate(x_1, y_1, method="linear"), fe.equate(x_2, y_2, method="linear")]
+invariance = fe.population_invariance(total, groups)
+invariance.rmsd, invariance.remsd
+
+# Weighted average of equating functions
+average = fe.average_equatings(
+    [fe.equate(x, y, method="linear"), fe.equate(x, y, method="equipercentile")],
+    weights=[0.5, 0.5],
+)
+# Chain through another form: X to Y, then Y to Z
+chain = fe.compose_equatings(
+    [fe.equate(x, y, method="linear"), fe.equate(y, z, method="equipercentile")]
+)
+average.table, chain.table
+chain.transform([10.5, 20.25])
+```
+
 Presmoothing and kernel equating:
 
 ```python
@@ -197,6 +235,14 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   line through the two end points. For nominal weights, `equate` takes the ratio of the
   highest scores where flexpyequate takes the ratio of the numbers of items (`NominalWeights`); they
   agree for number-right scores.
+- `standard_error_of_difference()` uses the delta method on the score probabilities for
+  equipercentile equating (Moses & Zhang, 2011). `equate(..., standard_error="analytic")` uses
+  Lord's (1982) formula, as R `equate` does, which is a little larger, so the two do not
+  coincide exactly for equipercentile equating against the identity.
+- R `equate::bootstrap` returns bias and RMSE only with a criterion; without one, flexpyequate takes
+  the function estimated from the whole sample as the criterion. `equate::composite` accepts
+  weights that do not sum to 1; `average_equatings()` requires that they do, and has no symmetric
+  weights.
 
 ## References
 
@@ -211,6 +257,11 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   linking function. *Journal of Educational Measurement, 45*, 325–342.
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343.
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating
