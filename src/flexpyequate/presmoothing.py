@@ -7,12 +7,13 @@ one of them (``select_presmoothing``).
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, overload
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 from scipy.special import gammaln
 from scipy.stats import chi2
 
@@ -300,6 +301,7 @@ def presmooth(
     *,
     degree: tuple[int, int] = ...,
     cross_terms: Sequence[tuple[int, int]] = ...,
+    additional_terms: Mapping[str, ArrayLike] | None = ...,
     max_iterations: int = ...,
     tolerance: float = ...,
 ) -> LoglinearResult: ...
@@ -309,6 +311,7 @@ def presmooth(
     degree: int | tuple[int, int] | None = None,
     cross_terms: Sequence[tuple[int, int]] = ((1, 1),),
     indicators: Sequence[float | Sequence[float]] = (),
+    additional_terms: Mapping[str, ArrayLike] | None = None,
     max_iterations: int = 100,
     tolerance: float = 1e-12,
 ) -> LoglinearResult:
@@ -337,6 +340,14 @@ def presmooth(
     multiples of 5. The fitted total over :math:`S` then equals the observed one; for a single
     score the fitted frequency equals the observed frequency.
 
+    The model of a joint distribution can have additional terms :math:`\gamma_t\, u_{t,jk}` with
+    known values :math:`u_{t,jk}` in every cell (the general log-linear model
+    :math:`\log p_{jl} = \alpha + u_{jl}^\top \beta` of Wiberg & Bränberg, 2015, eq. 1). They are
+    for a second variable that is not a score: when it is the index of a combination of
+    covariates, the terms are indicators of the levels of a covariate, powers of an ordered
+    covariate, and their products with powers of the score. The fitted distribution then
+    preserves the observed totals :math:`\sum_{jk} u_{t,jk}\, n_{jk}`.
+
     Parameters
     ----------
     distribution : ScoreDistribution or BivariateScoreDistribution
@@ -352,6 +363,11 @@ def presmooth(
         One score only: the indicator terms. Each element is one term: a score, or several
         scores that share the term, e.g. ``[0, (5, 10, 15)]``. Every set needs a positive
         observed frequency, and a score can be in one term only.
+    additional_terms : mapping of str to array_like, optional
+        Bivariate only: further terms of the model. Each key is the name of a term and each
+        value an array of shape ``(n_x_scores, n_y_scores)`` with the value of the term in every
+        cell. The values are used as given. With additional terms the second element of
+        ``degree`` may be 0 (no powers of the second variable).
     max_iterations : int, default 100
         Maximum number of Newton iterations.
     tolerance : float, default 1e-12
@@ -367,7 +383,8 @@ def presmooth(
     ------
     SpecificationError
         If a degree is not a positive integer, exceeds what the number of possible scores
-        supports, or the cross terms or the indicator terms are invalid.
+        supports, the cross terms, the indicator terms or the additional terms are invalid, or
+        the terms of the model are linearly dependent.
 
     Warns
     -----
@@ -378,6 +395,9 @@ def presmooth(
     ----------
     Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
     test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133-183.
+
+    Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+    covariates design. *Applied Psychological Measurement, 39*(5), 349-361.
     """
     if max_iterations < 1:
         raise SpecificationError("max_iterations must be at least 1.")
@@ -390,6 +410,11 @@ def presmooth(
         if isinstance(degree, tuple) or not _is_positive_int(degree):
             raise SpecificationError(
                 f"degree must be a positive integer for one score, got {degree!r}."
+            )
+        if additional_terms is not None:
+            raise SpecificationError(
+                "additional_terms are for the model of a joint distribution; the model of one "
+                "score has indicators."
             )
         if degree > distribution.n_scores - 2:
             raise SpecificationError(
@@ -412,13 +437,17 @@ def presmooth(
     elif isinstance(distribution, BivariateScoreDistribution):
         if degree is None:
             degree = (6, 6)
+        extra_columns, extra_names = _additional_terms(distribution, additional_terms)
         if (
             not isinstance(degree, tuple)
             or len(degree) != 2
-            or not all(_is_positive_int(value) for value in degree)
+            or not _is_positive_int(degree[0])
+            or not (_is_positive_int(degree[1]) or (degree[1] == 0 and len(extra_names) > 0))
+            or isinstance(degree[1], bool)
         ):
             raise SpecificationError(
-                f"degree must be a pair of positive integers for two scores, got {degree!r}."
+                f"degree must be a pair of positive integers for two scores, got {degree!r} "
+                "(the second may be 0 when additional_terms are given)."
             )
         if len(indicators) > 0:
             raise SpecificationError(
@@ -446,12 +475,19 @@ def presmooth(
         columns = [x_flat**power for power in range(1, degree[0] + 1)]
         columns += [y_flat**power for power in range(1, degree[1] + 1)]
         columns += [x_flat**a * y_flat**b for a, b in pairs]
+        columns += extra_columns
         design_matrix = np.column_stack(columns)
         terms = (
             tuple(f"x^{power}" for power in range(1, degree[0] + 1))
             + tuple(f"y^{power}" for power in range(1, degree[1] + 1))
             + tuple(f"x^{a}*y^{b}" for a, b in pairs)
         )
+        repeated = set(terms) & set(extra_names)
+        if repeated:
+            raise SpecificationError(
+                f"additional_terms repeats the name of a polynomial term: {sorted(repeated)}."
+            )
+        terms += extra_names
         observed = np.ravel(distribution.frequencies)
         if design_matrix.shape[1] > observed.size - 2:
             raise SpecificationError("The model has as many parameters as there are cells.")
@@ -491,6 +527,46 @@ def presmooth(
 
 def _is_positive_int(value: object) -> bool:
     return isinstance(value, (int, np.integer)) and not isinstance(value, bool) and int(value) >= 1
+
+
+def _additional_terms(
+    distribution: BivariateScoreDistribution, additional_terms: Mapping[str, ArrayLike] | None
+) -> tuple[list[FloatArray], tuple[str, ...]]:
+    """Check the additional terms of a bivariate model; return their columns and names."""
+    if additional_terms is None:
+        return [], ()
+    if not isinstance(additional_terms, Mapping):
+        raise SpecificationError(
+            "additional_terms must be a mapping from the name of a term to its values."
+        )
+    shape = distribution.frequencies.shape
+    observed = np.ravel(distribution.frequencies)
+    columns: list[FloatArray] = []
+    names: list[str] = []
+    for name, values in additional_terms.items():
+        if not isinstance(name, str) or not name:
+            raise SpecificationError("The names of additional_terms must be non-empty strings.")
+        try:
+            column = np.asarray(values, dtype=np.float64)
+        except (TypeError, ValueError) as error:
+            raise SpecificationError(f"additional term {name!r} must hold numbers.") from error
+        if column.shape != shape:
+            raise SpecificationError(
+                f"additional term {name!r} has shape {column.shape}; it needs one value per "
+                f"cell, shape {shape}."
+            )
+        if not np.all(np.isfinite(column)):
+            raise SpecificationError(f"additional term {name!r} must hold finite numbers.")
+        flat = np.ravel(column)
+        one_signed = np.all(flat >= 0) or np.all(flat <= 0)
+        if one_signed and not float(np.abs(flat) @ observed) > 0:
+            raise SpecificationError(
+                f"additional term {name!r} is zero in every cell with a positive observed "
+                "frequency, so its coefficient has no maximum-likelihood estimate."
+            )
+        columns.append(np.asarray(flat, dtype=np.float64))
+        names.append(name)
+    return columns, tuple(names)
 
 
 def _indicator_terms(
