@@ -11,6 +11,7 @@ bootstrap.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast, get_args
 
@@ -76,7 +77,13 @@ from flexpyequate.methods import (
     _check_replications,
 )
 
-__all__ = ["EquatingMethod", "EquatingResult", "StandardError", "equate"]
+__all__ = [
+    "EquatingMethod",
+    "EquatingResult",
+    "StandardError",
+    "equate",
+    "standard_error_of_difference",
+]
 
 EquatingMethod = Literal[
     "identity",
@@ -181,8 +188,13 @@ class EquatingResult:
         Bootstrap: the number of bootstrap samples that ``see`` is based on (samples that could
         not be equated are left out).
     bootstrap_mean : numpy.ndarray or None
-        Bootstrap: mean of the equated scores over the bootstrap samples. Its difference from
-        ``equated`` estimates the bias of the equating function.
+        Bootstrap: mean of the equated scores over the bootstrap samples.
+    bootstrap_bias : numpy.ndarray or None
+        Bootstrap: ``bootstrap_mean`` minus the criterion. The criterion is ``equated`` (the
+        function estimated from the whole sample; this is the bootstrap estimate of bias)
+        unless ``Bootstrap(criterion=...)`` gave another one.
+    bootstrap_rmse : numpy.ndarray or None
+        Bootstrap: root mean squared error of the bootstrap samples about the criterion.
     method_options : CircleArc, NominalWeights, LevineObserved, LevineTrue or None
         The specification of a method that takes options, as passed to :func:`equate` (for the
         strings ``"circle_arc"`` and ``"nominal_weights"``, the object they are short for);
@@ -225,6 +237,8 @@ class EquatingResult:
     standard_error: StandardError | None = None
     n_replications: int | None = None
     bootstrap_mean: FloatArray | None = None
+    bootstrap_bias: FloatArray | None = None
+    bootstrap_rmse: FloatArray | None = None
     identity_weight: float | None = None
     method_options: MethodOptions | None = None
     details: MethodDetails | None = None
@@ -1162,16 +1176,399 @@ def equate(
             generator = _as_generator(rng)
             replications = 1000 if n_replications is None else n_replications
             _check_replications(replications)
-        see, mean, n_used = _bootstrap(x, y, point, method, options, int(replications), generator)
+        criterion = point.equated
+        if isinstance(standard_error, Bootstrap) and standard_error.criterion is not None:
+            criterion = np.asarray(standard_error.criterion, dtype=np.float64)
+            if criterion.shape != point.scores.shape:
+                raise SpecificationError(
+                    f"The criterion of the bootstrap has {criterion.size} values, but form X "
+                    f"has {point.scores.size} possible scores."
+                )
+        (replicates,) = _bootstrap_replicates(
+            x, y, [(point, method, options)], int(replications), generator
+        )
+        see, mean, bias, rmse = _bootstrap_summary(replicates, criterion)
         return replace(
             point,
             see=_freeze(see),
             standard_error=kind,
-            n_replications=n_used,
+            n_replications=int(replicates.shape[0]),
             bootstrap_mean=_freeze(mean),
+            bootstrap_bias=_freeze(bias),
+            bootstrap_rmse=_freeze(rmse),
         )
     see = _analytic_see(x, y, point, method, ddof, options.anchor, normal=kind == "analytic_normal")
     return replace(point, see=_freeze(see), standard_error=kind)
+
+
+def standard_error_of_difference(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None = None,
+    *,
+    methods: tuple[
+        EquatingMethod | MethodOptions,
+        EquatingMethod | MethodOptions,
+    ],
+    standard_error: Literal["analytic", "analytic_normal"] | Bootstrap = "analytic",
+    design: Design | None = None,
+    ddof: int = 0,
+    synthetic_weight: float | None = None,
+) -> pd.DataFrame:
+    r"""Compute the standard error of the difference between two methods on the same data.
+
+    For two equating functions :math:`e_1` and :math:`e_2` estimated from the same samples, the
+    standard error of equating difference (SEED; von Davier, Holland & Thayer, 2004, ch. 5,
+    who define it for kernel equating) is
+
+    .. math::
+
+        \mathrm{SEED}(x) = \sqrt{\operatorname{Var}\bigl[\hat e_1(x) - \hat e_2(x)\bigr]}
+        = \sqrt{\operatorname{Var}[\hat e_1(x)] + \operatorname{Var}[\hat e_2(x)]
+        - 2 \operatorname{Cov}[\hat e_1(x), \hat e_2(x)]} .
+
+    The two estimates are dependent, so it cannot be obtained from the two standard errors of
+    equating. For the methods of :func:`equate` it is computed in one of two ways.
+
+    ``"analytic"`` and ``"analytic_normal"``: the delta method on the difference. Both methods
+    must be functions of the means, variances and covariances :math:`\theta` of the samples,
+    :math:`\hat e_k(x) = e_k(x; \hat\theta)`. With :math:`g_k(x) = \partial e_k(x) / \partial
+    \theta` and :math:`\Omega = \operatorname{Cov}(\hat\theta)` as for the standard errors of
+    :func:`equate`,
+
+    .. math::
+
+        \mathrm{SEED}(x)^2 = [g_1(x) - g_2(x)]^\top\, \Omega\, [g_1(x) - g_2(x)] .
+
+    These are the identity, mean, linear, Tucker, Levine, chained linear and nominal weights
+    methods and circle-arc equating (not with the Braun-Holland middle point).
+
+    ``"analytic"`` with equipercentile equating of equivalent groups (Moses & Zhang, 2011):
+    both functions are written in terms of the score probabilities :math:`r_j` of form X and
+    :math:`s_k` of form Y, whose covariance matrix is that of two independent multinomial
+    samples, :math:`\Sigma_r = (D_r - r r^\top)/N_X` and :math:`\Sigma_s = (D_s - s s^\top)/N_Y`.
+    With :math:`p = P(x_{j^*})`, :math:`y_u` the score of form Y in whose interval
+    :math:`e_Y(x_{j^*})` lies (:math:`y_u = \min\{y_k : G(y_k) > p\}`) and :math:`\delta_Y`
+    the increment of the form-Y scores,
+
+    .. math::
+
+        \frac{\partial e_Y(x_{j^*})}{\partial r_j} = \frac{\delta_Y}{s_u}
+        \Bigl[1\{j < j^*\} + \tfrac12\, 1\{j = j^*\}\Bigr], \qquad
+        \frac{\partial e_Y(x_{j^*})}{\partial s_k} = -\frac{\delta_Y}{s_u}
+        \Bigl[1\{k < u\} + \frac{p - G(y_{u-1})}{s_u}\, 1\{k = u\}\Bigr]
+
+    (zero where :math:`p` is 0 or 1). With these derivatives the variance of
+    :math:`\hat e_Y(x_{j^*})` has :math:`[F(x_{j^*-1}) + r_{j^*}/4 - p^2]/N_X` where the
+    formula of Lord (1982), which :func:`equate` uses for the standard error of equating, has
+    :math:`p(1 - p)/N_X`; the term of form Y is the same. So the SEED of equipercentile
+    equating against the identity is a little smaller than that standard error. A method
+    that is a function of the moments has the derivatives
+    :math:`\partial \mu_X / \partial r_j = x_j` and :math:`\partial \sigma_X^2 / \partial r_j
+    = (x_j - \mu_X)^2` by the chain rule. The pair can be equipercentile equating with the
+    identity, mean or linear method or circle-arc equating.
+
+    A :class:`~flexpyequate.Bootstrap` object: every bootstrap sample is equated with both
+    methods, and the SEED is the standard deviation (divisor :math:`B - 1`) of the differences
+    :math:`\hat e_{1,b}(x) - \hat e_{2,b}(x)`. It works for every pair of methods.
+
+    Parameters
+    ----------
+    x, y : ScoreDistribution or BivariateScoreDistribution
+        The data, as for :func:`equate`.
+    methods : tuple
+        The two methods, each a string or a method object as ``method`` of :func:`equate`.
+    standard_error : {"analytic", "analytic_normal"} or Bootstrap, default "analytic"
+        How the SEED is computed (see above).
+    design : {"equivalent_groups", "single_group", "nonequivalent_groups"}, optional
+        The data collection design, as for :func:`equate`.
+    ddof : int, default 0
+        Delta degrees of freedom of the variances and covariances, for both methods.
+    synthetic_weight : float, optional
+        Weight of the population that took form X, for both methods (those that use one).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per possible score of form X: ``score``, ``difference`` (the first method minus
+        the second) and ``seed``.
+
+    Raises
+    ------
+    SpecificationError
+        If ``methods`` is not a pair, a method cannot be used with the data, or the analytic
+        SEED is asked for a method that is not a function of the moments.
+
+    Notes
+    -----
+    Moses & Zhang (2011) give the SEED as the delta method on the difference with one common
+    covariance matrix, and work it out for equivalent groups (linear against equipercentile
+    equating). For the other designs and methods the same delta method is applied here with
+    the gradients and covariance matrices of the standard errors of :func:`equate`; these cases
+    are not in a publication and are checked against a numerical delta method on the cell
+    probabilities, against simulation and against the bootstrap.
+
+    References
+    ----------
+    Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+    extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+    779-803.
+
+    von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test
+    equating*. Springer.
+
+    Examples
+    --------
+    >>> import flexpyequate as fe
+    >>> x = fe.ScoreDistribution.from_frequencies(scores=range(5), frequencies=[2, 6, 9, 5, 2])
+    >>> y = fe.ScoreDistribution.from_frequencies(scores=range(5), frequencies=[1, 4, 9, 7, 3])
+    >>> fe.standard_error_of_difference(x, y, methods=("linear", "mean")).round(3)
+       score  difference   seed
+    0    0.0       0.074  0.335
+    1    1.0       0.036  0.164
+    2    2.0      -0.002  0.011
+    3    3.0      -0.039  0.178
+    4    4.0      -0.077  0.349
+    """
+    if isinstance(methods, str) or len(methods) != 2:
+        raise SpecificationError(f"methods must be a pair of equating methods, got {methods!r}.")
+    if design is not None:
+        _check_design(design, x, y)
+    specifications = []
+    for specification in methods:
+        method, options = _method_and_options(
+            specification, _Options(ddof=ddof, synthetic_weight=synthetic_weight)
+        )
+        specifications.append((_equate_point(x, y, method, options), method, options))
+    first, second = specifications[0][0], specifications[1][0]
+    if isinstance(standard_error, Bootstrap):
+        replicates = _bootstrap_replicates(
+            x, y, specifications, standard_error.n_replications, standard_error._generator()
+        )
+        seed = np.std(replicates[0] - replicates[1], axis=0, ddof=1)
+    elif isinstance(standard_error, str) and standard_error in ("analytic", "analytic_normal"):
+        normal = standard_error == "analytic_normal"
+        moment_gradients = [
+            _moment_gradient(x, y, point, method, ddof) for point, method, _ in specifications
+        ]
+        if moment_gradients[0] is not None and moment_gradients[1] is not None:
+            seed = gradient_se(
+                moment_gradients[0] - moment_gradients[1],
+                _moment_omega(x, y, first, ddof, normal),
+            )
+        else:
+            cell_gradients = [
+                _cell_gradient(point, method, gradient, ddof, normal=normal)
+                for (point, method, _), gradient in zip(
+                    specifications, moment_gradients, strict=True
+                )
+            ]
+            for (_, method, _), gradient in zip(specifications, cell_gradients, strict=True):
+                if gradient is None:
+                    raise SpecificationError(
+                        f'standard_error="{standard_error}" is not available for the '
+                        f"difference with method={method!r} in this design. Use the bootstrap, "
+                        "standard_error=Bootstrap(rng=...)."
+                    )
+            assert cell_gradients[0] is not None and cell_gradients[1] is not None
+            seed = gradient_se(cell_gradients[0] - cell_gradients[1], _cell_omega(first))
+    else:
+        raise SpecificationError(
+            f'Unknown standard_error {standard_error!r}; choose "analytic", '
+            '"analytic_normal" or a Bootstrap object.'
+        )
+    return pd.DataFrame(
+        {
+            "score": first.scores,
+            "difference": first.equated - second.equated,
+            "seed": np.asarray(seed, dtype=np.float64),
+        }
+    )
+
+
+_N_MOMENTS = {"equivalent_groups": 4, "single_group": 5, "nonequivalent_groups": 10}
+
+
+def _moment_gradient(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    point: EquatingResult,
+    method: EquatingMethod,
+    ddof: int,
+) -> FloatArray | None:
+    r"""Gradient of the equated scores with respect to the moments of the samples.
+
+    Rows: possible scores of form X. Columns: :math:`(\mu_X, \sigma_X^2, \mu_Y, \sigma_Y^2)`
+    for equivalent groups, :math:`(\mu_X, \mu_Y, \sigma_X^2, \sigma_{XY}, \sigma_Y^2)` for a
+    single group, and the ten moments of :func:`anchor_linear_gradients` for an anchor test,
+    so that the methods of one design share :func:`_moment_omega`. ``None`` for a method that
+    is not a function of these moments.
+    """
+    scores = point.scores
+    design = point.design
+    zero = np.zeros((scores.size, _N_MOMENTS[design]))
+    if method == "identity":
+        return zero
+    if method in ("nominal_weights", "circle_arc"):
+        midpoint_method: str | None = "nominal_weights"
+        if isinstance(point.details, CircleArcDetails):
+            point_gradient = _arc_function(point.details, point.x, point.y).midpoint_gradient(
+                scores
+            )
+            midpoint_method = point.details.midpoint_method
+        else:
+            point_gradient = np.tile([-1.0, 1.0], (scores.size, 1))
+        if design != "nonequivalent_groups":
+            # The middle point is the pair of means: positions of mu_X and mu_Y.
+            mean_x, mean_y = (0, 2) if design == "equivalent_groups" else (0, 1)
+            zero[:, mean_x] = point_gradient[:, 0]
+            zero[:, mean_y] = point_gradient[:, 1]
+            return zero
+        if midpoint_method == "braun_holland":
+            return None
+        assert isinstance(x, BivariateScoreDistribution)
+        assert isinstance(y, BivariateScoreDistribution)
+        d_x, d_y = middle_point_gradients(
+            cast(MiddlePoint, midpoint_method),
+            GroupMoments.of(x, ddof),
+            GroupMoments.of(y, ddof),
+            _detail(point, "synthetic_weight"),
+            _detail(point, "anchor"),
+            _detail(point, "gamma") if midpoint_method == "nominal_weights" else None,
+        )
+        return np.asarray(
+            point_gradient[:, :1] * d_x[None, :] + point_gradient[:, 1:] * d_y[None, :],
+            dtype=np.float64,
+        )
+    if design == "nonequivalent_groups":
+        if method not in ("tucker", "levine_observed", "levine_true", "chained_linear"):
+            return None
+        assert isinstance(x, BivariateScoreDistribution)
+        assert isinstance(y, BivariateScoreDistribution)
+        slope_gradient, intercept_gradient = anchor_linear_gradients(
+            method,
+            GroupMoments.of(x, ddof),
+            GroupMoments.of(y, ddof),
+            _detail(point, "synthetic_weight"),
+            _detail(point, "anchor"),
+        )
+    elif method in ("mean", "linear"):
+        slope_gradient, intercept_gradient = mean_linear_gradients(
+            method,
+            point.x.mean,
+            point.x.variance(ddof=ddof),
+            point.y.variance(ddof=ddof),
+            single_group=design == "single_group",
+        )
+    else:
+        return None
+    return np.asarray(
+        intercept_gradient[None, :] + scores[:, None] * slope_gradient[None, :], dtype=np.float64
+    )
+
+
+def _cell_gradient(
+    point: EquatingResult,
+    method: EquatingMethod,
+    moment_gradient: FloatArray | None,
+    ddof: int,
+    *,
+    normal: bool,
+) -> FloatArray | None:
+    r"""Gradient of the equated scores with respect to the score probabilities :math:`(r, s)`.
+
+    Equivalent groups only (Moses & Zhang, 2011): rows are the possible scores of form X,
+    columns the probabilities :math:`r_j` of the form-X scores followed by the probabilities
+    :math:`s_k` of the form-Y scores. A method that is a function of the moments is mapped by
+    the chain rule, :math:`\partial \mu / \partial r_j = x_j` and :math:`\partial \sigma^2 /
+    \partial r_j = c\,(x_j - \mu)^2` with :math:`c = N / (N - \mathrm{ddof})`; equipercentile
+    equating has the derivatives given in :func:`standard_error_of_difference`. ``None`` when
+    the pair cannot be treated this way.
+    """
+    if point.design != "equivalent_groups" or normal:
+        return None
+    x, y = point.x, point.y
+    if moment_gradient is not None:
+        jacobian = np.zeros((4, x.scores.size + y.scores.size))
+        for row, margin, columns in (
+            (0, x, slice(0, x.scores.size)),
+            (2, y, slice(x.scores.size, None)),
+        ):
+            jacobian[row, columns] = margin.scores
+            jacobian[row + 1, columns] = (
+                (margin.scores - margin.mean) ** 2 * margin.n / (margin.n - ddof)
+            )
+        return np.asarray(moment_gradient @ jacobian, dtype=np.float64)
+    if method != "equipercentile" or point.identity_weight is not None:
+        return None
+    increment = float(y.scores[1] - y.scores[0])
+    rank = percentile_rank_proportion(x.scores, x.cumulative, x.scores)
+    extended = np.concatenate(([0.0], y.cumulative))
+    first_above = np.searchsorted(y.cumulative, rank, side="right")
+    inside = (rank > 0) & (first_above < y.scores.size)
+    index = np.minimum(first_above, y.scores.size - 1)
+    below = extended[index]
+    step = extended[index + 1] - below
+    gradient = np.zeros((x.scores.size, x.scores.size + y.scores.size))
+    positions_x = np.arange(x.scores.size)
+    positions_y = np.arange(y.scores.size)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scale = np.where(inside, increment / step, 0.0)
+        within = np.where(inside, (rank - below) / step, 0.0)
+    gradient[:, : x.scores.size] = scale[:, None] * (
+        (positions_x[None, :] < positions_x[:, None])
+        + 0.5 * (positions_x[None, :] == positions_x[:, None])
+    )
+    gradient[:, x.scores.size :] = -scale[:, None] * (
+        (positions_y[None, :] < index[:, None])
+        + within[:, None] * (positions_y[None, :] == index[:, None])
+    )
+    return gradient
+
+
+def _cell_omega(point: EquatingResult) -> FloatArray:
+    r"""Covariance matrix of the score probabilities of two independent samples.
+
+    .. math:: \Sigma_r = (D_r - r r^\top) / N_X, \qquad \Sigma_s = (D_s - s s^\top) / N_Y .
+    """
+
+    def multinomial(margin: ScoreDistribution) -> FloatArray:
+        probabilities = margin.probabilities
+        return np.asarray(
+            (np.diag(probabilities) - np.outer(probabilities, probabilities)) / margin.n,
+            dtype=np.float64,
+        )
+
+    return _block_diagonal(multinomial(point.x), multinomial(point.y))
+
+
+def _moment_omega(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    point: EquatingResult,
+    ddof: int,
+    normal: bool,
+) -> FloatArray:
+    """Return the covariance matrix of the moments, ordered as in :func:`_moment_gradient`."""
+    if point.design == "equivalent_groups":
+        return _block_diagonal(
+            univariate_moment_covariance(
+                point.x.scores, point.x.probabilities, point.x.n, ddof=ddof, normal=normal
+            ),
+            univariate_moment_covariance(
+                point.y.scores, point.y.probabilities, point.y.n, ddof=ddof, normal=normal
+            ),
+        )
+    assert isinstance(x, BivariateScoreDistribution)
+    first = moment_covariance(
+        x.x_scores, x.y_scores, x.probabilities, x.n, ddof=ddof, normal=normal
+    )
+    if point.design == "single_group":
+        return first
+    assert isinstance(y, BivariateScoreDistribution)
+    return _block_diagonal(
+        first,
+        moment_covariance(y.x_scores, y.y_scores, y.probabilities, y.n, ddof=ddof, normal=normal),
+    )
 
 
 def _check_design(
@@ -1267,33 +1664,8 @@ def _resample(
     return ScoreDistribution(scores=distribution.scores, frequencies=counts)
 
 
-def _bootstrap(
-    x: ScoreDistribution | BivariateScoreDistribution,
-    y: ScoreDistribution | BivariateScoreDistribution | None,
-    point: EquatingResult,
-    method: EquatingMethod,
-    options: _Options,
-    n_replications: int,
-    generator: np.random.Generator,
-) -> tuple[FloatArray, FloatArray, int]:
-    r"""Bootstrap standard errors of equating (Kolen & Brennan, 2014, ch. 7).
-
-    Each replication draws :math:`N` examinees with replacement from every sample (that is,
-    multinomial counts with the observed relative frequencies; for a joint distribution the
-    cells are resampled, which keeps the dependence between the two scores), form X's sample
-    first and form Y's second, and equates them with the same method. With
-    :math:`\hat e_b(x)` the equated scores of replication :math:`b`,
-
-    .. math::
-
-        \mathrm{SE}_{boot}(x) = \sqrt{\frac{1}{B - 1} \sum_b
-        \bigl[\hat e_b(x) - \bar e(x)\bigr]^2} .
-
-    The synthetic weight, the end points of a circle arc, the numbers of items and the identity
-    weight are those of the point estimate in every replication.
-
-    Returns the standard errors, the bootstrap means and the number of replications used.
-    """
+def _replication_options(point: EquatingResult, options: _Options) -> _Options:
+    """Fix what the point estimate resolved from the data, for the bootstrap replications."""
     details = point.details
     options = replace(options, synthetic_weight=_detail(point, "synthetic_weight"))
     if isinstance(details, CircleArcDetails):
@@ -1303,10 +1675,39 @@ def _bootstrap(
         options = replace(
             options, n_items=(details.n_items_x, details.n_items_y, details.n_items_anchor)
         )
+    return options
+
+
+def _bootstrap_replicates(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    specifications: Sequence[tuple[EquatingResult, EquatingMethod, _Options]],
+    n_replications: int,
+    generator: np.random.Generator,
+) -> list[FloatArray]:
+    r"""Equate bootstrap samples with one or several methods (Kolen & Brennan, 2014, ch. 7).
+
+    Each replication draws :math:`N` examinees with replacement from every sample (that is,
+    multinomial counts with the observed relative frequencies; for a joint distribution the
+    cells are resampled, which keeps the dependence between the two scores), form X's sample
+    first and form Y's second, and equates them with every method in ``specifications`` (point
+    estimate, method, options), so that the methods see the same samples.
+
+    The synthetic weight, the end points of a circle arc, the numbers of items and the identity
+    weight are those of the point estimate in every replication.
+
+    Returns, for each method, the equated scores of the replications that every method could
+    equate (rows: replications; columns: possible scores of form X).
+    """
+    fixed = [
+        (method, _replication_options(point, options)) for point, method, options in specifications
+    ]
+    names = ", ".join(repr(method) for method, _ in fixed)
     for name, source in (("x", x), ("y", y)):
         if source is not None and round(source.n) < 2:
             raise SpecificationError(f"The bootstrap needs at least two examinees in {name}.")
-    equated = np.full((n_replications, point.scores.size), np.nan)
+    n_scores = specifications[0][0].scores.size
+    equated = np.full((len(fixed), n_replications, n_scores), np.nan)
     n_sparse = 0
     for replication in range(n_replications):
         x_sample = _resample(x, generator)
@@ -1314,17 +1715,20 @@ def _bootstrap(
         try:
             with warnings.catch_warnings(record=True) as caught, np.errstate(all="ignore"):
                 warnings.simplefilter("always")
-                result = _equate_point(x_sample, y_sample, method, options)
+                results = [
+                    _equate_point(x_sample, y_sample, method, options) for method, options in fixed
+                ]
         except (SpecificationError, ScoreDistributionError):
             continue
         n_sparse += any(issubclass(item.category, SparseDataWarning) for item in caught)
-        equated[replication] = result.equated
-    valid = np.all(np.isfinite(equated), axis=1)
+        for index, result in enumerate(results):
+            equated[index, replication] = result.equated
+    valid = np.all(np.isfinite(equated), axis=(0, 2))
     n_used = int(valid.sum())
     if n_used < 2:
         raise SpecificationError(
             "Fewer than two bootstrap samples could be equated; the data are too sparse for "
-            f"method={method!r}."
+            f"method={names}."
         )
     if n_used < n_replications:
         warnings.warn(
@@ -1342,11 +1746,38 @@ def _bootstrap(
             SparseDataWarning,
             stacklevel=3,
         )
-    used = equated[valid]
+    return [np.asarray(equated[index][valid], dtype=np.float64) for index in range(len(fixed))]
+
+
+def _bootstrap_summary(
+    replicates: FloatArray, criterion: FloatArray
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
+    r"""Return standard error, mean, bias and root mean squared error of bootstrap replications.
+
+    With :math:`\hat e_b(x)` the equated scores of replication :math:`b = 1, \dots, B` and
+    :math:`e^{c}(x)` the criterion,
+
+    .. math::
+
+        \bar e(x) = \frac{1}{B} \sum_b \hat e_b(x), \qquad
+        \mathrm{SE}_{boot}(x) = \sqrt{\frac{1}{B - 1} \sum_b
+        \bigl[\hat e_b(x) - \bar e(x)\bigr]^2},
+
+    .. math::
+
+        \mathrm{bias}(x) = \bar e(x) - e^{c}(x), \qquad
+        \mathrm{RMSE}(x) = \sqrt{\frac{1}{B} \sum_b \bigl[\hat e_b(x) - e^{c}(x)\bigr]^2}
+        = \sqrt{\mathrm{bias}(x)^2 + \frac{B - 1}{B}\,\mathrm{SE}_{boot}(x)^2}
+
+    (Kolen & Brennan, 2014, ch. 7, for the standard error; the bias and the root mean squared
+    error are those of R ``equate::bootstrap`` with ``crit``).
+    """
+    mean = replicates.mean(axis=0)
     return (
-        np.asarray(used.std(axis=0, ddof=1), dtype=np.float64),
-        np.asarray(used.mean(axis=0), dtype=np.float64),
-        n_used,
+        np.asarray(replicates.std(axis=0, ddof=1), dtype=np.float64),
+        np.asarray(mean, dtype=np.float64),
+        np.asarray(mean - criterion, dtype=np.float64),
+        np.asarray(np.sqrt(np.mean((replicates - criterion) ** 2, axis=0)), dtype=np.float64),
     )
 
 
