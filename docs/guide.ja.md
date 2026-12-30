@@ -214,7 +214,9 @@ print(equipercentile.moments)
 | `slope`、`intercept` | 線形の手法の係数。等パーセンタイルの手法では `None` |
 | `ddof` | 使った `ddof` |
 | `see`、`standard_error`、`n_replications`、`bootstrap_mean` | 標準誤差（7 節）。求めなかったときは `None` |
-| `synthetic_weight`、`anchor`、`gamma`、`synthetic_moments`、`anchor_distributions` | アンカーテストを使う手法（6 節）。それ以外では `None` |
+| `method_options` | 手法を指定したオブジェクト（`CircleArc`、`NominalWeights`、`LevineObserved`、`LevineTrue`）。オプションのない手法では `None` |
+| `details` | その手法が使った値。手法ごとのオブジェクトに入る（6 節）: 合成母集団の重み、回帰係数、合成母集団でのモーメント、アンカーの分布、円弧の点。そうした値のない手法では `None` |
+| `identity_weight` | 恒等関数と平均したときの、恒等関数の重み（6 節）。それ以外では `None` |
 
 等パーセンタイル等化の `transform` は、X 版の最低のとりうる得点より刻み幅の半分を超えて低い得点に
 パーセンタイル順位 0 に対応する Y 版の値を、最高のとりうる得点より刻み幅の半分以上高い得点に
@@ -240,15 +242,21 @@ single_linear.slope, single_linear.intercept
 `BivariateScoreDistribution` を 2 つ渡す。1 つめは X 版を受けた母集団での X 版とアンカー、2 つめは Y 版を
 受けた母集団での Y 版とアンカーである。アンカーのとりうる得点は両方で同じでなければならない。
 
-| `method` | 種類 | `synthetic_weight` を使う | `anchor` が必要 |
-|---|---|---|---|
-| `"tucker"` | 線形 | はい | いいえ |
-| `"levine_observed"` | 線形 | はい | はい |
-| `"levine_true"` | 線形 | いいえ | はい |
-| `"braun_holland"` | 線形 | はい | いいえ |
-| `"chained_linear"` | 線形 | いいえ | いいえ |
-| `"frequency_estimation"` | 等パーセンタイル | はい | いいえ |
-| `"chained_equipercentile"` | 等パーセンタイル | いいえ | いいえ |
+| `method` | 種類 | `synthetic_weight` を使う |
+|---|---|---|
+| `"tucker"` | 線形 | はい |
+| `LevineObserved(anchor=...)` | 線形 | はい |
+| `LevineTrue(anchor=...)` | 線形 | いいえ |
+| `"braun_holland"` | 線形 | はい |
+| `"chained_linear"` | 線形 | いいえ |
+| `"frequency_estimation"` | 等パーセンタイル | はい |
+| `"chained_equipercentile"` | 等パーセンタイル | いいえ |
+| `"nominal_weights"` または `NominalWeights(...)` | 平均（小さい標本向け） | はい |
+| `"circle_arc"` または `CircleArc(...)` | 円弧（小さい標本向け） | 中間点の手法による |
+
+オプションのない手法は文字列で指定する。オプションのある手法はオブジェクトで指定する
+（`fe.LevineObserved`、`fe.LevineTrue`、`fe.NominalWeights`、`fe.CircleArc`）。`"nominal_weights"` と
+`"circle_arc"` は、既定のオプションのオブジェクトの短縮形である。手法が使った値は結果の `details` に入る。
 
 ### 線形の手法
 
@@ -259,9 +267,9 @@ $w_2 = 1 - w_1$ で混ぜた**合成母集団**で線形等化を行う。重み
 ```python
 tucker = fe.equate(xa, ya, method="tucker")
 tucker.slope, tucker.intercept
-tucker.synthetic_weight  # 2000 / (2000 + 1600)
-tucker.gamma  # (gamma_1, gamma_2): 版の得点のアンカー得点への回帰係数
-print(tucker.synthetic_moments)  # 合成母集団での X・Y の平均と標準偏差
+tucker.details.synthetic_weight  # 2000 / (2000 + 1600)
+tucker.details.gamma  # (gamma_1, gamma_2): 版の得点のアンカー得点への回帰係数
+print(tucker.details.synthetic_moments)  # 合成母集団での X・Y の平均と標準偏差
 #         mean        sd
 # x  15.719047  6.693560
 # y  17.697187  6.407046
@@ -270,14 +278,16 @@ print(tucker.synthetic_moments)  # 合成母集団での X・Y の平均と標�
 tucker_p = fe.equate(xa, ya, method="tucker", synthetic_weight=1.0)
 ```
 
-Levine の方法では、アンカーが得点に含まれるかどうかを指定する。アンカー項目が合計得点に含まれるとき
+Levine の方法では、アンカーが得点に含まれるかどうかを指定する必要があるので、オブジェクトで指定する:
+`fe.LevineObserved(anchor=...)` と `fe.LevineTrue(anchor=...)`。アンカー項目が合計得点に含まれるとき
 （第 1 変数がアンカーを含むとき）は `anchor="internal"`、アンカーを別に採点するときは
 `anchor="external"` とする。
 
 ```python
-levine = fe.equate(xa, ya, method="levine_observed", anchor="external")
-levine_internal = fe.equate(xa_internal, ya_internal, method="levine_observed", anchor="internal")
-levine_true = fe.equate(xa, ya, method="levine_true", anchor="external")
+levine = fe.equate(xa, ya, method=fe.LevineObserved(anchor="external"))
+levine_internal = fe.equate(xa_internal, ya_internal, method=fe.LevineObserved(anchor="internal"))
+levine_true = fe.equate(xa, ya, method=fe.LevineTrue(anchor="external"))
+levine.method, levine.method_options  # 'levine_observed', LevineObserved(anchor='external')
 ```
 
 Braun–Holland 法は、頻度推定法（後述）の合成分布から X と Y の平均と標準偏差を求めて線形等化を行う。
@@ -298,10 +308,10 @@ chained_linear = fe.equate(xa, ya, method="chained_linear")
 ```python
 frequency_estimation = fe.equate(xa, ya, method="frequency_estimation")
 frequency_estimation.x  # 合成母集団での X の分布
-frequency_estimation.synthetic_moments
+frequency_estimation.details.synthetic_moments
 
 chained = fe.equate(xa, ya, method="chained_equipercentile")
-chained.anchor_distributions  # 2 つの母集団でのアンカーの分布
+chained.details.anchor_distributions  # 2 つの母集団でのアンカーの分布
 ```
 
 頻度推定法では、結果の `x` と `y` は合成分布である（総度数は $N_1 + N_2$）。アンカーテストを使う
@@ -311,6 +321,44 @@ chained.anchor_distributions  # 2 つの母集団でのアンカーの分布
 母集団でしか観測されなかったアンカー得点があると、他方の母集団のその部分を除いて計算し、
 `SparseDataWarning` を出す。同時分布を事前平滑化すれば（8 節）これは起こらない。等パーセンタイルの手法では
 もともと事前平滑化するのが普通である。
+
+### 小さい標本向けの手法
+
+標本が小さいときは、データに細かく合わせる手法より、推定するものが少ない手法のほうがよいことがある。
+そうした手法が 3 つある。
+
+- **名目重み平均等化**（Babcock, Albano & Raymond, 2012）は、Tucker 法の平均等化で、回帰係数をテストの
+  長さの比に置き換えたものである。分散も共分散も推定しない。テストの長さは得点の範囲から決めるか、
+  `fe.NominalWeights(n_items_x=..., n_items_y=..., n_items_anchor=...)` で指定する。
+- **円弧等化**（Livingston & Kim, 2009）は、3 つの点を通る円弧を等化関数にする。下端と上端の点はデータに
+  よらない点（既定では得点の範囲の両端）で、中間点はデータから決まる点（X の平均と、その等化後の値）で
+  ある。どのデザインでも使える。アンカーテストがあるときは、中間点を別の手法で求める。その手法を
+  `fe.CircleArc(midpoint=...)` で指定する: `"nominal_weights"`、`"tucker"`、`"braun_holland"`、
+  `"chained_mean"`、`"chained_linear"`、または `NominalWeights` か `LevineObserved` のオブジェクト。
+  `arc="simplified"`（既定）と `arc="symmetric"` は、論文の 2 つの版である。
+- **`identity_weight`** は、どの手法の等化関数も恒等関数と平均する: $w_I\,x + (1 - w_I)\,e_Y(x)$
+  （Kim, von Davier & Haberman, 2008 の synthetic function）。
+
+```python
+nominal = fe.equate(xa, ya, method="nominal_weights")
+nominal.details.n_items_x, nominal.details.n_items_y, nominal.details.n_items_anchor  # 30, 30, 10
+# テストの長さが得点の範囲と違うとき:
+lengths = fe.NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=10)
+nominal_given = fe.equate(xa, ya, method=lengths)
+
+arc = fe.equate(x, y, method="circle_arc")
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+arc.details.center, arc.details.radius
+# 手法のオプションはオブジェクトで渡す: 対称版の円弧、下端を当て推量の得点に。
+arc_symmetric = fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))
+# アンカーテストがあるときは、中間点を求める手法を指定する:
+arc_anchor = fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+arc_nominal = fe.equate(xa, ya, method=fe.CircleArc(midpoint=lengths))
+
+# Tucker 法の関数と恒等関数の中間:
+halfway = fe.equate(xa, ya, method="tucker", identity_weight=0.5)
+halfway.slope, halfway.intercept  # 0.9786, 1.3255; Tucker: 0.9572, 2.6510
+```
 
 ## 7. 等化の標準誤差
 
@@ -329,10 +377,10 @@ linear_se.see  # 同じものを配列で
   等価群の等パーセンタイル等化では Lord (1982) の式である。
 - `"analytic_normal"`: 得点が（2 変量）正規分布に従うと仮定したデルタ法。平均・分散・共分散だけで決まる
   手法で使える。
-- `"bootstrap"`: 各標本の受検者を復元抽出し、ブートストラップ標本ごとに等化して、等化後得点の標準偏差を
+- `fe.Bootstrap(rng=..., n_replications=1000)`: 各標本の受検者を復元抽出し、ブートストラップ標本ごとに等化して、等化後得点の標準偏差を
   とる。すべての手法で使え、`rng` が必要である。
 
-| 手法（デザイン） | `"analytic"` | `"analytic_normal"` | `"bootstrap"` |
+| 手法（デザイン） | `"analytic"` | `"analytic_normal"` | `Bootstrap(...)` |
 |---|---|---|---|
 | identity | 0 | 0 | 0 |
 | mean、linear（等価群） | あり | あり | あり |
@@ -344,6 +392,8 @@ linear_se.see  # 同じものを配列で
 | braun_holland | あり | なし | あり |
 | frequency_estimation | なし | なし | あり |
 | chained_equipercentile | なし | なし | あり |
+| nominal_weights | あり | あり | あり |
+| circle_arc（等価群） | あり | あり | あり |
 
 「なし」の組み合わせを指定すると `SpecificationError` になる。
 
@@ -354,25 +404,26 @@ tucker_se = fe.equate(xa, ya, method="tucker", standard_error="analytic")
 single_se = fe.equate(xy, method="linear", standard_error="analytic")
 ```
 
-ブートストラップには `n_replications`（既定 1000）と `rng` を渡す。例では実行を速くするために回数を
-減らしている。
+ブートストラップはオブジェクト `fe.Bootstrap(rng=..., n_replications=...)` で指定する。`rng` は
+`numpy.random.Generator` か整数のシードで、`n_replications` の既定は 1000 である。例では実行を速くする
+ために回数を減らしている。
 
 ```python
 boot = fe.equate(
-    x, y, method="equipercentile", standard_error="bootstrap", n_replications=200, rng=1
+    x, y, method="equipercentile", standard_error=fe.Bootstrap(rng=1, n_replications=200)
 )
 boot.see  # ブートストラップ標準誤差
-boot.n_replications  # 標準誤差のもとになったブートストラップ標本の数
+# 'bootstrap' と、標準誤差のもとになった標本の数
+boot.standard_error, boot.n_replications
 boot.bootstrap_mean - boot.equated  # 等化関数の偏りの推定値
 
 chained_boot = fe.equate(
     xa,
     ya,
     method="chained_equipercentile",
-    standard_error="bootstrap",
-    n_replications=200,
-    rng=np.random.default_rng(2),
+    standard_error=fe.Bootstrap(rng=np.random.default_rng(2), n_replications=200),
 )
+arc_se = fe.equate(x, y, method="circle_arc", standard_error="analytic")
 ```
 
 同時分布では受検者（得点の組）を再抽出するので、2 つの得点の従属性は保たれる。等化できなかった
@@ -411,15 +462,52 @@ print(smooth_x.fit_statistics)
 # n_parameters            7.000000
 # log_likelihood       -133.625372
 # aic                   281.250744
+# bic                   320.457061
+# caic                  327.457061
 # dtype: float64
 ```
 
-`fit_statistics` には尤度比・Pearson・Freeman–Tukey のカイ二乗とその自由度、AIC が入る。次数を選ぶ
-ときは、いくつかのモデルの AIC を比べることが多い。
+`fit_statistics` には尤度比・Pearson・Freeman–Tukey のカイ二乗とその自由度、3 つの情報量規準が入る。
+対数尤度を $\ell$、母数の数を $p$（項と切片）、受検者数を $N$ として、
+
+$$
+\mathrm{AIC} = -2\ell + 2p, \qquad \mathrm{BIC} = -2\ell + p \log N, \qquad
+\mathrm{CAIC} = -2\ell + p\,(1 + \log N) .
+$$
+
+### モデルを選ぶ
+
+候補のモデルを当てはめて、`compare_presmoothing()` と `select_presmoothing()` に渡す。表はモデルごとに
+1 行で、1 つ前のモデルがそのモデルに含まれるときは、1 つ前のモデルに対する検定（尤度比カイ二乗の差、
+その自由度、p 値）も入る。
 
 ```python
-aic = {degree: fe.presmooth(x, degree=degree).fit_statistics["aic"] for degree in range(2, 8)}
-best_degree = min(aic, key=aic.get)  # このデータでは 6
+models = [fe.presmooth(x, degree=degree) for degree in range(1, 9)]
+comparison = fe.compare_presmoothing(models)  # モデルごとに 1 行
+comparison[["n_parameters", "likelihood_ratio", "aic", "bic", "caic", "p_value"]]
+
+chosen = fe.select_presmoothing(models, criterion="aic")
+chosen.index, chosen.model  # 5、つまり次数 6 のモデル
+# 3。BIC と CAIC は母数への罰則が大きい
+fe.select_presmoothing(models, criterion="bic").index
+fe.select_presmoothing(models, criterion="caic").index  # 3
+# 1 つ前のモデルより有意によい最後のモデル:
+stepwise = fe.select_presmoothing(models, criterion="likelihood_ratio", significance_level=0.05)
+stepwise.index  # 5
+```
+
+`freeman_tukey_residuals` は、モデルが合わないところを示す。モデルが正しければ、残差はおよそ標準正規
+分布に従う。多項式では追えない得点（多すぎる 0 点や、ある数の倍数など）には、**指示変数の項**を足せる。
+`indicators` の要素 1 つが項 1 つで、得点 1 つか、項を共有する複数の得点を書く。自分だけの項を持つ得点
+では当てはめた度数が観測度数に等しくなり、共有する項では合計が等しくなる。
+
+```python
+smooth_x.freeman_tukey_residuals  # とりうる得点ごとに 1 つ
+
+# 0 点の項と、10・20・30 点が共有する項:
+with_terms = fe.presmooth(x, degree=4, indicators=[0, (10, 20, 30)])
+with_terms.terms  # ('x^1', 'x^2', 'x^3', 'x^4', 'x=0', 'x in {10, 20, 30}')
+with_terms.distribution.frequencies[0], x.frequencies[0]  # 等しい
 ```
 
 平滑化後の分布は `ScoreDistribution` なので、`equate()` に渡せる。
@@ -456,6 +544,16 @@ smoothed_fe = fe.equate(xa_fit.distribution, ya_fit.distribution, method="freque
 smoothed_chained = fe.equate(
     xa_fit.distribution, ya_fit.distribution, method="chained_equipercentile"
 )
+```
+
+同時分布のモデルは、当てはめた分布の条件つきモーメントを観測分布のものと比べて確かめる。
+`conditional_moments(given="y")` は、第 2 変数の得点ごとに、第 1 変数の度数、平均、分散、歪度、尖度を
+返す。`given="x"` はその逆である。
+
+```python
+# アンカー得点ごとの X 版の得点（観測と当てはめ）:
+xa_fit.observed.conditional_moments(given="y").head()
+xa_fit.distribution.conditional_moments(given="y").head()
 ```
 
 とりうる得点の数に対して高すぎる次数を指定すると `SpecificationError` になる。`max_iterations`（既定
@@ -540,12 +638,13 @@ uniform = fe.kernel_equate(smooth_x, smooth_y, kernel="uniform")
 `linear=True` はとても大きいバンド幅（標準偏差の 1000 倍）を使う。これでそのデザインの線形等化関数と
 その標準誤差が得られる。バンド幅の指定や一様カーネルとは併用できない。
 
-`seed()` は、**同じ入力から**計算した 2 つの等化関数を比べ、その差と、差の標準誤差（SEED）を返す。差が
+`standard_error_of_difference()` は、**同じ入力から**計算した 2 つの等化関数を比べ、その差と、差の標準誤差（SEED）を返す。差が
 標準誤差に比べて小さければ、単純なほうの関数で足りるということである。
 
 ```python
 kernel_linear = fe.kernel_equate(smooth_x, smooth_y, linear=True)
-kernel.seed(kernel_linear).head()  # score, difference（カーネル − 線形）, seed
+# score, difference（カーネル − 線形）, seed
+kernel.standard_error_of_difference(kernel_linear).head()
 ```
 
 ### 診断
@@ -583,9 +682,9 @@ chained_kernel.anchor_bandwidths  # そのバンド幅。anchor_bandwidths= で�
 chained_kernel.chain_percent_relative_error.head()  # 列は x_to_anchor, anchor_to_y
 
 # 連鎖と事後層化、カーネルと線形を比べる:
-chained_kernel.seed(post_kernel).head()
+chained_kernel.standard_error_of_difference(post_kernel).head()
 post_linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
-post_kernel.seed(post_linear).head()
+post_kernel.standard_error_of_difference(post_linear).head()
 ```
 
 連鎖等化にはリンクが 2 つ（X からアンカー、アンカーから Y）あるので、相対誤差は
@@ -629,7 +728,7 @@ first_only = fe.kernel_equate(
 | クラス | 発生する場面 |
 |---|---|
 | `ScoreDistributionError` | 得点や度数が正しい分布にならない。得点が等間隔でない、度数が負、観測された得点がとりうる得点でない、観測が 1 つもない |
-| `SpecificationError` | 引数どうし、または引数とデータが合わない。デザインに合わない手法、未知の選択肢、`anchor` や `rng` の指定漏れ、高すぎる次数、存在しない解析的な標準誤差 |
+| `SpecificationError` | 引数どうし、または引数とデータが合わない。デザインに合わない手法、未知の選択肢、手法のオプションの指定漏れ、高すぎる次数、存在しない解析的な標準誤差 |
 | `SparseDataWarning` | 計算の一部を、使えるデータだけで行った。一方の母集団でしか観測されなかったアンカー得点、等化できなかったブートストラップ標本 |
 | `ConvergenceWarning` | 事前平滑化が収束する前に止まった |
 
@@ -647,7 +746,7 @@ try:
     fe.equate(xy, method="equipercentile", standard_error="analytic")
 except errors.SpecificationError as error:
     print(error)
-# standard_error="analytic" is not available for method='equipercentile' with single group: Lord's (1982) formula assumes two independent samples. Use standard_error="bootstrap".
+# standard_error="analytic" is not available for method='equipercentile' with single group: Lord's (1982) formula assumes two independent samples. Use the bootstrap, standard_error=Bootstrap(rng=...).
 ```
 
 データが疎なときの警告の小さな例を示す。第 2 の母集団にはアンカーで 0 点を取った人がいない。
@@ -691,19 +790,38 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   どの重みでも成り立つ。
 - **ペナルティ。** `kernel_equate()` はペナルティの 2 つの項を両方使ってバンド幅を選ぶ
   （`penalty_weight=1`）。`kequate` の既定は第 1 項のみである（`penalty_weight=0` で再現できる）。
+- **BIC と CAIC。** BIC と CAIC の標本サイズは受検者数である（Liu & Kolen, 2019 と同じ）。`equate` が
+  載せる R の Poisson `glm` の `BIC()` は、とりうる得点の数を使うので、2 つは違うモデルを選ぶことがある。
+  `equate` の CAIC は母数を 1 つ多く数える。Liu & Kolen は罰則を尤度比カイ二乗に足し、flexpyequate は
+  $-2\ell$ に足す。値は定数だけ違い、選ばれるモデルは同じである。
+- **尤度比の規則。** `select_presmoothing(criterion="likelihood_ratio")` は `equate` の規則に従う。
+  `significance_level` は検定 1 つずつの水準（既定 0.05）で、`equate` の既定は、検定全体で水準が 0.05 に
+  なるように下げた水準である。
+- **円弧。** 端点の外では、R `equate` は端点を通る直線をそのまま延ばす。flexpyequate は
+  Livingston & Kim (2009) の記述どおり、端点を得点の範囲の端と結ぶ。端点が得点の範囲の端のとき（既定）は
+  両者は一致する。
 
 ## 参考文献
 
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342.
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
 - Lee, Y.-H., & von Davier, A. A. (2011). Equating through alternative kernels. In A. A. von
   Davier (Ed.), *Statistical models for test equating, scaling, and linking* (pp. 159–173).
   Springer.
+- Liu, C., & Kolen, M. J. (2019). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479.
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.

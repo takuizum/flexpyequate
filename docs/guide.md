@@ -222,7 +222,9 @@ Other attributes say how the result was obtained.
 | `slope`, `intercept` | Coefficients of a linear method; `None` for the equipercentile methods |
 | `ddof` | The `ddof` that was used |
 | `see`, `standard_error`, `n_replications`, `bootstrap_mean` | Standard errors (section 7); `None` unless they were asked for |
-| `synthetic_weight`, `anchor`, `gamma`, `synthetic_moments`, `anchor_distributions` | Anchor-test methods (section 6); `None` otherwise |
+| `method_options` | The object that specified the method (`CircleArc`, `NominalWeights`, `LevineObserved`, `LevineTrue`); `None` for a method without options |
+| `details` | What the method used, in an object of its own for each method (sections 6): synthetic weight, regression slopes, synthetic moments, anchor distributions, the points of a circle arc; `None` for a method without such values |
+| `identity_weight` | Weight of the identity function, if the result was averaged with it (section 6); `None` otherwise |
 
 For equipercentile equating, `transform` gives a score more than half an increment below the
 lowest possible form-X score the form-Y equivalent of percentile rank 0, and a score half an
@@ -250,15 +252,22 @@ Pass two `BivariateScoreDistribution` objects: form X with the anchor in the pop
 form X, and form Y with the anchor in the population that took form Y. Both need the same
 possible anchor scores.
 
-| `method` | Kind | Uses `synthetic_weight` | Needs `anchor` |
-|---|---|---|---|
-| `"tucker"` | linear | yes | no |
-| `"levine_observed"` | linear | yes | yes |
-| `"levine_true"` | linear | no | yes |
-| `"braun_holland"` | linear | yes | no |
-| `"chained_linear"` | linear | no | no |
-| `"frequency_estimation"` | equipercentile | yes | no |
-| `"chained_equipercentile"` | equipercentile | no | no |
+| `method` | Kind | Uses `synthetic_weight` |
+|---|---|---|
+| `"tucker"` | linear | yes |
+| `LevineObserved(anchor=...)` | linear | yes |
+| `LevineTrue(anchor=...)` | linear | no |
+| `"braun_holland"` | linear | yes |
+| `"chained_linear"` | linear | no |
+| `"frequency_estimation"` | equipercentile | yes |
+| `"chained_equipercentile"` | equipercentile | no |
+| `"nominal_weights"` or `NominalWeights(...)` | mean (small samples) | yes |
+| `"circle_arc"` or `CircleArc(...)` | circle arc (small samples) | through its middle point |
+
+A method without options is a string. A method with options is an object (`fe.LevineObserved`,
+`fe.LevineTrue`, `fe.NominalWeights`, `fe.CircleArc`); `"nominal_weights"` and `"circle_arc"` are
+short for the objects with their default options. What a method used is in `details` of the
+result.
 
 ### Linear methods
 
@@ -270,9 +279,9 @@ and $w_2 = 1 - w_1$. By default the weights are proportional to the sample sizes
 ```python
 tucker = fe.equate(xa, ya, method="tucker")
 tucker.slope, tucker.intercept
-tucker.synthetic_weight  # 2000 / (2000 + 1600)
-tucker.gamma  # (gamma_1, gamma_2): regression slopes of the form score on the anchor score
-print(tucker.synthetic_moments)  # mean and sd of X and Y in the synthetic population
+tucker.details.synthetic_weight  # 2000 / (2000 + 1600)
+tucker.details.gamma  # (gamma_1, gamma_2): regression slopes of the form score on the anchor score
+print(tucker.details.synthetic_moments)  # mean and sd of X and Y in the synthetic population
 #         mean        sd
 # x  15.719047  6.693560
 # y  17.697187  6.407046
@@ -281,14 +290,16 @@ print(tucker.synthetic_moments)  # mean and sd of X and Y in the synthetic popul
 tucker_p = fe.equate(xa, ya, method="tucker", synthetic_weight=1.0)
 ```
 
-The Levine methods need to know whether the anchor is part of the score. Use `anchor="internal"`
+The Levine methods need to know whether the anchor is part of the score, so they are given as
+objects: `fe.LevineObserved(anchor=...)` and `fe.LevineTrue(anchor=...)`. Use `anchor="internal"`
 when the anchor items count towards the total score (the first variable then includes them) and
 `anchor="external"` when the anchor is scored separately.
 
 ```python
-levine = fe.equate(xa, ya, method="levine_observed", anchor="external")
-levine_internal = fe.equate(xa_internal, ya_internal, method="levine_observed", anchor="internal")
-levine_true = fe.equate(xa, ya, method="levine_true", anchor="external")
+levine = fe.equate(xa, ya, method=fe.LevineObserved(anchor="external"))
+levine_internal = fe.equate(xa_internal, ya_internal, method=fe.LevineObserved(anchor="internal"))
+levine_true = fe.equate(xa, ya, method=fe.LevineTrue(anchor="external"))
+levine.method, levine.method_options  # 'levine_observed', LevineObserved(anchor='external')
 ```
 
 The Braun–Holland method takes the means and standard deviations of X and Y from the
@@ -311,10 +322,10 @@ equating equates X to the anchor in the first population and the anchor to Y in 
 ```python
 frequency_estimation = fe.equate(xa, ya, method="frequency_estimation")
 frequency_estimation.x  # distribution of X in the synthetic population
-frequency_estimation.synthetic_moments
+frequency_estimation.details.synthetic_moments
 
 chained = fe.equate(xa, ya, method="chained_equipercentile")
-chained.anchor_distributions  # the anchor in the two populations
+chained.details.anchor_distributions  # the anchor in the two populations
 ```
 
 For frequency estimation, `x` and `y` of the result are the synthetic distributions (their total
@@ -325,6 +336,46 @@ Frequency estimation and the Braun–Holland method need every anchor score in b
 If an anchor score was observed in one population only, that part of the other population is left
 out and a `SparseDataWarning` is issued. Presmoothing the joint distributions (section 8) avoids
 this, and is the usual practice with the equipercentile methods anyway.
+
+### Methods for small samples
+
+With small samples a method that estimates little can be better than one that follows the data
+closely. Three such methods are available.
+
+- **Nominal weights mean equating** (Babcock, Albano & Raymond, 2012) is Tucker mean equating
+  with the regression slopes replaced by the ratios of the test lengths, so that no variance or
+  covariance is estimated. The test lengths are taken from the score ranges, or given with
+  `fe.NominalWeights(n_items_x=..., n_items_y=..., n_items_anchor=...)`.
+- **Circle-arc equating** (Livingston & Kim, 2009) passes an arc of a circle through three
+  points: a low point and a high point that do not depend on the data (by default the ends of
+  the score ranges) and a middle point from the data, the mean of X and its equated value. It
+  works in every design. With an anchor test the middle point comes from another method, named
+  in `fe.CircleArc(midpoint=...)`: `"nominal_weights"`, `"tucker"`, `"braun_holland"`,
+  `"chained_mean"`, `"chained_linear"`, or a `NominalWeights` or `LevineObserved` object.
+  `arc="simplified"` (the default) and `arc="symmetric"` are the two versions of the article.
+- **`identity_weight`** averages the equating function of any method with the identity function,
+  $w_I\,x + (1 - w_I)\,e_Y(x)$ (the synthetic function of Kim, von Davier & Haberman, 2008).
+
+```python
+nominal = fe.equate(xa, ya, method="nominal_weights")
+nominal.details.n_items_x, nominal.details.n_items_y, nominal.details.n_items_anchor  # 30, 30, 10
+# The test lengths, when they are not the score ranges:
+lengths = fe.NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=10)
+nominal_given = fe.equate(xa, ya, method=lengths)
+
+arc = fe.equate(x, y, method="circle_arc")
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+arc.details.center, arc.details.radius
+# Options of a method go into an object: the symmetric arc, low point at the chance score.
+arc_symmetric = fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))
+# With an anchor test, name the method that gives the middle point:
+arc_anchor = fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
+arc_nominal = fe.equate(xa, ya, method=fe.CircleArc(midpoint=lengths))
+
+# Halfway between the Tucker function and the identity:
+halfway = fe.equate(xa, ya, method="tucker", identity_weight=0.5)
+halfway.slope, halfway.intercept  # 0.9786, 1.3255; Tucker: 0.9572, 2.6510
+```
 
 ## 7. Standard errors of equating
 
@@ -344,11 +395,11 @@ There are three options.
   equivalent groups it is the formula of Lord (1982).
 - `"analytic_normal"`: the delta method assuming (bivariate) normal scores. It exists for the
   methods that depend on means, variances and covariances only.
-- `"bootstrap"`: resamples the examinees of each sample with replacement, equates every
-  bootstrap sample and takes the standard deviation of the equated scores. It works for every
-  method, and needs `rng`.
+- `fe.Bootstrap(rng=..., n_replications=1000)`: resamples the examinees of each sample with
+  replacement, equates every bootstrap sample and takes the standard deviation of the equated
+  scores. It works for every method. `rng` is required.
 
-| Method (design) | `"analytic"` | `"analytic_normal"` | `"bootstrap"` |
+| Method (design) | `"analytic"` | `"analytic_normal"` | `Bootstrap(...)` |
 |---|---|---|---|
 | identity | 0 | 0 | 0 |
 | mean, linear (equivalent groups) | yes | yes | yes |
@@ -360,6 +411,8 @@ There are three options.
 | braun_holland | yes | no | yes |
 | frequency_estimation | no | no | yes |
 | chained_equipercentile | no | no | yes |
+| nominal_weights | yes | yes | yes |
+| circle_arc (equivalent groups) | yes | yes | yes |
 
 Asking for a combination marked "no" raises `SpecificationError`.
 
@@ -370,25 +423,26 @@ tucker_se = fe.equate(xa, ya, method="tucker", standard_error="analytic")
 single_se = fe.equate(xy, method="linear", standard_error="analytic")
 ```
 
-The bootstrap takes `n_replications` (default 1000) and `rng`. The examples use fewer
-replications to stay quick.
+The bootstrap is specified by an object, `fe.Bootstrap(rng=..., n_replications=...)`: `rng` is a
+`numpy.random.Generator` or an integer seed, `n_replications` defaults to 1000. The examples use
+fewer replications to stay quick.
 
 ```python
 boot = fe.equate(
-    x, y, method="equipercentile", standard_error="bootstrap", n_replications=200, rng=1
+    x, y, method="equipercentile", standard_error=fe.Bootstrap(rng=1, n_replications=200)
 )
 boot.see  # bootstrap standard errors
-boot.n_replications  # number of bootstrap samples the standard errors are based on
+# 'bootstrap', and the number of samples the standard errors are based on
+boot.standard_error, boot.n_replications
 boot.bootstrap_mean - boot.equated  # estimate of the bias of the equating function
 
 chained_boot = fe.equate(
     xa,
     ya,
     method="chained_equipercentile",
-    standard_error="bootstrap",
-    n_replications=200,
-    rng=np.random.default_rng(2),
+    standard_error=fe.Bootstrap(rng=np.random.default_rng(2), n_replications=200),
 )
+arc_se = fe.equate(x, y, method="circle_arc", standard_error="analytic")
 ```
 
 For a joint distribution the bootstrap resamples examinees (pairs of scores), so the dependence
@@ -429,16 +483,55 @@ print(smooth_x.fit_statistics)
 # n_parameters            7.000000
 # log_likelihood       -133.625372
 # aic                   281.250744
+# bic                   320.457061
+# caic                  327.457061
 # dtype: float64
 ```
 
 `fit_statistics` holds the likelihood-ratio, Pearson and Freeman–Tukey chi-squares with their
-degrees of freedom, and the AIC. A common way to choose the degree is to compare the AIC of
-several models.
+degrees of freedom, and three information criteria. With log-likelihood $\ell$, $p$ parameters
+(the terms and the intercept) and $N$ examinees,
+
+$$
+\mathrm{AIC} = -2\ell + 2p, \qquad \mathrm{BIC} = -2\ell + p \log N, \qquad
+\mathrm{CAIC} = -2\ell + p\,(1 + \log N) .
+$$
+
+### Choosing the model
+
+Fit the candidate models and pass them to `compare_presmoothing()` and `select_presmoothing()`.
+The table has one row per model, with the test of each model against the one before it (the
+difference of the likelihood-ratio chi-squares, its degrees of freedom and the p-value) where
+the model before is contained in it.
 
 ```python
-aic = {degree: fe.presmooth(x, degree=degree).fit_statistics["aic"] for degree in range(2, 8)}
-best_degree = min(aic, key=aic.get)  # 6 for these data
+models = [fe.presmooth(x, degree=degree) for degree in range(1, 9)]
+comparison = fe.compare_presmoothing(models)  # one row per model
+comparison[["n_parameters", "likelihood_ratio", "aic", "bic", "caic", "p_value"]]
+
+chosen = fe.select_presmoothing(models, criterion="aic")
+chosen.index, chosen.model  # 5, the model of degree 6
+# 3: the BIC and the CAIC penalize parameters more
+fe.select_presmoothing(models, criterion="bic").index
+fe.select_presmoothing(models, criterion="caic").index  # 3
+# The last model that is significantly better than the one before it:
+stepwise = fe.select_presmoothing(models, criterion="likelihood_ratio", significance_level=0.05)
+stepwise.index  # 5
+```
+
+`freeman_tukey_residuals` shows where a model does not fit: under the model the residuals are
+roughly standard normal. Scores that the polynomial cannot follow, such as a score 0 that is too
+frequent or the multiples of some number, can get **indicator terms**: `indicators` lists one
+term per element, a score or several scores that share the term. The fitted frequency of a
+score with its own term equals the observed one, and for a shared term the totals are equal.
+
+```python
+smooth_x.freeman_tukey_residuals  # one per possible score
+
+# A term for the score 0 and one shared by the scores 10, 20 and 30:
+with_terms = fe.presmooth(x, degree=4, indicators=[0, (10, 20, 30)])
+with_terms.terms  # ('x^1', 'x^2', 'x^3', 'x^4', 'x=0', 'x in {10, 20, 30}')
+with_terms.distribution.frequencies[0], x.frequencies[0]  # equal
 ```
 
 The smoothed distribution is a `ScoreDistribution` and can be passed to `equate()`.
@@ -475,6 +568,17 @@ smoothed_fe = fe.equate(xa_fit.distribution, ya_fit.distribution, method="freque
 smoothed_chained = fe.equate(
     xa_fit.distribution, ya_fit.distribution, method="chained_equipercentile"
 )
+```
+
+A model for a joint distribution is checked by comparing the conditional moments of the fitted
+distribution with those of the observed one. `conditional_moments(given="y")` gives, for every
+score of the second variable, the frequency and the mean, variance, skewness and kurtosis of
+the first variable; `given="x"` the reverse.
+
+```python
+# Form X given each anchor score, observed and fitted:
+xa_fit.observed.conditional_moments(given="y").head()
+xa_fit.distribution.conditional_moments(given="y").head()
 ```
 
 A degree that the number of possible scores cannot support raises `SpecificationError`. If the
@@ -566,13 +670,14 @@ equated score, `see` is `nan`.
 equating function of the design together with its standard error. It cannot be combined with
 explicit bandwidths or with the uniform kernel.
 
-`seed()` compares two equating functions computed **from the same inputs**: it returns their
-difference and the standard error of the difference (SEED). A difference that is small relative to
+`standard_error_of_difference()` compares two equating functions computed **from the same
+inputs**: it returns their difference and the standard error of the difference (SEED). A difference that is small relative to
 its standard error says that the simpler function would do.
 
 ```python
 kernel_linear = fe.kernel_equate(smooth_x, smooth_y, linear=True)
-kernel.seed(kernel_linear).head()  # score, difference (kernel minus linear), seed
+# score, difference (kernel minus linear), seed
+kernel.standard_error_of_difference(kernel_linear).head()
 ```
 
 ### Diagnostics
@@ -612,9 +717,9 @@ chained_kernel.anchor_bandwidths  # their bandwidths; set them with anchor_bandw
 chained_kernel.chain_percent_relative_error.head()  # columns x_to_anchor, anchor_to_y
 
 # Chained against post-stratification equating, and kernel against linear:
-chained_kernel.seed(post_kernel).head()
+chained_kernel.standard_error_of_difference(post_kernel).head()
 post_linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
-post_kernel.seed(post_linear).head()
+post_kernel.standard_error_of_difference(post_linear).head()
 ```
 
 Chained equating has two links (X to the anchor, the anchor to Y), so its percent relative error
@@ -659,7 +764,7 @@ The exception and warning classes are in `flexpyequate.errors`.
 | Class | Raised or issued when |
 |---|---|
 | `ScoreDistributionError` | Scores or frequencies do not form a valid distribution: scores not equally spaced, a negative frequency, an observed score that is not a possible score, no observation |
-| `SpecificationError` | The arguments do not fit each other or the data: a method that does not belong to the design, an unknown option, a missing `anchor` or `rng`, a degree that is too high, an analytic standard error that does not exist |
+| `SpecificationError` | The arguments do not fit each other or the data: a method that does not belong to the design, an unknown option, a missing option of a method, a degree that is too high, an analytic standard error that does not exist |
 | `SparseDataWarning` | Part of a computation was done on what is available: an anchor score observed in one population only, or bootstrap samples that could not be equated |
 | `ConvergenceWarning` | Presmoothing stopped before it converged |
 
@@ -677,7 +782,7 @@ try:
     fe.equate(xy, method="equipercentile", standard_error="analytic")
 except errors.SpecificationError as error:
     print(error)
-# standard_error="analytic" is not available for method='equipercentile' with single group: Lord's (1982) formula assumes two independent samples. Use standard_error="bootstrap".
+# standard_error="analytic" is not available for method='equipercentile' with single group: Lord's (1982) formula assumes two independent samples. Use the bootstrap, standard_error=Bootstrap(rng=...).
 ```
 
 A small example of the sparse-data warning: nobody in the second population scored 0 on the
@@ -725,19 +830,39 @@ published formulas where the packages differ from them. To reproduce the R resul
 - **Penalty.** `kernel_equate()` selects bandwidths with both penalty terms
   (`penalty_weight=1`); `kequate` uses the first term only by default (`penalty_weight=0`
   reproduces it).
+- **BIC and CAIC.** The sample size in the BIC and the CAIC is the number of examinees, as in
+  Liu & Kolen (2019). R's `BIC()` of the Poisson `glm`, which `equate` reports, uses the number
+  of possible scores instead, so the two can choose different models. `equate`'s CAIC counts one
+  parameter more. Liu & Kolen add the penalties to the likelihood-ratio chi-square, flexpyequate
+  to $-2\ell$: the values differ by a constant, the chosen model is the same.
+- **Likelihood-ratio rule.** `select_presmoothing(criterion="likelihood_ratio")` follows
+  `equate`'s rule; `significance_level` is the level of each test (default 0.05), where `equate`
+  by default lowers the level so that all tests together have the level 0.05.
+- **Circle arc.** Outside the end points R `equate` continues the line through them;
+  flexpyequate joins the end points to the ends of the score ranges, as Livingston & Kim (2009)
+  describe. The two agree when the end points are the ends of the score ranges (the default).
 
 ## References
 
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342.
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
 - Lee, Y.-H., & von Davier, A. A. (2011). Equating through alternative kernels. In A. A. von
   Davier (Ed.), *Statistical models for test equating, scaling, and linking* (pp. 159–173).
   Springer.
+- Liu, C., & Kolen, M. J. (2019). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479.
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
