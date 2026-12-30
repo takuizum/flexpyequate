@@ -1231,7 +1231,8 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   linking function. *Journal of Educational Measurement, 45*, 325–342. （未入手。Albano, 2016 を通じて引用）
 - Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
   common-item design. *Journal of Educational Measurement, 47*, 286–298. （照合済み、2026-12-30）
-- Livingston, S. A., & Kim, S. (2008). *Small-sample equating by the circle-arc method* (ETS
-  Research Report). Educational Testing Service. （未入手。Kim & Livingston, 2010 を通じて引用）
+- Livingston, S. A., & Kim, S. (2008). Small-sample equating by the circle-arc method. *ETS
+  Research Report Series, 2008*(2). https://doi.org/10.1002/j.2333-8504.2008.tb02125.x
+  （書誌は Crossref による。本文は未照合で、Kim & Livingston, 2010 を通じて引用）
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）

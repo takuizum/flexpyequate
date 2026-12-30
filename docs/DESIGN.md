@@ -1358,8 +1358,9 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   linking function. *Journal of Educational Measurement, 45*, 325–342. (Not consulted; cited through Albano, 2016.)
 - Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
   common-item design. *Journal of Educational Measurement, 47*, 286–298. (Checked, 2026-12-30.)
-- Livingston, S. A., & Kim, S. (2008). *Small-sample equating by the circle-arc method* (ETS
-  Research Report). Educational Testing Service. (Not consulted; cited through Kim &
+- Livingston, S. A., & Kim, S. (2008). Small-sample equating by the circle-arc method. *ETS
+  Research Report Series, 2008*(2). https://doi.org/10.1002/j.2333-8504.2008.tb02125.x
+  (Bibliographic data from Crossref; the text was not consulted, cited through Kim &
   Livingston, 2010.)
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. (Checked, 2026-12-30.)
