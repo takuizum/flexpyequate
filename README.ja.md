@@ -27,7 +27,7 @@
 | カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`seed()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 他のカーネルとバンド幅の選び方 | すべてのデザインで `kernel_equate(..., kernel="logistic")` と `kernel="uniform"`（Lee & von Davier, 2011）、標準誤差つき。ガウスカーネルでは `bandwidth_method="rule_of_thumb"`、`"double_smoothing"`、`"cross_validation"`（`kequate` の 1 個抜き基準） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error="bootstrap"`（`n_replications` と `rng` を指定）はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
-| 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
+| 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"` または `method=CircleArc(...)`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
 
 ## インストール
 
@@ -97,12 +97,13 @@ fe.equate(xa_smooth, ya_smooth, method="frequency_estimation")
 
 ```python
 fe.equate(xa, ya, method="nominal_weights")  # テストの長さは得点の範囲から
-fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12))
+fe.equate(xa, ya, method=fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12))
 
 arc = fe.equate(x, y, method="circle_arc")  # 得点の範囲の両端を通る弧
-arc.low_point, arc.midpoint, arc.high_point
-fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8, 8))  # 下端を当て推量の得点に
-fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+# 手法のオプションはオブジェクトで渡す。"circle_arc" は fe.CircleArc() の短縮形
+fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))  # 下端を当て推量の得点に
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # Tucker と恒等関数の中間
 fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # 端点では 0
@@ -161,7 +162,7 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
   前者ではエラーにし、後者では直線を返します。下端を得点尺度の下端以外にしたとき、それより下の得点は
   Livingston & Kim (2009) に従って下端と取りうる最低点を結ぶ直線で等化します（上端も同様に取りうる
   最高点と結びます）。`equate` は 2 つの端点を結ぶ直線を延長します。名目重みについて、`equate` は最高点の比を使い、
-  flexpyequate は項目数の比（`n_items`）を使います。正答数得点では両者は一致します。
+  flexpyequate は項目数の比（`NominalWeights`）を使います。正答数得点では両者は一致します。
 
 ## 参考文献
 

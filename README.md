@@ -29,7 +29,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`seed()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error="bootstrap"` with `n_replications` and `rng` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
-| Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
+| Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 
 ## Installation
 
@@ -99,12 +99,13 @@ Small samples: nominal weights mean equating, circle-arc equating, and averaging
 
 ```python
 fe.equate(xa, ya, method="nominal_weights")  # test lengths from the score ranges
-fe.equate(xa, ya, method="nominal_weights", n_items=(36, 36, 12))
+fe.equate(xa, ya, method=fe.NominalWeights(n_items_x=36, n_items_y=36, n_items_anchor=12))
 
 arc = fe.equate(x, y, method="circle_arc")  # arc through the ends of the score range
-arc.low_point, arc.midpoint, arc.high_point
-fe.equate(x, y, method="circle_arc", arc="symmetric", low_point=(8, 8))  # low point at chance
-fe.equate(xa, ya, method="circle_arc", midpoint="chained_linear")
+arc.details.low_point, arc.details.midpoint, arc.details.high_point
+# Options of a method go into an object; "circle_arc" is short for fe.CircleArc().
+fe.equate(x, y, method=fe.CircleArc(arc="symmetric", low_point=(8, 8)))  # low point at chance
+fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # halfway between Tucker and identity
 fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # zero at the end points
@@ -167,7 +168,7 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
   scale, flexpyequate follows Livingston & Kim (2009) and joins the low point to the lowest
   possible scores (and a high point to the highest possible scores); `equate` continues the
   line through the two end points. For nominal weights, `equate` takes the ratio of the
-  highest scores where flexpyequate takes the ratio of the numbers of items (`n_items`); they
+  highest scores where flexpyequate takes the ratio of the numbers of items (`NominalWeights`); they
   agree for number-right scores.
 
 ## References
