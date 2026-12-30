@@ -36,6 +36,9 @@ model_summary <- function(fit) {
        bic_cells = BIC(fit),                    # R: sample size = number of cells
        n_cells = nobs(fit),
        bic_examinees = -2 * ll + k * log(sum(n)), # by hand: sample size = number of examinees
+       caic_examinees = -2 * ll + k * (1 + log(sum(n))), # by hand (Liu & Kolen, 2019, eq. 4)
+       # The form of the article, G2 + penalty, with the deviance of glm.
+       caic_g2_form = deviance(fit) + k * (1 + log(sum(n))),
        freeman_tukey_residuals = as.numeric(FTres(n, m)))
 }
 
@@ -75,10 +78,14 @@ univariate_case <- function(name, scores, freq, max_degree, note = "") {
   }
   aic <- sapply(models, function(m) m$aic)
   bic_n <- sapply(models, function(m) m$bic_examinees)
+  caic_n <- sapply(models, function(m) m$caic_examinees)
   list(name = name, note = note, scores = scores, frequencies = freq, n = sum(freq),
        models = models, sequential = seq_tab,
        equate_table = list(likelihood_ratio = atab[, "Resid. Dev"], aic = atab[, "AIC"],
-                           bic_cells = atab[, "BIC"], difference = atab[, "Deviance"],
+                           bic_cells = atab[, "BIC"],
+                           # equate: deviance + (1 + log(N)) * (rank + 1)
+                           caic_one_more_parameter = atab[, "CAIC"],
+                           difference = atab[, "Deviance"],
                            difference_df = atab[, "Df"], p_value = atab[, "Pr(>Chi)"],
                            freeman_tukey = atab[, "FT"]),
        # 1-based model numbers, as R counts them.
@@ -86,6 +93,8 @@ univariate_case <- function(name, scores, freq, max_degree, note = "") {
          aic_equate = chosen("aic"), aic_glm = which.min(aic),
          bic_cells_equate = chosen("bic"),
          bic_examinees_by_hand = which.min(bic_n),
+         caic_examinees_by_hand = which.min(caic_n),
+         caic_equate_column = which.min(atab[, "CAIC"]),
          likelihood_ratio_equate_default = chosen("chi"),
          likelihood_ratio_default_level = chip_default,
          likelihood_ratio_equate_0.05 = chosen("chi", chip = 0.05),
@@ -180,6 +189,7 @@ observed_cd <- cdist(joint, joint, xs, as)
 bivariate_choice <- list(
   aic_glm = which.min(sapply(bivariate_models, function(m) m$aic)),
   bic_examinees_by_hand = which.min(sapply(bivariate_models, function(m) m$bic_examinees)),
+  caic_examinees_by_hand = which.min(sapply(bivariate_models, function(m) m$caic_examinees)),
   likelihood_ratio_by_hand_0.05 = last_significant(bivariate_seq$p_value, 0.05))
 
 out <- list(
