@@ -2,7 +2,8 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.8（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）も同じ。
+> 状態: ドラフト v0.9（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）と
+> E9（§4.11）も同じ。
 > E8 の解析的な標準誤差は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
 ## 1. 目的と対象外
@@ -773,6 +774,69 @@ Livingston & Kim (2009, p. 337) の代わりの中間点（$y_M$ を参照版の
 求める）。これらを E8 に入れなかったのは範囲の問題で、R に照合先がないからではない。頻度推定による中間点は別の選択肢に
 しない。その合成母集団の平均は `"braun_holland"` のものと同じである。
 
+### 4.11 対数線形モデルの選択と適合の診断（E9）
+
+§4.4 への追加。観測度数 $n_j$、当てはめた度数 $m_j$、受験者数 $N = \sum_j n_j$、セル数 $K$、母数の数 $p$
+（項と切片）、Poisson 対数尤度 $\ell = \sum_j [n_j \log m_j - m_j - \log n_j!]$。
+
+**指示変数の項。** 1 つの得点のモデルに、可能な得点の集合 $S$ に対する項 $\beta_S\, 1\{x_j \in S\}$ を
+足す（Holland & Thayer, 2000: 多すぎる、または少なすぎる得点。たとえば 0 点や、ある数の倍数）。尤度方程式に
+$\sum_{j \in S} m_j = \sum_{j \in S} n_j$ が加わる。1 つの得点 $S = \{x_s\}$ なら、当てはめた度数は観測度数に
+一致する（$m_s = n_s$）。§4.4 の積率は保たれたままである。
+
+**決定**: `presmooth(x, indicators=[0, (5, 10, 15)])`。要素 1 つが項 1 つで、得点 1 つか、項を共有する得点の
+タプル。次は `SpecificationError` で拒否する: 可能な得点でない得点。2 つの項に入っている得点。観測度数の
+合計が 0 の集合（最尤推定値が存在しない。$\beta_S \to -\infty$）。多項式の項と線形従属な項。指示変数の項は
+1 つの得点のモデルだけで、同時分布（セルの指示変数）は扱わない。
+
+**Freeman–Tukey 残差。** $\mathrm{FT}_j = \sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}$。モデルが正しければ
+近似的に標準正規分布に従う（Holland & Thayer, 2000）。その 2 乗和が §4.4 の Freeman–Tukey カイ二乗である。
+`LoglinearResult.freeman_tukey_residuals` は度数と同じ形の配列。
+
+**情報量規準。**
+
+$$\mathrm{AIC} = -2\ell + 2p \quad\text{(Akaike, 1974)}, \qquad
+\mathrm{BIC} = -2\ell + p \log N \quad\text{(Schwarz, 1978)}.$$
+
+**決定（仮。オーナー未確定）**: BIC の標本サイズは受験者数 $N$（多項標本での通常の定義）。R の Poisson
+`glm` に対する `BIC()` と、それを使う `equate` はセル数 $K$ を使う（§7「既知の違い」）。R との照合は、R の
+対数尤度と母数の数から BIC を組み直して行う。標本サイズはコードの 1 か所（`_bic_sample_size`）で決めて
+いるので、定義は後から替えられる。多項尤度（$N$ を所与）にすると、どのモデルでも $\ell$ が定数だけ、$p$ が
+1 だけ変わるので、モデル間の差も選ばれるモデルも変わらない。
+
+**モデルの比較。** `compare_presmoothing(models)` は、同じ観測分布に当てはめたモデルを受け取り、モデルごとに
+1 行を返す: $p$、残差自由度 $K - p$、$G^2$、Pearson と Freeman–Tukey のカイ二乗、AIC、BIC、そして 1 つ前の
+モデルに対する尤度比検定
+
+$$\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
+P_k = \Pr\bigl(\chi^2_{\Delta\mathrm{df}_k} > \Delta G^2_k\bigr).$$
+
+検定の列は、モデル $k - 1$ がモデル $k$ に入れ子になっていて（その計画行列の列がモデル $k$ の列の張る
+空間に入る。数値的に確かめる）、$\Delta\mathrm{df}_k > 0$ のときだけ埋める。そうでなければ 3 列とも NaN。
+
+**モデルの選択。** `select_presmoothing(models, criterion=...)`:
+
+- `"aic"`、`"bic"`: 値が最小のモデル。同じ値なら最初のもの。
+- `"likelihood_ratio"`: モデルは渡した順に入れ子でなければならない。1 つ前のモデルより有意によい最後の
+  モデル $\max\{k : P_k < \alpha\}$ を選び、なければ最初のモデルを選ぶ。つまり、それより後のどの段階も
+  有意でない最小のモデルである（`equate` の規則）。$\alpha$ は `significance_level` で、検定 1 つずつの
+  水準（既定 0.05）。
+
+モデルは呼ぶ側が当てはめる（`[presmooth(x, degree=d) for d in range(1, 9)]`）ので、次数・交差項・指示変数の
+どんな列でも比べられる。この関数は当てはめ直さない。
+
+**条件つき積率。** 確率 $p_{jk}$ の同時分布について、
+`BivariateScoreDistribution.conditional_moments(given="y")` は得点 $y_k$ ごとに、X の条件つき分布
+$p_{j|k} = p_{jk} / \sum_{j'} p_{j'k}$ の度数の合計、平均 $\mu_k = \sum_j p_{j|k} x_j$、分散
+$\sigma_k^2 = \sum_j p_{j|k} (x_j - \mu_k)^2$、歪度 $\sum_j p_{j|k} (x_j - \mu_k)^3 / \sigma_k^3$、尖度
+$\sum_j p_{j|k} (x_j - \mu_k)^4 / \sigma_k^4$ を返す（§4.1 の定義。正規分布で 3）。`given="x"` は $x_j$ ごとの
+Y について同じ。2 変量モデルは、当てはめた分布の条件つき積率を観測分布のものと比べて確かめる
+（von Davier, Holland & Thayer, 2004）。度数が 0 の条件の得点は NaN。条件つき分散が 0 のときの歪度と尖度も
+NaN。
+
+扱わないもの: `equate` の表のほかの列（CAIC、Cressie–Read、Goodman）を規準にすること。2 変量モデルの列の
+自動生成（2 つの得点に対する `equate` の `stepup`）。同時分布のセルへの指示変数の項。`SNSequate::gof`。
+
 ## 5. 公開 API のスケッチ
 
 ```python
@@ -793,6 +857,14 @@ result.transform(x_new)  # 任意の得点（整数でなくてもよい）を�
 smooth_x = fe.presmooth(x, degree=6)  # LoglinearResult
 smooth_xy = fe.presmooth(xy, degree=(4, 4), cross_terms=[(1, 1)])
 smooth_x.distribution  # あてはめた度数を持つ ScoreDistribution
+# モデルの選択と診断（E9、§4.11）
+models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
+fe.compare_presmoothing(models)  # DataFrame: モデルごとに 1 行
+chosen = fe.select_presmoothing(models, criterion="aic")  # または "bic"、"likelihood_ratio"
+chosen.index, chosen.model, chosen.comparison
+fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])  # 指示変数の項
+smooth_x.freeman_tukey_residuals
+smooth_xy.distribution.conditional_moments(given="y")  # smooth_xy.observed のものと比べる
 smooth_x.fit_statistics  # Series: likelihood_ratio, pearson, freeman_tukey, aic, ...
 smooth_x.c_matrix  # Cov(r_hat) = C C' / N となる C
 
@@ -897,6 +969,13 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`、
   `NominalWeights(n_items_x, n_items_y, n_items_anchor)`、`equate()` の `identity_weight`。R の名前
   （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
+- 事前平滑化（§4.11）: `presmooth(..., indicators=[得点 | (得点, ...), ...])`、
+  `compare_presmoothing(models) -> DataFrame`、`select_presmoothing(models, *,
+  criterion="aic" | "bic" | "likelihood_ratio", significance_level=0.05) ->
+  PresmoothingSelection(index, model, criterion, significance_level, comparison)`（frozen dataclass）、
+  `LoglinearResult.freeman_tukey_residuals`、`fit_statistics["bic"]`、
+  `BivariateScoreDistribution.conditional_moments(*, given="x" | "y") -> DataFrame`。R の名前
+  （`scorefun`、`stepup`、`compare`、`choose`、`choosemethod`、`chip`）は使わない。
 
 ### 5.1 E1〜E7 の手法オブジェクトと標準誤差オブジェクト（0.2.0）
 
@@ -988,14 +1067,15 @@ pyproject.toml          hatchling + hatch-vcs（バージョンはリポジト�
 README.md, README.ja.md
 docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
-  distributions.py    ScoreDistribution, BivariateScoreDistribution
+  distributions.py    ScoreDistribution, BivariateScoreDistribution (conditional_moments())
   equating.py         equate(), EquatingResult
   methods.py          手法オブジェクト（CircleArc、NominalWeights、LevineObserved、LevineTrue）、
                       Bootstrap、details のクラス
   _neat.py            アンカーテストつき非等価群の式
   _small_sample.py    円弧等化と名目重みの式
   _standard_errors.py 従来手法のデルタ法による標準誤差
-  presmoothing.py     presmooth(), LoglinearResult
+  presmoothing.py     presmooth(), LoglinearResult, compare_presmoothing(),
+                      select_presmoothing(), PresmoothingSelection
   kernel.py           kernel_equate(), KernelEquatingResult
   errors.py
 tests/                単体テスト、R 照合テスト、reference/*.json
@@ -1025,6 +1105,7 @@ Rscript validation/r/equate_e6_reference.R
 Rscript validation/r/equate_e7_standard_errors_reference.R  # 約 10 分（equate::bootstrap）
 Rscript validation/r/equate_e7_kernel_reference.R           # E3・E6 のファイルを読む
 Rscript validation/r/equate_e8_reference.R                  # 約 1 分（equate::bootstrap）
+Rscript validation/r/equate_e9_reference.R
 ```
 
 E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E6 の参照ファイルからデータを読む。それらを
@@ -1054,6 +1135,11 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | T2 | 円弧等化（単純化版・対称版）の解析的な標準誤差。EG、SG、6 通りの中間点の手法による NEAT | R に照合先なし。弧の微分を差分と比較、中間点での値（$g = (-e'(x_M), 1)$）、端点での値（0）、中間点が直線上にある極限。EG の閉じた式。すべてのセル確率についての数値微分で書き下したデルタ法。$\mathrm{SE} \propto N^{-1/2}$。既知の母集団からのシミュレーション（3000 標本）。ブートストラップ | 理論値 | E8 |
 | T3 | `identity_weight`（0、0.25、0.9、1）を指定したときの解析的な標準誤差。解析的な標準誤差がある手法すべて | R に照合先なし。厳密な恒等式 $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$。セル確率についてのデルタ法。ブートストラップ | 理論値 | E8 |
 | T4 | 円弧等化: Livingston & Kim (2009, pp. 334–336) の数値例（端点 (5, 5)・(20, 20)、中間点 (12, 14)）。端点の外の得点（端点を得点の範囲の内側に指定したとき） | これらに R の照合先なし。文献: 変換後の点 (5, 0)・(12, 2)・(20, 0)、中心 (12.5, −13)、半径 $\sqrt{225.25}$。端点の外: §4.10 の直線を R で書き下したもの（`independent`）と、単体テストでの手計算。`equate` と一致するのは尺度の端が $\ell$ 上にあるときだけ | 理論値 | E8 |
+| Q17 | 1 変量の対数線形モデルの比較と選択。次数 1〜8（`ACTmath` の X と Y）と 1〜6（シミュレーション、$N = 150$）: $G^2$、AIC、BIC、逐次の尤度比検定、AIC・BIC・尤度比の規則（水準 0.05、0.001、`equate` の既定）で選ばれるモデル | 厳しい収束基準の `stats::glm`（`deviance`、`logLik`、`AIC`）。`equate::presmoothing(compare = TRUE)` と `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`。逸脱度の差と `pchisq` を R で書き下したもの。BIC: R の対数尤度と母数の数から $\log N$ で組み直したもの（R 自身の BIC は $\log K$ を使い、差がちょうど $p(\log K - \log N)$ であることを確かめる） | R | E9 |
+| Q18 | 指示変数の項: 得点 2 つ（`ACTmath` の X）。0 点。0 点と、5 の倍数が共有する項（5 の倍数への丸めを入れたシミュレーション） | 指示変数の列を入れた `stats::glm`。`equate::presmoothing(scorefun = )` | R | E9 |
+| Q19 | Q17 と Q20 の全モデルの Freeman–Tukey 残差 | `kequate::FTres` | R | E9 |
+| Q20 | `KBneat` のフォーム X とアンカーの 2 変量モデル（入れ子の 5 つ）: 比較表、選択、一方の得点を与えたときの他方の平均・分散・歪度・尖度（観測と当てはめ） | `stats::glm`。`kequate::cdist`。Q17 と同じ手計算 | R | E9 |
+| T5 | 指示変数の項: 1 つの得点で当てはめた度数が観測度数に一致、共有する集合では合計が一致、積率が保たれる。度数 0 の集合の拒否。BIC $-$ AIC $= p(\log N - 2)$。モデルの選択: 次数 3 の既知の対数線形母集団から発生させたデータ（$N = 200000$）で、BIC と尤度比の規則が次数 3 を選ぶ。条件つき積率: 積の分布での閉じた式（周辺の積率に等しい）と手計算の表 | R の照合先は不要。単体テスト | 理論値 | E9 |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1265,12 +1351,26 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
 - **`equate` には標準誤差がない**: 円弧等化、名目重み法、合成（composite）のいずれも `concordance` に
   `se` の列がない。そのため flexpyequate の解析的な標準誤差は理論値で検証し
   （ケース T1〜T3）、ブートストラップは `equate::bootstrap` と比べる。
+- **`equate` の BIC はセル数を使う。** `equate` の表は Poisson `glm` の `BIC()`、つまり $K$ をセル数
+  （`ACTmath` なら 41）として $-2\ell + p \log K$ を載せる。flexpyequate は受験者数を使い、
+  $-2\ell + p \log N$ とする（§4.11。仮の決定）。2 つは違うモデルを選ぶことがある: `ACTmath` のフォーム X、
+  次数 1〜8 では、`equate` は次数 6、flexpyequate は次数 4 を選ぶ。
+- **`equate` の尤度比の規則は既定の水準が違う。** モデルが $M$ 個のとき $1 - 0.95^{1/(M - 1)}$（8 個なら
+  0.0073）。flexpyequate の `significance_level` は検定 1 つずつの水準で、既定は 0.05。`equate` の水準を
+  渡せば `equate` を再現する。
+- **`equate` は `glm` の既定の収束基準と生のべき乗で当てはめる。** そのため、その表は厳しい基準の当てはめと
+  相対 1e-6 程度までしか一致しない。その表の CAIC・CR・GM の列は提供しない。
+- **観測度数の合計が 0 の集合への指示変数の項**では、`glm` は警告（"fitted rates numerically 0
+  occurred"）を出して 0 に近い度数を返す。最尤推定値は存在しない。flexpyequate は `SpecificationError` を
+  出す。
+- **`kequate::cdist`** は条件つき分散を $E[X^2] - \mu^2$ で計算し、flexpyequate は $E[(X - \mu)^2]$ で
+  計算する。違いは丸め誤差だけである。
 - **`equate::composite`** は `equate` オブジェクトを平均する。恒等関数の成分は 2 つの尺度の端点を
   通る直線である。参照値には得点尺度が同じ版を使っており、そこではその直線は $x$ になる。
 
 ## 8. 今後のマイルストーン（E9〜E13）
 
-未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
+E9 は実装済み（§4.11）。ほかは未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
 インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5）で調べた結果である。
 E9〜E13 の調査は途中で打ち切っており、「未確認」はそのままの意味である。
 
@@ -1349,6 +1449,10 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
   （書誌は Crossref による。本文は未照合で、Kim & Livingston, 2010 を通じて引用）
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）
+- Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
+  Automatic Control, 19*(6), 716–723. （未照合。AIC の定義）
+- Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
+  461–464. （未照合。BIC の定義）
 - Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
   *Psychometrika, 74*(2), 211–232. https://doi.org/10.1007/s11336-008-9096-6
 - González, J., Barrientos, A. F., & Quintana, F. A. (2015). Bayesian nonparametric estimation
