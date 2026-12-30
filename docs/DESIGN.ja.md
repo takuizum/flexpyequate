@@ -795,17 +795,30 @@ $\sum_{j \in S} m_j = \sum_{j \in S} n_j$ が加わる。1 つの得点 $S = \{x
 
 **情報量規準。**
 
-$$\mathrm{AIC} = -2\ell + 2p \quad\text{(Akaike, 1974)}, \qquad
-\mathrm{BIC} = -2\ell + p \log N \quad\text{(Schwarz, 1978)}.$$
+$$\mathrm{AIC} = -2\ell + 2p, \qquad \mathrm{BIC} = -2\ell + p \log N, \qquad
+\mathrm{CAIC} = -2\ell + p\,(1 + \log N)$$
 
-**決定（仮。オーナー未確定）**: BIC の標本サイズは受験者数 $N$（多項標本での通常の定義）。R の Poisson
-`glm` に対する `BIC()` と、それを使う `equate` はセル数 $K$ を使う（§7「既知の違い」）。R との照合は、R の
-対数尤度と母数の数から BIC を組み直して行う。標本サイズはコードの 1 か所（`_bic_sample_size`）で決めて
-いるので、定義は後から替えられる。多項尤度（$N$ を所与）にすると、どのモデルでも $\ell$ が定数だけ、$p$ が
-1 だけ変わるので、モデル間の差も選ばれるモデルも変わらない。
+（Akaike, 1974; Schwarz, 1978; Bozdogan, 1987）。したがって $\mathrm{CAIC} = \mathrm{BIC} + p$。
+
+**決定**（オーナー、2026-12-30）: BIC と CAIC の標本サイズ $N$ は受験者数とする（Liu & Kolen, 2019 の
+式 2〜4 と同じ）。R の Poisson `glm` に対する `BIC()` と、それを使う `equate` はセル数 $K$ を使う
+（§7「既知の違い」）。BIC の R との照合は、R の対数尤度と母数の数から組み直して行う。標本サイズはコードの
+1 か所（`_sample_size`）で決めている。
+
+**決定**: 母数の数 $p$ は切片を含めて数える。次数 $C$ の多項式なら $p = C + 1$ で、交差項と指示変数の項
+1 つにつき 1 を足す。Liu & Kolen (2019) の $C + 1$、R の `glm` の係数の数と同じである。
+
+**決定**: 3 つの規準は $-2\ell + \text{罰則}$ の形で返す。AIC はこの形で R の `AIC()` の値になる（E2）。
+Liu & Kolen (2019) は $G^2 + \text{罰則}$ の形で書く: $\mathrm{AIC} = G^2 + 2(C + 1)$、
+$\mathrm{BIC} = G^2 + \log(N)(C + 1)$、$\mathrm{CAIC} = G^2 + [1 + \log(N)](C + 1)$。飽和モデルの対数尤度を
+$\ell_{\mathrm{sat}} = \sum_j [n_j \log n_j - n_j - \log n_j!]$ とすると $G^2 = 2(\ell_{\mathrm{sat}} - \ell)$
+なので、2 つの形の差は $-2\ell_{\mathrm{sat}}$ で、同じ観測分布のモデルならどれでも同じである。モデル間の
+差と選ばれるモデルは同じで、値は違う。文献の形は、表の `likelihood_ratio` に罰則を足したものである。
+多項尤度（$N$ を所与）にすると、どのモデルでも $\ell$ が定数だけ、$p$ が 1 だけ変わり、これもモデル間の差を
+変えない。
 
 **モデルの比較。** `compare_presmoothing(models)` は、同じ観測分布に当てはめたモデルを受け取り、モデルごとに
-1 行を返す: $p$、残差自由度 $K - p$、$G^2$、Pearson と Freeman–Tukey のカイ二乗、AIC、BIC、そして 1 つ前の
+1 行を返す: $p$、残差自由度 $K - p$、$G^2$、Pearson と Freeman–Tukey のカイ二乗、AIC、BIC、CAIC、そして 1 つ前の
 モデルに対する尤度比検定
 
 $$\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
@@ -816,7 +829,7 @@ P_k = \Pr\bigl(\chi^2_{\Delta\mathrm{df}_k} > \Delta G^2_k\bigr).$$
 
 **モデルの選択。** `select_presmoothing(models, criterion=...)`:
 
-- `"aic"`、`"bic"`: 値が最小のモデル。同じ値なら最初のもの。
+- `"aic"`、`"bic"`、`"caic"`: 値が最小のモデル。同じ値なら最初のもの。
 - `"likelihood_ratio"`: モデルは渡した順に入れ子でなければならない。1 つ前のモデルより有意によい最後の
   モデル $\max\{k : P_k < \alpha\}$ を選び、なければ最初のモデルを選ぶ。つまり、それより後のどの段階も
   有意でない最小のモデルである（`equate` の規則）。$\alpha$ は `significance_level` で、検定 1 つずつの
@@ -834,7 +847,7 @@ Y について同じ。2 変量モデルは、当てはめた分布の条件つ�
 （von Davier, Holland & Thayer, 2004）。度数が 0 の条件の得点は NaN。条件つき分散が 0 のときの歪度と尖度も
 NaN。
 
-扱わないもの: `equate` の表のほかの列（CAIC、Cressie–Read、Goodman）を規準にすること。2 変量モデルの列の
+扱わないもの: `equate` の表のほかの列（Cressie–Read、Goodman）を規準にすること。2 変量モデルの列の
 自動生成（2 つの得点に対する `equate` の `stepup`）。同時分布のセルへの指示変数の項。`SNSequate::gof`。
 
 ## 5. 公開 API のスケッチ
@@ -860,7 +873,7 @@ smooth_x.distribution  # あてはめた度数を持つ ScoreDistribution
 # モデルの選択と診断（E9、§4.11）
 models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
 fe.compare_presmoothing(models)  # DataFrame: モデルごとに 1 行
-chosen = fe.select_presmoothing(models, criterion="aic")  # または "bic"、"likelihood_ratio"
+chosen = fe.select_presmoothing(models, criterion="aic")  # "bic"、"caic"、"likelihood_ratio"
 chosen.index, chosen.model, chosen.comparison
 fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])  # 指示変数の項
 smooth_x.freeman_tukey_residuals
@@ -971,9 +984,9 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
 - 事前平滑化（§4.11）: `presmooth(..., indicators=[得点 | (得点, ...), ...])`、
   `compare_presmoothing(models) -> DataFrame`、`select_presmoothing(models, *,
-  criterion="aic" | "bic" | "likelihood_ratio", significance_level=0.05) ->
+  criterion="aic" | "bic" | "caic" | "likelihood_ratio", significance_level=0.05) ->
   PresmoothingSelection(index, model, criterion, significance_level, comparison)`（frozen dataclass）、
-  `LoglinearResult.freeman_tukey_residuals`、`fit_statistics["bic"]`、
+  `LoglinearResult.freeman_tukey_residuals`、`fit_statistics["bic"]` と `["caic"]`、
   `BivariateScoreDistribution.conditional_moments(*, given="x" | "y") -> DataFrame`。R の名前
   （`scorefun`、`stepup`、`compare`、`choose`、`choosemethod`、`chip`）は使わない。
 
@@ -1135,11 +1148,11 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | T2 | 円弧等化（単純化版・対称版）の解析的な標準誤差。EG、SG、6 通りの中間点の手法による NEAT | R に照合先なし。弧の微分を差分と比較、中間点での値（$g = (-e'(x_M), 1)$）、端点での値（0）、中間点が直線上にある極限。EG の閉じた式。すべてのセル確率についての数値微分で書き下したデルタ法。$\mathrm{SE} \propto N^{-1/2}$。既知の母集団からのシミュレーション（3000 標本）。ブートストラップ | 理論値 | E8 |
 | T3 | `identity_weight`（0、0.25、0.9、1）を指定したときの解析的な標準誤差。解析的な標準誤差がある手法すべて | R に照合先なし。厳密な恒等式 $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$。セル確率についてのデルタ法。ブートストラップ | 理論値 | E8 |
 | T4 | 円弧等化: Livingston & Kim (2009, pp. 334–336) の数値例（端点 (5, 5)・(20, 20)、中間点 (12, 14)）。端点の外の得点（端点を得点の範囲の内側に指定したとき） | これらに R の照合先なし。文献: 変換後の点 (5, 0)・(12, 2)・(20, 0)、中心 (12.5, −13)、半径 $\sqrt{225.25}$。端点の外: §4.10 の直線を R で書き下したもの（`independent`）と、単体テストでの手計算。`equate` と一致するのは尺度の端が $\ell$ 上にあるときだけ | 理論値 | E8 |
-| Q17 | 1 変量の対数線形モデルの比較と選択。次数 1〜8（`ACTmath` の X と Y）と 1〜6（シミュレーション、$N = 150$）: $G^2$、AIC、BIC、逐次の尤度比検定、AIC・BIC・尤度比の規則（水準 0.05、0.001、`equate` の既定）で選ばれるモデル | 厳しい収束基準の `stats::glm`（`deviance`、`logLik`、`AIC`）。`equate::presmoothing(compare = TRUE)` と `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`。逸脱度の差と `pchisq` を R で書き下したもの。BIC: R の対数尤度と母数の数から $\log N$ で組み直したもの（R 自身の BIC は $\log K$ を使い、差がちょうど $p(\log K - \log N)$ であることを確かめる） | R | E9 |
+| Q17 | 1 変量の対数線形モデルの比較と選択。次数 1〜8（`ACTmath` の X と Y）と 1〜6（シミュレーション、$N = 150$）: $G^2$、AIC、BIC、CAIC、逐次の尤度比検定、AIC・BIC・CAIC・尤度比の規則（水準 0.05、0.001、`equate` の既定）で選ばれるモデル | 厳しい収束基準の `stats::glm`（`deviance`、`logLik`、`AIC`）。`equate::presmoothing(compare = TRUE)` と `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`。逸脱度の差と `pchisq` を R で書き下したもの。BIC: R の対数尤度と母数の数から $\log N$ で組み直したもの（R 自身の BIC は $\log K$ を使い、差がちょうど $p(\log K - \log N)$ であることを確かめる）。CAIC: 同じように組み直したもの。`equate` の CAIC の列（形と母数 1 つぶんが違う。「既知の違い」） | R | E9 |
 | Q18 | 指示変数の項: 得点 2 つ（`ACTmath` の X）。0 点。0 点と、5 の倍数が共有する項（5 の倍数への丸めを入れたシミュレーション） | 指示変数の列を入れた `stats::glm`。`equate::presmoothing(scorefun = )` | R | E9 |
 | Q19 | Q17 と Q20 の全モデルの Freeman–Tukey 残差 | `kequate::FTres` | R | E9 |
 | Q20 | `KBneat` のフォーム X とアンカーの 2 変量モデル（入れ子の 5 つ）: 比較表、選択、一方の得点を与えたときの他方の平均・分散・歪度・尖度（観測と当てはめ） | `stats::glm`。`kequate::cdist`。Q17 と同じ手計算 | R | E9 |
-| T5 | 指示変数の項: 1 つの得点で当てはめた度数が観測度数に一致、共有する集合では合計が一致、積率が保たれる。度数 0 の集合の拒否。BIC $-$ AIC $= p(\log N - 2)$。モデルの選択: 次数 3 の既知の対数線形母集団から発生させたデータ（$N = 200000$）で、BIC と尤度比の規則が次数 3 を選ぶ。条件つき積率: 積の分布での閉じた式（周辺の積率に等しい）と手計算の表 | R の照合先は不要。単体テスト | 理論値 | E9 |
+| T5 | 指示変数の項: 1 つの得点で当てはめた度数が観測度数に一致、共有する集合では合計が一致、積率が保たれる。度数 0 の集合の拒否。BIC $-$ AIC $= p(\log N - 2)$、CAIC $-$ BIC $= p$。文献の形 $G^2 +$ 罰則は、返す値とどのモデルでも $-2\ell_{\mathrm{sat}}$ だけ違う。モデルの選択: 次数 3 の既知の対数線形母集団から発生させたデータ（$N = 200000$）で、BIC と尤度比の規則が次数 3 を選ぶ。条件つき積率: 積の分布での閉じた式（周辺の積率に等しい）と手計算の表 | R の照合先は不要。単体テスト | 理論値 | E9 |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1367,12 +1380,17 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   （ケース T1〜T3）、ブートストラップは `equate::bootstrap` と比べる。
 - **`equate` の BIC はセル数を使う。** `equate` の表は Poisson `glm` の `BIC()`、つまり $K$ をセル数
   （`ACTmath` なら 41）として $-2\ell + p \log K$ を載せる。flexpyequate は受験者数を使い、
-  $-2\ell + p \log N$ とする（§4.11。仮の決定）。2 つは違うモデルを選ぶことがある: `ACTmath` のフォーム X、
+  $-2\ell + p \log N$ とする（§4.11）。2 つは違うモデルを選ぶことがある: `ACTmath` のフォーム X、
   次数 1〜8 では、`equate` は次数 6、flexpyequate は次数 4 を選ぶ。
 - **`equate` の尤度比の規則は既定の水準が違う。** モデルが $M$ 個のとき $1 - 0.95^{1/(M - 1)}$（8 個なら
   0.0073）。flexpyequate の `significance_level` は検定 1 つずつの水準で、既定は 0.05。`equate` の水準を
   渡せば `equate` を再現する。
-- **`equate` の表の CAIC・CR・GM の列**は提供しない。それらによる選択も提供しない。
+- **`equate` の CAIC は母数を 1 つ多く数え、形も違う。** その列は $N$ を受験者数として
+  $G^2 + (1 + \log N)(p + 1)$ である（`deviance + (1 + log(N)) * (rank + 1)`）。Liu & Kolen (2019) と
+  flexpyequate では $p$。この列は、flexpyequate の `likelihood_ratio` に $p\,(1 + \log N)$ を足した値と、
+  どのモデルでもちょうど $1 + \log N$ だけ違うので、値が最小のモデルは同じである。`equate` はこの列では
+  選べない（`choosemethod = "caic"` は `loglinear()` が拒否する）。
+- **`equate` の表の CR・GM の列**は提供しない。それらによる選択も提供しない。
 - **`glm` は、マシンイプシロン（2.2e-16）より小さい当てはめた度数をマシンイプシロンに置き換える**
   （"fitted rates numerically 0 occurred"）。`KBneat` の 2 変量モデル 5 つのうち 4 つで、481 セルのうち
   12〜15 がこれに当たる。flexpyequate は当てはめた値そのもの（1e-21 まで）を返す。このため、当てはめた度数の
@@ -1466,6 +1484,12 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
   （書誌は Crossref による。本文は未照合で、Kim & Livingston, 2010 を通じて引用）
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）
+- Liu, C., & Kolen, M. J. (2020). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479. https://doi.org/10.1111/jedm.12257 （オンライン公開は 2019 年で、Liu & Kolen, 2019 として引く。巻・号・ページは Crossref による。式 2〜4 はオーナーの手元の論文で確認、2026-12-30）
+- Bozdogan, H. (1987). Model selection and Akaike's Information Criterion (AIC): The general
+  theory and its analytical extensions. *Psychometrika, 52*(3), 345–370.
+  https://doi.org/10.1007/BF02294361 （書誌は Crossref による。本文は未照合で、Liu & Kolen, 2019 と Holland & Thayer, 2000 を通じて引用）
 - Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
   Automatic Control, 19*(6), 716–723. （未照合。AIC の定義）
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),

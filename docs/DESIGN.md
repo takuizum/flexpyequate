@@ -896,20 +896,35 @@ the shape of the frequencies.
 
 **Information criteria.**
 
-$$\mathrm{AIC} = -2\ell + 2p \quad\text{(Akaike, 1974)}, \qquad
-\mathrm{BIC} = -2\ell + p \log N \quad\text{(Schwarz, 1978)}.$$
+$$\mathrm{AIC} = -2\ell + 2p, \qquad \mathrm{BIC} = -2\ell + p \log N, \qquad
+\mathrm{CAIC} = -2\ell + p\,(1 + \log N)$$
 
-**Decision (provisional; not confirmed by the owner)**: the sample size in the BIC is the number
-of examinees $N$, the usual definition for a multinomial sample. R's `BIC()` on the Poisson
-`glm`, and with it `equate`, uses the number of cells $K$ (§7, known differences). The BIC is
-compared with R by rebuilding it from R's log-likelihood and number of parameters. The sample
-size is taken in one place in the code (`_bic_sample_size`), so the definition can be changed.
-With the multinomial likelihood (given $N$) $\ell$ changes by a constant and $p$ by one for
-every model, so the differences between models, and the choice, are the same.
+(Akaike, 1974; Schwarz, 1978; Bozdogan, 1987), so $\mathrm{CAIC} = \mathrm{BIC} + p$.
+
+**Decision** (owner, 2026-12-30): the sample size $N$ in the BIC and the CAIC is the number of
+examinees, as in Liu & Kolen (2019, equations 2–4). R's `BIC()` on the Poisson `glm`, and with
+it `equate`, uses the number of cells $K$ (§7, known differences); the BIC is compared with R
+by rebuilding it from R's log-likelihood and number of parameters. The sample size is taken in
+one place in the code (`_sample_size`).
+
+**Decision**: the number of parameters $p$ counts the intercept: $p = C + 1$ for a polynomial
+of degree $C$, plus one for every cross term and every indicator term. This is the $C + 1$ of
+Liu & Kolen (2019) and the number of coefficients of R's `glm`.
+
+**Decision**: the three criteria are returned in the form $-2\ell + \text{penalty}$, which for
+the AIC is the value of R's `AIC()` (E2). Liu & Kolen (2019) write them as
+$G^2 + \text{penalty}$: $\mathrm{AIC} = G^2 + 2(C + 1)$, $\mathrm{BIC} = G^2 + \log(N)(C + 1)$,
+$\mathrm{CAIC} = G^2 + [1 + \log(N)](C + 1)$. Since $G^2 = 2(\ell_{\mathrm{sat}} - \ell)$ with
+$\ell_{\mathrm{sat}} = \sum_j [n_j \log n_j - n_j - \log n_j!]$ the log-likelihood of the
+saturated model, the two forms differ by $-2\ell_{\mathrm{sat}}$, which is the same for every
+model of one observed distribution: the differences between models and the chosen model are
+the same, the values are not. The literature form is `likelihood_ratio` plus the penalty, both
+in the table. With the multinomial likelihood (given $N$) $\ell$ changes by a constant and $p$
+by one for every model, which again changes no difference between models.
 
 **Comparison of models.** `compare_presmoothing(models)` takes fitted models of the same observed
 distribution and returns one row per model: $p$, the residual degrees of freedom $K - p$,
-$G^2$, Pearson and Freeman–Tukey chi-squares, AIC, BIC, and the likelihood-ratio test against
+$G^2$, Pearson and Freeman–Tukey chi-squares, AIC, BIC, CAIC, and the likelihood-ratio test against
 the model before it,
 
 $$\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
@@ -921,7 +936,7 @@ otherwise the three columns are NaN.
 
 **Choice of a model.** `select_presmoothing(models, criterion=...)`:
 
-- `"aic"`, `"bic"`: the model with the smallest value; the first one on ties.
+- `"aic"`, `"bic"`, `"caic"`: the model with the smallest value; the first one on ties.
 - `"likelihood_ratio"`: the models must be nested in the order given. The last model that is
   significantly better than the one before it, $\max\{k : P_k < \alpha\}$, and the first model
   if there is none: the smallest model after which no step is significant
@@ -942,7 +957,7 @@ fitted distribution with those of the observed one (von Davier, Holland & Thayer
 A conditioning score with zero frequency gives NaN, and so do skewness and kurtosis when the
 conditional variance is zero.
 
-Not covered: the other columns of `equate`'s table (CAIC, Cressie–Read, Goodman) as criteria;
+Not covered: the other columns of `equate`'s table (Cressie–Read, Goodman) as criteria;
 automatic generation of sequences of bivariate models (`equate`'s `stepup` for two scores);
 indicator terms for cells of a joint distribution; `SNSequate::gof`.
 
@@ -969,7 +984,7 @@ smooth_x.distribution  # ScoreDistribution with the fitted frequencies
 # Choice of the model and diagnostics (E9, §4.11)
 models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
 fe.compare_presmoothing(models)  # DataFrame: one row per model
-chosen = fe.select_presmoothing(models, criterion="aic")  # or "bic", "likelihood_ratio"
+chosen = fe.select_presmoothing(models, criterion="aic")  # "bic", "caic", "likelihood_ratio"
 chosen.index, chosen.model, chosen.comparison
 fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])  # indicator terms
 smooth_x.freeman_tukey_residuals
@@ -1178,9 +1193,9 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   SEED of the literature).
 - Presmoothing (§4.11): `presmooth(..., indicators=[score | (score, ...), ...])`,
   `compare_presmoothing(models) -> DataFrame`, `select_presmoothing(models, *,
-  criterion="aic" | "bic" | "likelihood_ratio", significance_level=0.05) ->
+  criterion="aic" | "bic" | "caic" | "likelihood_ratio", significance_level=0.05) ->
   PresmoothingSelection(index, model, criterion, significance_level, comparison)` (a frozen
-  dataclass), `LoglinearResult.freeman_tukey_residuals`, `fit_statistics["bic"]`,
+  dataclass), `LoglinearResult.freeman_tukey_residuals`, `fit_statistics["bic"]` and `["caic"]`,
   `BivariateScoreDistribution.conditional_moments(*, given="x" | "y") -> DataFrame`. R's names
   (`scorefun`, `stepup`, `compare`, `choose`, `choosemethod`, `chip`) are not used.
 
@@ -1260,11 +1275,11 @@ those must be generated first.
 | T2 | Analytic standard error of circle-arc equating, simplified and symmetric: EG, SG, and NEAT with the six middle-point methods | No R reference. Derivative of the arc against finite differences, at the middle point ($g = (-e'(x_M), 1)$), at the end points (zero) and in the limit of a middle point on the line; closed form for EG; the delta method written out with numerical derivatives over all cell probabilities; $\mathrm{SE} \propto N^{-1/2}$; simulation from known populations (3000 samples); bootstrap | Theory | E8 |
 | T3 | Analytic standard error with `identity_weight` (0, 0.25, 0.9, 1) for every method that has one | No R reference. Exact identity $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$; the delta method on the cells; bootstrap | Theory | E8 |
 | T4 | Circle-arc equating: the numerical example of Livingston & Kim (2009, pp. 334–336), end points (5, 5) and (20, 20), middle point (12, 14); scores outside the end points (custom end points inside the score range) | No R reference for these. Literature: transformed points (5, 0), (12, 2), (20, 0), center (12.5, −13), radius $\sqrt{225.25}$. Outside the end points: the lines of §4.10 written out in R (`independent`) and by hand in unit tests; `equate` agrees only where the scale ends lie on $\ell$ | Theory | E8 |
-| Q17 | Comparison and choice of univariate log-linear models, degrees 1–8 (`ACTmath` X and Y) and 1–6 (simulated, $N = 150$): $G^2$, AIC, BIC, sequential likelihood-ratio tests, the model chosen by AIC, BIC and the likelihood-ratio rule (levels 0.05, 0.001 and `equate`'s default) | `stats::glm` with a strict tolerance (`deviance`, `logLik`, `AIC`); `equate::presmoothing(compare = TRUE)` and `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`; differences of deviances and `pchisq` written out in R. BIC: rebuilt from R's log-likelihood and number of parameters with $\log N$ (R's own BIC uses $\log K$ and is checked to differ by exactly $p(\log K - \log N)$) | R | E9 |
+| Q17 | Comparison and choice of univariate log-linear models, degrees 1–8 (`ACTmath` X and Y) and 1–6 (simulated, $N = 150$): $G^2$, AIC, BIC, CAIC, sequential likelihood-ratio tests, the model chosen by AIC, BIC, CAIC and the likelihood-ratio rule (levels 0.05, 0.001 and `equate`'s default) | `stats::glm` with a strict tolerance (`deviance`, `logLik`, `AIC`); `equate::presmoothing(compare = TRUE)` and `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`; differences of deviances and `pchisq` written out in R. BIC: rebuilt from R's log-likelihood and number of parameters with $\log N$ (R's own BIC uses $\log K$ and is checked to differ by exactly $p(\log K - \log N)$). CAIC: rebuilt in the same way; `equate`'s CAIC column, which differs by the form and by one parameter (known differences) | R | E9 |
 | Q18 | Indicator terms: two single scores (`ACTmath` X); the score 0, and the score 0 with a term shared by the multiples of 5 (simulated with rounding to multiples of 5) | `stats::glm` with indicator columns; `equate::presmoothing(scorefun = )` | R | E9 |
 | Q19 | Freeman–Tukey residuals of all models of Q17 and Q20 | `kequate::FTres` | R | E9 |
 | Q20 | Bivariate models of `KBneat` form X with its anchor (five nested models): comparison table, choice, conditional mean, variance, skewness and kurtosis of each score given the other, observed and fitted | `stats::glm`; `kequate::cdist`; by hand as in Q17 | R | E9 |
-| T5 | Indicator terms: fitted equals observed frequency at a single score, totals over a shared set, preserved moments; refusal of a set with zero frequency. BIC $-$ AIC $= p(\log N - 2)$. Choice of the model: data simulated from a known log-linear population of degree 3 ($N = 200000$), BIC and the likelihood-ratio rule choose degree 3. Conditional moments: closed forms for a product distribution (equal to the marginal moments) and a hand-computed table | No R reference needed; unit tests | Theory | E9 |
+| T5 | Indicator terms: fitted equals observed frequency at a single score, totals over a shared set, preserved moments; refusal of a set with zero frequency. BIC $-$ AIC $= p(\log N - 2)$, CAIC $-$ BIC $= p$, and the literature form $G^2 +$ penalty differs from the returned one by $-2\ell_{\mathrm{sat}}$ for every model. Choice of the model: data simulated from a known log-linear population of degree 3 ($N = 200000$), BIC and the likelihood-ratio rule choose degree 3. Conditional moments: closed forms for a product distribution (equal to the marginal moments) and a hand-computed table | No R reference needed; unit tests | Theory | E9 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1516,14 +1531,20 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   against `equate::bootstrap`.
 - **`equate`'s BIC uses the number of cells.** `equate`'s table takes `BIC()` of the Poisson
   `glm`, $-2\ell + p \log K$ with $K$ the number of cells (41 for `ACTmath`). flexpyequate uses
-  the number of examinees, $-2\ell + p \log N$ (§4.11; provisional). The two can choose
+  the number of examinees, $-2\ell + p \log N$ (§4.11). The two can choose
   different models: for `ACTmath` form X, degrees 1–8, `equate` chooses degree 6 and
   flexpyequate degree 4.
 - **`equate`'s likelihood-ratio rule has a different default level**: $1 - 0.95^{1/(M - 1)}$ for
   $M$ models (0.0073 for eight). flexpyequate's `significance_level` is the level of each test
   and defaults to 0.05; `equate` is reproduced by passing its level.
-- **The columns CAIC, CR and GM of `equate`'s table** are not provided, and neither is a
-  choice by them.
+- **`equate`'s CAIC counts one parameter more and has the other form**: its column is
+  $G^2 + (1 + \log N)(p + 1)$ with $N$ the number of examinees (`deviance + (1 + log(N)) *
+  (rank + 1)`), where Liu & Kolen (2019) and flexpyequate have $p$. The column differs from
+  flexpyequate's `likelihood_ratio` plus $p\,(1 + \log N)$ by exactly $1 + \log N$ for every
+  model, so the model with the smallest value is the same. `equate` cannot choose by it
+  (`choosemethod = "caic"` is refused by `loglinear()`).
+- **The columns CR and GM of `equate`'s table** are not provided, and neither is a choice by
+  them.
 - **`glm` replaces fitted frequencies below the machine epsilon (2.2e-16) by the machine
   epsilon** ("fitted rates numerically 0 occurred"). In four of the five bivariate models of
   `KBneat`, 12 to 15 of the 481 cells are affected; flexpyequate returns the fitted values themselves
@@ -1623,6 +1644,12 @@ References.
   Livingston, 2010.)
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. (Checked, 2026-12-30.)
+- Liu, C., & Kolen, M. J. (2020). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479. https://doi.org/10.1111/jedm.12257 (Published online 2019 and cited as Liu & Kolen, 2019. Volume, issue and pages from Crossref; equations 2–4 checked against the owner's copy of the article, 2026-12-30.)
+- Bozdogan, H. (1987). Model selection and Akaike's Information Criterion (AIC): The general
+  theory and its analytical extensions. *Psychometrika, 52*(3), 345–370.
+  https://doi.org/10.1007/BF02294361 (Bibliographic data from Crossref; the text was not consulted, cited through Liu & Kolen, 2019, and Holland & Thayer, 2000.)
 - Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
   Automatic Control, 19*(6), 716–723. (Not consulted; the definition of the AIC.)
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
