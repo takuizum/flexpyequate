@@ -32,6 +32,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Log-linear presmoothing | `presmooth()`: polynomial log-linear models for one score or for the joint distribution of two scores (with cross terms), indicator terms for particular scores; likelihood-ratio, Pearson and Freeman–Tukey chi-squares, AIC, BIC, CAIC, Freeman–Tukey residuals; `compare_presmoothing()` and `select_presmoothing()` to compare fitted models and choose one by AIC, BIC, CAIC or likelihood-ratio tests; `conditional_moments()` of a joint distribution to check a bivariate model | R `glm`, `equate`, `kequate` |
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`standard_error_of_difference()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
+| Kernel equating with covariates | `kernel_equate(xc, yc, design="covariates")`: non-equivalent groups without an anchor test, with combinations of covariates in its place (Wiberg & Bränberg, 2015), standard errors, all kernels; `presmooth(..., additional_terms=...)` for log-linear models with indicator terms of covariate levels and interactions | R `kequate` (`"NEC"`), `glm`; independent R implementation with finite-difference standard errors |
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error=Bootstrap(rng=..., n_replications=...)` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
 | Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 | Evaluation of equating functions | `standard_error_of_difference(x, y, methods=(a, b))`: standard error of the difference between two methods on the same data (delta method for the methods that depend on moments, and for equipercentile equating of equivalent groups, Moses & Zhang, 2011; bootstrap for every pair); `Bootstrap(criterion=...)`: bootstrap bias and RMSE; `population_invariance()`: RMSD and REMSD of Dorans & Holland (2000); `average_equatings()` and `compose_equatings()`: weighted averages and chains of equating functions | R `equate` (bootstrap, averages, chains); the formulas of Dorans & Holland written out in R; the analytic SEED, for which R has no reference, against a numerical delta method on the cell probabilities, simulation and the bootstrap |
@@ -194,6 +195,13 @@ linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=T
 post.standard_error_of_difference(linear)
 chained.standard_error_of_difference(post)
 fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
+
+# Covariates in place of an anchor test: the second variable of xc and yc is the index of
+# the combination of covariate values; terms_x and terms_y hold the covariate terms of the
+# log-linear models (name -> array with one value per cell).
+xc_fit = fe.presmooth(xc, degree=(4, 0), cross_terms=(), additional_terms=terms_x)
+yc_fit = fe.presmooth(yc, degree=(4, 0), cross_terms=(), additional_terms=terms_y)
+fe.kernel_equate(xc_fit, yc_fit, design="covariates")
 ```
 
 ## Notes on agreement with R
@@ -217,6 +225,9 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
 - In the counterbalanced design R `kequate` has a single weight; its standard errors are
   consistent with its equating function only when that weight is 1/2. flexpyequate has two
   weights (`counterbalance_weights`) and its standard errors hold for any of them.
+- In the design with covariates R `kequate` (`"NEC"`) has no weight for the synthetic
+  population and uses w = 1/2; flexpyequate's default is N₁ / (N₁ + N₂), as for
+  post-stratification (`synthetic_weight=0.5` reproduces `kequate`).
 - `kernel_equate()` selects bandwidths with both penalty terms of the book (`penalty_weight=1`);
   `kequate` uses the first term only by default (`penalty_weight=0` reproduces it).
 - The BIC of `presmooth()` is −2 log L + p log N and the CAIC −2 log L + p (1 + log N), with N the
@@ -262,6 +273,8 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
   extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
   779–803.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating

@@ -30,6 +30,7 @@
 | 対数線形モデルによる事前平滑化 | `presmooth()`: 1 つの得点、または 2 つの得点の同時分布（交差項つき）に対する多項式対数線形モデル。特定の得点への指示変数の項。尤度比・Pearson・Freeman–Tukey のカイ二乗、AIC、BIC、CAIC、Freeman–Tukey 残差。`compare_presmoothing()` と `select_presmoothing()` で、当てはめたモデルを比べ、AIC・BIC・CAIC・尤度比検定で 1 つを選ぶ。同時分布の `conditional_moments()` で 2 変量モデルを確かめる | R `glm`、`equate`、`kequate` |
 | カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`standard_error_of_difference()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 他のカーネルとバンド幅の選び方 | すべてのデザインで `kernel_equate(..., kernel="logistic")` と `kernel="uniform"`（Lee & von Davier, 2011）、標準誤差つき。ガウスカーネルでは `bandwidth_method="rule_of_thumb"`、`"double_smoothing"`、`"cross_validation"`（`kequate` の 1 個抜き基準） | R `kequate`、`SNSequate`、独立 R 実装 |
+| 共変量つきのカーネル等化 | `kernel_equate(xc, yc, design="covariates")`: アンカーテストのない非等価群で、代わりに共変量の組み合わせを使う（Wiberg & Bränberg, 2015）。標準誤差つき、すべてのカーネルで使える。`presmooth(..., additional_terms=...)`: 共変量の水準の指示変数や交互作用を含む対数線形モデル | R `kequate`（`"NEC"`）、`glm`。有限差分による標準誤差を持つ独立した R 実装 |
 | 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error=Bootstrap(rng=..., n_replications=...)` はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
 | 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"` または `method=CircleArc(...)`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
 | 等化関数の評価 | `standard_error_of_difference(x, y, methods=(a, b))`: 同じデータでの 2 つの手法の差の標準誤差（モーメントに依存する手法と、等価群の等パーセンタイル等化ではデルタ法。Moses & Zhang, 2011。どの組でもブートストラップが使える）。`Bootstrap(criterion=...)`: ブートストラップの偏りと RMSE。`population_invariance()`: Dorans & Holland (2000) の RMSD と REMSD。`average_equatings()` と `compose_equatings()`: 等化関数の重みつき平均と連鎖 | R `equate`（ブートストラップ、平均、連鎖）。Dorans & Holland の式を R に書き下したもの。解析的な SEED は R に照合先がなく、セル確率についての数値的なデルタ法、シミュレーション、ブートストラップと照合 |
@@ -192,6 +193,12 @@ linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=T
 post.standard_error_of_difference(linear)
 chained.standard_error_of_difference(post)
 fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
+
+# アンカーテストの代わりに共変量を使う: xc と yc の 2 番目の変数は、共変量の値の組み合わせの
+# 番号。terms_x と terms_y は対数線形モデルの共変量の項（名前 -> セルごとの値の配列）。
+xc_fit = fe.presmooth(xc, degree=(4, 0), cross_terms=(), additional_terms=terms_x)
+yc_fit = fe.presmooth(yc, degree=(4, 0), cross_terms=(), additional_terms=terms_y)
+fe.kernel_equate(xc_fit, yc_fit, design="covariates")
 ```
 
 ## R との一致についての注意
@@ -234,6 +241,9 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
 - R `equate::bootstrap` は、規準を指定したときだけ偏りと RMSE を返します。flexpyequate は、規準が
   なければ標本全体から推定した関数を規準にします。`equate::composite` は合計が 1 でない重みも
   受けつけます。`average_equatings()` は合計が 1 であることを求め、対称な重みはありません。
+- 共変量つきのデザインで、R `kequate`（`"NEC"`）には合成母集団の重みの引数がなく、w = 1/2 を使います。
+  flexpyequate の既定は事後層化と同じ N₁ / (N₁ + N₂) です（`synthetic_weight=0.5` で `kequate` を再現
+  します）。
 
 ## 参考文献
 
@@ -253,6 +263,8 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
   extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
   779–803.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating
