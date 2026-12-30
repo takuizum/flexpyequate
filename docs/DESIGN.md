@@ -1395,9 +1395,11 @@ Measured in E9 (largest over all cases):
 | Fitted frequencies with indicator terms (relative) | `equate::presmoothing(scorefun = )` | 5.8e-10 |
 | $G^2$, Pearson and Freeman–Tukey chi-squares, AIC (relative) | `glm` | 1.1e-11 |
 | BIC with the number of examinees (relative) | rebuilt in R from `logLik` | 6.2e-15 |
+| CAIC (relative): as returned; in the form $G^2 +$ penalty | rebuilt in R from `logLik`; from `deviance` | 6.0e-15; 2.4e-14 |
+| `equate`'s CAIC column minus $G^2 + p\,(1 + \log N)$, against $1 + \log N$ | `equate::presmoothing(compare = TRUE)` | 4.3e-11 |
 | $\Delta G^2$; p-values (relative) | differences of deviances and `pchisq` in R | 3.1e-12; 2.6e-13 |
 | $G^2$, AIC, Freeman–Tukey chi-square; p-values above 1e-12 (relative) | `equate::presmoothing(compare = TRUE)` | 5.0e-10; 2.4e-11 |
-| Chosen model: AIC, likelihood-ratio rule (three levels), BIC | `equate` (`choose = TRUE`); by hand in R | identical in all cases |
+| Chosen model: AIC, likelihood-ratio rule (three levels), BIC, CAIC | `equate` (`choose = TRUE`; for the CAIC the smallest value of its column); by hand in R | identical in all cases |
 | Freeman–Tukey residuals | `kequate::FTres` | 1.4e-10 |
 | Conditional mean, variance, skewness, kurtosis (relative above 1): observed; fitted | `kequate::cdist` | 1.3e-13; 1.4e-11 |
 
