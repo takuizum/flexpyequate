@@ -961,6 +961,155 @@ Not covered: the other columns of `equate`'s table (Cressie–Read, Goodman) as 
 automatic generation of sequences of bivariate models (`equate`'s `stepup` for two scores);
 indicator terms for cells of a joint distribution; `SNSequate::gof`.
 
+### 4.12 Evaluation of equating functions (E10)
+
+**Bootstrap bias and root mean squared error.** With $\hat e_b(x)$ the equated scores of
+bootstrap replication $b = 1, \dots, B$ (§4.8), $\bar e(x)$ their mean and $e^c(x)$ a criterion
+function,
+
+$$\mathrm{bias}(x) = \bar e(x) - e^c(x), \qquad
+\mathrm{RMSE}(x) = \sqrt{\frac{1}{B} \sum_b \bigl[\hat e_b(x) - e^c(x)\bigr]^2}
+= \sqrt{\mathrm{bias}(x)^2 + \frac{B - 1}{B}\,\mathrm{SE}_{boot}(x)^2} .$$
+
+These are the values of R `equate::bootstrap(crit = )`. Albano (2016, appendix D) writes
+$\mathrm{RMSE} = \sqrt{\mathrm{bias}^2 + \mathrm{SE}^2}$ with the standard error divided by $R$;
+the package returns `se` with the divisor $R - 1$ (as §4.8) and the RMSE above, so the identity
+holds with the factor $(B - 1)/B$.
+
+**Decision**: `Bootstrap(rng=..., criterion=...)`; `criterion` is one value for every possible
+score of form X (the `equated` scores of another method, or the true function in a
+simulation). The result has `bootstrap_bias` and `bootstrap_rmse` next to `bootstrap_mean`.
+**Provisional (not confirmed by the owner)**: without a criterion the criterion is the function
+estimated from the whole sample, so that `bootstrap_bias` is the bootstrap estimate of bias,
+$\bar e(x) - \hat e(x)$ (Efron & Tibshirani, 1993; text not consulted), and the two fields are
+always filled in. `equate` returns no bias without `crit`. `equate`'s summaries over the scores
+(`summary()`: means and frequency-weighted means of the three errors) are not provided.
+
+**Standard error of equating difference (SEED) of the traditional methods.** For two equating
+functions estimated from the same samples,
+
+$$\mathrm{SEED}(x) = \sqrt{\operatorname{Var}[\hat e_1(x) - \hat e_2(x)]}
+= \sqrt{\operatorname{Var}[\hat e_1(x)] + \operatorname{Var}[\hat e_2(x)]
+- 2 \operatorname{Cov}[\hat e_1(x), \hat e_2(x)]}$$
+
+(von Davier, Holland & Thayer, 2004, for kernel equating, §4.5). Moses & Zhang (2011; read as
+ETS RR-10-25, equation 7) give it for the traditional methods as the delta method on the
+difference with one common covariance matrix: with $\delta$ the statistics both functions are
+computed from and $\Sigma_\delta$ their covariance matrix,
+
+$$\mathrm{SEED}(x)^2 = \Bigl[\frac{\partial e_1(x)}{\partial \delta} -
+\frac{\partial e_2(x)}{\partial \delta}\Bigr] \Sigma_\delta
+\Bigl[\frac{\partial e_1(x)}{\partial \delta} - \frac{\partial e_2(x)}{\partial \delta}\Bigr]^\top .$$
+
+Three ways, by what the two methods depend on:
+
+1. *Both are functions of the moments* (identity, mean, linear, Tucker, Levine observed and true
+   score, chained linear, nominal weights, circle arc except with the Braun–Holland middle
+   point): $\delta$ is the vector of means, variances and covariances of the design, and the
+   gradients and $\Omega$ are those of §4.8 and §4.10. The normal-theory $\Omega$ gives
+   `"analytic_normal"`.
+2. *Equivalent groups, one of them equipercentile equating* (Moses & Zhang, 2011, tables 1–2):
+   $\delta = (r, s)$, the score probabilities of X and Y, with
+   $\Sigma_r = (D_r - r r^\top)/N_X$, $\Sigma_s = (D_s - s s^\top)/N_Y$. With $p = P(x_{j^*})$,
+   $y_u = \min\{y_k : G(y_k) > p\}$ (the score in whose interval $e_Y(x_{j^*})$ lies) and
+   $\delta_Y$ the increment of the Y scores,
+
+   $$\frac{\partial e_Y(x_{j^*})}{\partial r_j} = \frac{\delta_Y}{s_u}
+   \Bigl[1\{j < j^*\} + \tfrac12\, 1\{j = j^*\}\Bigr], \qquad
+   \frac{\partial e_Y(x_{j^*})}{\partial s_k} = -\frac{\delta_Y}{s_u}
+   \Bigl[1\{k < u\} + \frac{p - G(y_{u-1})}{s_u}\, 1\{k = u\}\Bigr],$$
+
+   zero where $p$ is 0 or 1. The moment methods are mapped by the chain rule,
+   $\partial\mu_X/\partial r_j = x_j$, $\partial\sigma_X^2/\partial r_j = c\,(x_j - \mu_X)^2$
+   with $c = N/(N - \mathrm{ddof})$ (a constant added to a column of derivatives changes
+   nothing, because $\Sigma_r 1 = 0$). Moses & Zhang print the derivatives of linear equating
+   in another form; the ones used here are those of §4.8, and case 1 and case 2 are checked to
+   agree for pairs of moment methods.
+3. *Bootstrap*, for every pair and design: every bootstrap sample is equated with both methods;
+   the SEED is the standard deviation (divisor $B - 1$) of the differences.
+
+Case 1 outside equivalent groups (single group, anchor test) is the same delta method with the
+gradients of this library; Moses & Zhang only state that their approach extends to those
+designs. It is validated by theory (§7, T6).
+
+**Finding.** With the derivatives of case 2 the variance of equipercentile equating is
+
+$$\operatorname{Var}[\hat e_Y(x_{j^*})] \approx \frac{\delta_Y^2}{s_u^2} \Bigl\{
+\frac{F(x_{j^*-1}) + r_{j^*}/4 - p^2}{N_X}
++ \frac{1}{N_Y}\Bigl[G(y_{u-1}) - p^2 + \frac{(p - G(y_{u-1}))^2}{s_u}\Bigr] \Bigr\},$$
+
+which differs from Lord's (1982) formula of §4.8 in the term of form X only: Lord has
+$p(1 - p)$, which is larger by $r_{j^*}/4$. In a simulation from a known population (7 scores,
+$N = 2000$ per form, 20000 samples) the standard deviation of the equated scores agrees with
+the expression above (for example 0.0668 against 0.0668) and is smaller than Lord's formula
+(0.0723). The standard error of `equate(method="equipercentile", standard_error="analytic")`
+stays Lord's formula, which is also what R `equate` returns (§7, Q9); the SEED of equipercentile
+equating against the identity is therefore a little smaller than that standard error. Whether
+the standard error of equating should change is a decision for the owner.
+
+**Decision**: `standard_error_of_difference(x, y, methods=(m1, m2), standard_error="analytic" |
+"analytic_normal" | Bootstrap(...))` takes the data and the two methods and returns the table
+`score`, `difference` ($e_1 - e_2$), `seed`, as `KernelEquatingResult.standard_error_of_difference`
+does. It takes the data rather than two results, because the result of `equate()` does not
+keep the joint distributions, and because this guarantees that both functions come from the
+same data. `ddof` and `synthetic_weight` apply to both methods; `identity_weight` is not
+supported. Not available analytically: Braun–Holland, frequency estimation, chained
+equipercentile equating, and equipercentile equating outside equivalent groups (bootstrap).
+
+**Population invariance.** Dorans & Holland (2000; read as ETS RR-00-19, equations 2 and 3;
+they link Y to X, here X is equated to Y). The population $P$ is partitioned into subpopulations
+$P_j$ with weights $w_j$, $\sum_j w_j = 1$; $e_P$ is the equating function computed on $P$ and
+$e_{P_j}$ the one computed on $P_j$, by any method. With $\sigma_{YP}$ the standard deviation
+of Y in $P$,
+
+$$\mathrm{RMSD}(x) = \frac{\sqrt{\sum_j w_j\,[e_{P_j}(x) - e_P(x)]^2}}{\sigma_{YP}}, \qquad
+\mathrm{REMSD} = \frac{\sqrt{\sum_j w_j\, E_P\{[e_{P_j}(X) - e_P(X)]^2\}}}{\sigma_{YP}},$$
+
+where $E_P$ averages over the distribution of X in $P$. For the parallel-linear case
+$e_{P_j}(x) = \mu_{YP_j} + (\sigma_{YP}/\sigma_{XP})(x - \mu_{XP_j})$ (their theorem 2)
+
+$$\mathrm{RMSD}(x) = \mathrm{REMSD} = \sqrt{\sum_j w_j \Bigl[\frac{\mu_{YP_j} - \mu_{YP}}{\sigma_{YP}}
+- \frac{\mu_{XP_j} - \mu_{XP}}{\sigma_{XP}}\Bigr]^2},$$
+
+and for two subpopulations $\sqrt{w_1 w_2}\,\bigl|(\mu_{YP_1} - \mu_{YP_2})/\sigma_{YP} -
+(\mu_{XP_1} - \mu_{XP_2})/\sigma_{XP}\bigr|$; both serve as theoretical values in the tests.
+
+**Decision**: `population_invariance(total, subgroups, weights=None, ddof=0)`: `total` and
+`subgroups` are results of `equate()` or `kernel_equate()` with the same possible scores of
+form X; $E_P$ uses `total.x` and $\sigma_{YP}$ is `total.y.sd(ddof=ddof)`. **Provisional (not
+confirmed by the owner)**: the default weights are proportional to the numbers of examinees of
+form X in the subgroups (Dorans & Holland define $w_j$ as the proportion of $P$ in $P_j$).
+Only equivalent groups and a single group, where `x` and `y` of the result are the
+distributions in $P$. For an anchor test the choice of the population and of $\sigma_{YP}$ is
+treated by von Davier, Holland & Thayer (2004b), which was not consulted: refused with
+`SpecificationError`. Their MAXD and EMAXD, and the alternative with $E_{P_j}$, are not
+provided. Dorans & Holland give no threshold for a difference that matters.
+
+**Weighted averages and chains of equating functions.** A weighted average (Albano, 2016,
+equation 31) and a chain through intermediate forms (composition):
+
+$$\mathrm{avg}_Y(x) = \sum_h w_h\, e_h(x), \qquad
+\mathrm{chain}_Z(x) = e_{Z \leftarrow Y}\bigl(e_{Y \leftarrow X}(x)\bigr) .$$
+
+A linear average or chain of linear functions has slope $\sum_h w_h b_h$ and intercept
+$\sum_h w_h c_h$, respectively slope $b_2 b_1$ and intercept $c_2 + b_2 c_1$. The synthetic
+function of §4.10 is the average of a method with the identity.
+
+**Decision**: `average_equatings(functions, weights=None)` and `compose_equatings(links)` return
+a `CompositeEquatingResult` (`kind`, `components`, `weights`, `scores`, `equated`, `slope`,
+`intercept`, `transform()`, `table`). The components are results of `equate()`,
+`kernel_equate()` or composites. The weights are non-negative and sum to 1 (default: equal;
+`equate::composite` does not check the sum). In an average all components have the same
+possible scores of form X; in a chain the scores of form Y of each link are the scores of form
+X of the next. A chain evaluates each link at the equated scores of the one before, with
+`transform()`. No standard errors: the components may come from different data, and a
+bootstrap would need the data of every component.
+
+Not covered: the symmetric average of Holland & Strawderman (2011). Albano (2016, equation 32)
+gives only the weights for linear functions, $W_h \propto w_h (1 + a_h^p)^{-1/p}$, and refers
+to the chapter for the meaning of $p$; the chapter was not available. Standard errors of
+composites. Bootstrap of a chain or an average.
+
 ## 5. Public API sketch
 
 ```python
@@ -1097,6 +1246,10 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`,
   `NominalWeights(n_items_x, n_items_y, n_items_anchor)`, and `identity_weight` of `equate()`.
   R's names (`simple`, `chainmidp`, `lowp`, `highp`, `wc`) are not used.
+- Evaluation (§4.12): `Bootstrap(criterion=...)` with `bootstrap_bias` and `bootstrap_rmse`;
+  `standard_error_of_difference(x, y, methods=(m1, m2), standard_error=...)`;
+  `population_invariance(total, subgroups, weights=None)`; `average_equatings(functions,
+  weights=None)` and `compose_equatings(links)`.
 
 ### 5.1 Method and standard-error objects for E1–E7 (0.2.0)
 
@@ -1280,6 +1433,14 @@ those must be generated first.
 | Q19 | Freeman–Tukey residuals of all models of Q17 and Q20 | `kequate::FTres` | R | E9 |
 | Q20 | Bivariate models of `KBneat` form X with its anchor (five nested models): comparison table, choice, conditional mean, variance, skewness and kurtosis of each score given the other, observed and fitted | `stats::glm`; `kequate::cdist`; by hand as in Q17 | R | E9 |
 | T5 | Indicator terms: fitted equals observed frequency at a single score, totals over a shared set, preserved moments; refusal of a set with zero frequency. BIC $-$ AIC $= p(\log N - 2)$, CAIC $-$ BIC $= p$, and the literature form $G^2 +$ penalty differs from the returned one by $-2\ell_{\mathrm{sat}}$ for every model. Choice of the model: data simulated from a known log-linear population of degree 3 ($N = 200000$), BIC and the likelihood-ratio rule choose degree 3. Conditional moments: closed forms for a product distribution (equal to the marginal moments) and a hand-computed table | No R reference needed; unit tests | Theory | E9 |
+| Q21 | Bootstrap bias and RMSE with a criterion: linear equating against the equipercentile function, and the reverse (`ACTmath`) | `equate::bootstrap(crit = , eqs = TRUE)`: the mean, standard error, bias and RMSE computed from R's own replications (exact); with 2000 replications, statistical comparison as in Q10 | R | E10 |
+| Q22 | Bootstrap SEED (2000 replications): linear against equipercentile (EG), Tucker against chained linear, frequency estimation against chained equipercentile (`KBneat`) | `equate::bootstrap(args = list(two methods), eqs = TRUE)`: standard deviation of the differences of the two methods on the same bootstrap samples; statistical comparison | R | E10 |
+| Q23 | Weighted averages: three methods with unequal weights (EG), Tucker with chained equipercentile (`KBneat`); at the possible scores and at scores in between | `equate::composite(list, wc = )`; `equate(scores, y = composite)` | R | E10 |
+| Q24 | Chains through a third form (three simulated forms of different length): linear with linear, equipercentile with equipercentile, linear with equipercentile, and a chain of three links | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
+| Q25 | Population invariance: RMSD and REMSD for two and three subgroups, mean, linear and equipercentile equating (simulated, EG), default and given weights | The formulas of §4.12 written out in R on the equatings of `equate` | R | E10 |
+| T6 | Analytic SEED of the traditional methods: all pairs of moment methods in EG, SG and with an anchor test, distribution-free and normal-theory; equipercentile against identity, mean, linear and circle arc (EG) | No R reference. $\mathrm{SEED}(m, m) = 0$; $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$ for the moment methods; closed form for linear against mean equating; the moment and the cell version agree; the closed form of the variance of equipercentile equating of §4.12; the delta method written out with numerical derivatives over all cell probabilities; simulation from known populations; the bootstrap SEED | Theory | E10 |
+| T7 | Population invariance: the parallel-linear case | Closed forms of Dorans & Holland (2000, theorem 2) for several and for two subpopulations; zero when the subgroup functions equal the total one; a hand-computed example | Theory | E10 |
+| T8 | Averages and chains | Slope and intercept of averages and chains of linear functions; the average with the identity equals `identity_weight`; a chain with the identity; `transform()` between possible scores | Theory | E10 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1563,7 +1724,7 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 
 ## 8. Planned milestones (E9–E13)
 
-E9 is implemented (§4.11); the others are not. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+E9 (§4.11) and E10 (§4.12) are implemented; the others are not. Each milestone gets its own section in §4 (formulas, sources, decisions) before
 any code (§1). The column "Reference" is the result of a survey of the installed packages
 (R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5); the survey of E9–E13 was cut
 short, and "not checked" means exactly that.
@@ -1633,6 +1794,21 @@ References.
   equating. *Journal of Statistical Software, 59*(7).
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628. (Checked, 2026-12-30.)
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
+  doi:10.1111/j.1745-3984.2000.tb01088.x (Read as ETS RR-00-19, doi:10.1002/j.2333-8504.2000.tb01842.x;
+  the equation numbers are those of the report. Bibliography checked at Crossref, 2026-12-30.)
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803. doi:10.3102/1076998610396892 (Read as ETS RR-10-25, "Research on standard errors of
+  equating differences", doi:10.1002/j.2333-8504.2010.tb02232.x; the journal article was not
+  consulted. Checked at Crossref, 2026-12-30.)
+- von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004b). The chain and post-stratification
+  methods for observed-score equating: Their relationship to population invariance. *Journal
+  of Educational Measurement, 41*(1), 15–32. doi:10.1111/j.1745-3984.2004.tb01156.x (Not
+  consulted; checked at Crossref, 2026-12-30.)
+- Efron, B., & Tibshirani, R. J. (1993). *An introduction to the bootstrap*. Chapman & Hall.
+  doi:10.1007/978-1-4899-4541-9 (Not consulted; checked at Crossref, 2026-12-30.)
 - Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
   In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
   (pp. 89–107). Springer. (Not consulted; cited through Albano, 2016.)
