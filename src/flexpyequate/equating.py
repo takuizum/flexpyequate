@@ -2,15 +2,17 @@
 
 Identity, mean, linear and equipercentile equating for equivalent groups and a single group, and
 the methods for non-equivalent groups with an anchor test: linear (Tucker, Levine, Braun-Holland,
-chained) and equipercentile (frequency estimation, chained). Standard errors of equating by the
-delta method (where a formula exists) and by the bootstrap.
+chained) and equipercentile (frequency estimation, chained). Methods for small samples: nominal
+weights mean equating, circle-arc equating and the synthetic function (an average with the
+identity). Standard errors of equating by the delta method (where a formula exists) and by the
+bootstrap.
 """
 
 from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, replace
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,13 @@ from flexpyequate._neat import (
     post_stratified_distributions,
     synthetic_moments,
     tucker_gamma,
+)
+from flexpyequate._small_sample import (
+    ArcForm,
+    CircleArc,
+    chained_midpoint,
+    circle_arc,
+    synthetic_means,
 )
 from flexpyequate._standard_errors import (
     anchor_linear_gradients,
@@ -45,7 +54,7 @@ from flexpyequate.distributions import (
 )
 from flexpyequate.errors import ScoreDistributionError, SparseDataWarning, SpecificationError
 
-__all__ = ["EquatingMethod", "EquatingResult", "StandardError", "equate"]
+__all__ = ["EquatingMethod", "EquatingResult", "MidpointMethod", "StandardError", "equate"]
 
 EquatingMethod = Literal[
     "identity",
@@ -59,6 +68,16 @@ EquatingMethod = Literal[
     "chained_linear",
     "frequency_estimation",
     "chained_equipercentile",
+    "nominal_weights",
+    "circle_arc",
+]
+MidpointMethod = Literal[
+    "nominal_weights",
+    "tucker",
+    "levine_observed",
+    "braun_holland",
+    "chained_mean",
+    "chained_linear",
 ]
 Design = Literal["equivalent_groups", "single_group", "nonequivalent_groups"]
 StandardError = Literal["analytic", "analytic_normal", "bootstrap"]
@@ -71,8 +90,32 @@ _ANCHOR_METHODS = (
     "chained_linear",
     "frequency_estimation",
     "chained_equipercentile",
+    "nominal_weights",
 )
-_SYNTHETIC_METHODS = ("tucker", "levine_observed", "braun_holland", "frequency_estimation")
+_SYNTHETIC_METHODS = (
+    "tucker",
+    "levine_observed",
+    "braun_holland",
+    "frequency_estimation",
+    "nominal_weights",
+)
+# Methods (and circle-arc middle points) that use no variance or covariance.
+_MEAN_ONLY = ("nominal_weights", "chained_mean")
+
+
+@dataclass(frozen=True)
+class _Options:
+    """The keyword arguments of :func:`equate` that define the equating function."""
+
+    ddof: int = 0
+    synthetic_weight: float | None = None
+    anchor: Anchor | None = None
+    arc: ArcForm = "simplified"
+    midpoint: MidpointMethod | None = None
+    low_point: tuple[float, float] | None = None
+    high_point: tuple[float, float] | None = None
+    n_items: tuple[float, float, float] | None = None
+    identity_weight: float | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -97,7 +140,8 @@ class EquatingResult:
         Form-Y equivalents :math:`e_Y(x_j)` of the possible scores of form X.
     slope, intercept : float or None
         Coefficients of :math:`e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x` for the
-        linear methods; ``None`` for the equipercentile methods.
+        linear methods (with ``identity_weight``, of the averaged function); ``None`` for the
+        equipercentile methods and circle-arc equating.
     ddof : int
         Delta degrees of freedom used for the variances and covariances of the linear methods.
     synthetic_weight : float or None
@@ -107,11 +151,13 @@ class EquatingResult:
     anchor : str or None
         ``"internal"`` or ``"external"`` for the Levine methods; ``None`` otherwise.
     gamma : tuple of float or None
-        :math:`(\gamma_1, \gamma_2)` of the Tucker and Levine methods; ``None`` otherwise.
+        :math:`(\gamma_1, \gamma_2)` of the Tucker, Levine and nominal weights methods (also
+        when they supply the middle point of a circle arc); ``None`` otherwise.
     synthetic_moments : pandas.DataFrame or None
         Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and ``y``,
-        columns ``mean`` and ``sd``) for the Tucker, Levine observed-score and Braun-Holland
-        methods; ``None`` otherwise.
+        columns ``mean`` and ``sd``) for the Tucker, Levine observed-score, Braun-Holland and
+        nominal weights methods; ``None`` otherwise. The nominal weights method estimates no
+        standard deviation, so its ``sd`` is NaN.
     anchor_distributions : tuple of ScoreDistribution or None
         Chained equipercentile equating: the anchor distributions in the population that took X
         and in the population that took Y; ``None`` otherwise.
@@ -126,6 +172,23 @@ class EquatingResult:
     bootstrap_mean : numpy.ndarray or None
         Bootstrap: mean of the equated scores over the bootstrap samples. Its difference from
         ``equated`` estimates the bias of the equating function.
+    n_items : tuple of float or None
+        Nominal weights (as a method or as the middle point of a circle arc): the numbers of
+        items :math:`(K_X, K_Y, K_V)` that were used; ``None`` otherwise.
+    arc : str or None
+        Circle-arc equating: ``"simplified"`` or ``"symmetric"``; ``None`` otherwise.
+    midpoint_method : str or None
+        Circle-arc equating with an anchor test: the method that gave the middle point.
+    low_point, midpoint, high_point : tuple of float or None
+        Circle-arc equating: the three points :math:`(x, y)` the arc passes through.
+    circle : tuple of float or None
+        Circle-arc equating: ``(center_x, center_y, radius)`` of the circle in the formula (for
+        the simplified arc, the circle that is added to the line through the end points);
+        ``None`` when the middle point lies on that line, and for other methods.
+    identity_weight : float or None
+        Weight :math:`w_I` of the identity in the synthetic function
+        :math:`(1 - w_I)\,e_Y(x) + w_I\,x`, if one was asked for. ``equated``, ``slope``,
+        ``intercept`` and :meth:`transform` describe the averaged function.
     """
 
     method: EquatingMethod
@@ -146,6 +209,14 @@ class EquatingResult:
     standard_error: StandardError | None = None
     n_replications: int | None = None
     bootstrap_mean: FloatArray | None = None
+    n_items: tuple[float, float, float] | None = None
+    arc: ArcForm | None = None
+    midpoint_method: MidpointMethod | None = None
+    low_point: tuple[float, float] | None = None
+    midpoint: tuple[float, float] | None = None
+    high_point: tuple[float, float] | None = None
+    circle: tuple[float, float, float] | None = None
+    identity_weight: float | None = None
 
     def transform(self, values: ArrayLike) -> FloatArray:
         """Equate arbitrary form-X scores (also between possible scores) to the form-Y scale.
@@ -159,14 +230,20 @@ class EquatingResult:
         -------
         numpy.ndarray
             Form-Y equivalents, same shape as ``values``. For equipercentile equating, scores
-            outside the form-X range map to the ends of the form-Y range.
+            outside the form-X range map to the ends of the form-Y range. For circle-arc
+            equating, scores outside the two end points follow the line through them.
         """
         points = np.asarray(values, dtype=np.float64)
         if self.slope is not None and self.intercept is not None:
             return np.asarray(self.intercept + self.slope * points, dtype=np.float64)
-        if self.anchor_distributions is not None:
-            return _chained_equipercentile(self.x, self.y, *self.anchor_distributions, points)
-        return _equipercentile(self.x, self.y, points)
+        if self.low_point is not None and self.midpoint is not None:
+            assert self.high_point is not None and self.arc is not None
+            equated = circle_arc(self.low_point, self.midpoint, self.high_point, self.arc)(points)
+        elif self.anchor_distributions is not None:
+            equated = _chained_equipercentile(self.x, self.y, *self.anchor_distributions, points)
+        else:
+            equated = _equipercentile(self.x, self.y, points)
+        return _with_identity(equated, points, self.identity_weight)
 
     @property
     def table(self) -> pd.DataFrame:
@@ -214,6 +291,13 @@ class EquatingResult:
         if self.slope is not None and self.intercept is not None:
             line += f", slope={self.slope:.6f}, intercept={self.intercept:.6f}"
         return line + f", n_scores={self.scores.size})"
+
+
+def _with_identity(equated: FloatArray, scores: FloatArray, weight: float | None) -> FloatArray:
+    r"""Synthetic function :math:`(1 - w_I)\,e_Y(x) + w_I\,x` (Kim, von Davier & Haberman, 2008)."""
+    if weight is None:
+        return equated
+    return np.asarray((1.0 - weight) * equated + weight * scores, dtype=np.float64)
 
 
 def _equipercentile(x: ScoreDistribution, y: ScoreDistribution, values: FloatArray) -> FloatArray:
@@ -271,36 +355,138 @@ def _post_stratify(
     return synthetic_x, synthetic_y
 
 
+def _as_point(value: object, name: str) -> tuple[float, float]:
+    """Validate an end point ``(x, y)`` of a circle arc."""
+    try:
+        x_value, y_value = (float(item) for item in value)  # type: ignore[attr-defined]
+    except (TypeError, ValueError):
+        raise SpecificationError(
+            f"{name} must be a pair (form-X score, form-Y score), got {value!r}."
+        ) from None
+    if not (np.isfinite(x_value) and np.isfinite(y_value)):
+        raise SpecificationError(f"{name} must be finite, got {value!r}.")
+    return x_value, y_value
+
+
+def _number_of_items(
+    n_items: tuple[float, float, float] | None,
+    x: ScoreDistribution,
+    y: ScoreDistribution,
+    anchor: ScoreDistribution,
+) -> tuple[float, float, float]:
+    """Numbers of items of X, Y and the anchor: as given, or the number of score steps."""
+    if n_items is None:
+        steps = [
+            float((form.scores[-1] - form.scores[0]) / form.increment) for form in (x, y, anchor)
+        ]
+        return steps[0], steps[1], steps[2]
+    try:
+        k_x, k_y, k_v = (float(item) for item in n_items)
+    except (TypeError, ValueError):
+        raise SpecificationError(
+            f"n_items must be three numbers (K_X, K_Y, K_V), got {n_items!r}."
+        ) from None
+    if not all(np.isfinite(k) and k > 0 for k in (k_x, k_y, k_v)):
+        raise SpecificationError(f"n_items must be positive and finite, got {n_items!r}.")
+    return k_x, k_y, k_v
+
+
+def _circle_arc_result(
+    x: ScoreDistribution,
+    y: ScoreDistribution,
+    middle: tuple[float, float],
+    design: Design,
+    options: _Options,
+    **fields: Any,
+) -> EquatingResult:
+    """Circle-arc equating of the possible scores of X through the given middle point."""
+    if options.arc not in get_args(ArcForm):
+        raise SpecificationError(
+            f"Unknown arc {options.arc!r}; choose one of {', '.join(get_args(ArcForm))}."
+        )
+    low = (
+        (float(x.scores[0]), float(y.scores[0]))
+        if options.low_point is None
+        else _as_point(options.low_point, "low_point")
+    )
+    high = (
+        (float(x.scores[-1]), float(y.scores[-1]))
+        if options.high_point is None
+        else _as_point(options.high_point, "high_point")
+    )
+    if not low[0] < high[0]:
+        raise SpecificationError(
+            f"low_point must lie below high_point on the form-X scale, got {low} and {high}."
+        )
+    function: CircleArc = circle_arc(low, middle, high, options.arc)
+    return EquatingResult(
+        method="circle_arc",
+        design=design,
+        x=x,
+        y=y,
+        scores=x.scores,
+        equated=_freeze(function(x.scores)),
+        slope=None,
+        intercept=None,
+        ddof=options.ddof,
+        arc=options.arc,
+        low_point=low,
+        midpoint=middle,
+        high_point=high,
+        circle=None
+        if function.center is None or function.radius is None
+        else (*function.center, function.radius),
+        **fields,
+    )
+
+
 def _equate_with_anchor(
     x: BivariateScoreDistribution,
     y: BivariateScoreDistribution,
     method: EquatingMethod,
-    ddof: int,
-    synthetic_weight: float | None,
-    anchor: Anchor | None,
+    options: _Options,
 ) -> EquatingResult:
     """Equating for non-equivalent groups with an anchor test."""
+    ddof, anchor = options.ddof, options.anchor
+    # The anchor method that does the work: for a circle arc, the one giving the middle point.
+    source: str = method
+    if method == "circle_arc":
+        if options.midpoint not in get_args(MidpointMethod):
+            raise SpecificationError(
+                'method="circle_arc" with an anchor test needs midpoint, the method that equates '
+                f"the mean of form X: one of {', '.join(get_args(MidpointMethod))}; got "
+                f"{options.midpoint!r}."
+            )
+        source = str(options.midpoint)
     if x.y_scores.shape != y.y_scores.shape or not np.allclose(x.y_scores, y.y_scores):
         raise SpecificationError(
             "The anchor must be the same test in both populations: x and y need the same "
             "possible anchor scores (their second variable)."
         )
-    for name, joint in (("x", x), ("y", y)):
-        if not (joint.x.variance() > 0 and joint.y.variance() > 0):
-            raise SpecificationError(
-                f"The total and the anchor score of {name} must both have positive variance."
-            )
+    if source not in _MEAN_ONLY:
+        for name, joint in (("x", x), ("y", y)):
+            if not (joint.x.variance() > 0 and joint.y.variance() > 0):
+                raise SpecificationError(
+                    f"The total and the anchor score of {name} must both have positive variance."
+                )
     weight: float | None = None
-    if method in _SYNTHETIC_METHODS:
-        weight = x.n / (x.n + y.n) if synthetic_weight is None else float(synthetic_weight)
+    if source in _SYNTHETIC_METHODS:
+        weight = (
+            x.n / (x.n + y.n)
+            if options.synthetic_weight is None
+            else float(options.synthetic_weight)
+        )
         if not 0.0 <= weight <= 1.0:
             raise SpecificationError(f"synthetic_weight must lie in [0, 1], got {weight}.")
-    uses_levine = method in ("levine_observed", "levine_true")
+    uses_levine = source in ("levine_observed", "levine_true")
     if uses_levine and anchor not in ("internal", "external"):
         raise SpecificationError(
-            f'method={method!r} needs anchor="internal" (the anchor items count towards the '
-            'total score) or anchor="external".'
+            f"{'midpoint' if method == 'circle_arc' else 'method'}={source!r} needs "
+            'anchor="internal" (the anchor items count towards the total score) or '
+            'anchor="external".'
         )
+    if method in ("nominal_weights", "circle_arc"):
+        return _small_sample_with_anchor(x, y, method, source, weight, options)
 
     if method == "chained_equipercentile":
         anchors = (x.y, y.y)
@@ -343,6 +529,7 @@ def _equate_with_anchor(
     group_2 = GroupMoments.of(y, ddof)
     gamma: tuple[float, float] | None = None
     synthetic: pd.DataFrame | None = None
+    assert anchor is None or anchor in ("internal", "external")
 
     if method == "chained_linear":
         slope, intercept = chained_linear_coefficients(group_1, group_2)
@@ -392,6 +579,79 @@ def _equate_with_anchor(
     )
 
 
+def _small_sample_with_anchor(
+    x: BivariateScoreDistribution,
+    y: BivariateScoreDistribution,
+    method: EquatingMethod,
+    source: str,
+    weight: float | None,
+    options: _Options,
+) -> EquatingResult:
+    r"""Nominal weights mean equating, or circle-arc equating with the middle point of ``source``.
+
+    The middle point is :math:`(\mu_s(X), \mu_s(Y))` for the methods with a synthetic
+    population and the chained equivalent of :math:`\mu_1(X)` otherwise (Albano, 2016).
+    """
+    group_1 = GroupMoments.of(x, options.ddof)
+    group_2 = GroupMoments.of(y, options.ddof)
+    gamma: tuple[float, float] | None = None
+    items: tuple[float, float, float] | None = None
+    if source in ("chained_mean", "chained_linear"):
+        middle = chained_midpoint(group_1, group_2, linear=source == "chained_linear")
+    elif source == "braun_holland":
+        assert weight is not None
+        synthetic_x, synthetic_y = _post_stratify(x, y, weight)
+        middle = (float(synthetic_x @ x.x_scores), float(synthetic_y @ y.x_scores))
+    else:
+        assert weight is not None
+        if source == "nominal_weights":
+            items = _number_of_items(options.n_items, x.x, y.x, x.y)
+            gamma = (items[0] / items[2], items[1] / items[2])
+        elif source == "tucker":
+            gamma = (tucker_gamma(group_1), tucker_gamma(group_2))
+        else:
+            assert options.anchor is not None
+            if not (group_1.covariance > 0 and group_2.covariance > 0):
+                raise SpecificationError(
+                    "Levine's methods need a positive covariance between total and anchor score "
+                    "in both populations."
+                )
+            gamma = (
+                levine_gamma(group_1, options.anchor),
+                levine_gamma(group_2, options.anchor),
+            )
+        middle = synthetic_means(group_1, group_2, gamma[0], gamma[1], weight)
+    if method == "circle_arc":
+        return _circle_arc_result(
+            x.x,
+            y.x,
+            middle,
+            "nonequivalent_groups",
+            options,
+            midpoint_method=source,
+            synthetic_weight=weight,
+            anchor=options.anchor if source == "levine_observed" else None,
+            gamma=gamma,
+            n_items=items,
+        )
+    intercept = middle[1] - middle[0]
+    return EquatingResult(
+        method=method,
+        design="nonequivalent_groups",
+        x=x.x,
+        y=y.x,
+        scores=x.x_scores,
+        equated=_freeze(intercept + x.x_scores),
+        slope=1.0,
+        intercept=float(intercept),
+        ddof=options.ddof,
+        synthetic_weight=weight,
+        gamma=gamma,
+        synthetic_moments=_synthetic_frame(middle[0], float("nan"), middle[1], float("nan")),
+        n_items=items,
+    )
+
+
 def equate(
     x: ScoreDistribution | BivariateScoreDistribution,
     y: ScoreDistribution | BivariateScoreDistribution | None = None,
@@ -403,6 +663,12 @@ def equate(
     standard_error: StandardError | None = None,
     n_replications: int = 1000,
     rng: np.random.Generator | int | None = None,
+    arc: ArcForm = "simplified",
+    midpoint: MidpointMethod | None = None,
+    low_point: tuple[float, float] | None = None,
+    high_point: tuple[float, float] | None = None,
+    n_items: tuple[float, float, float] | None = None,
+    identity_weight: float | None = None,
 ) -> EquatingResult:
     r"""Equate form X to the scale of form Y from their score distributions.
 
@@ -479,6 +745,50 @@ def equate(
     population 1 (:math:`P_1`, :math:`H_1`) and the anchor to Y in population 2 (:math:`H_2`,
     :math:`Q_2`). Pass presmoothed joint distributions (:func:`presmooth`) to smooth either.
 
+    **Small samples.** The formulas are those written out by Albano (2016).
+
+    ``"nominal_weights"`` (non-equivalent groups; Babcock, Albano & Raymond, 2012) is mean
+    equating in the synthetic population, :math:`e_Y(x) = x - \mu_s(X) + \mu_s(Y)`, with the
+    Tucker :math:`\gamma` replaced by ratios of the numbers of items,
+
+    .. math:: \gamma_1 = \frac{K_X}{K_V}, \qquad \gamma_2 = \frac{K_Y}{K_V} .
+
+    ``"circle_arc"`` (every design; Livingston & Kim, 2009) draws an arc of a circle through a
+    low point :math:`(x_L, y_L)`, a high point :math:`(x_H, y_H)` and a middle point
+    :math:`(x_M, y_M)`. With :math:`\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}(x - x_L)` the
+    line through the end points, the symmetric arc is the circle through the three points,
+
+    .. math:: e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2},
+
+    and the simplified arc adds to :math:`\ell` the circle through :math:`(x_L, 0)`,
+    :math:`(x_M, y_M^*)` and :math:`(x_H, 0)`, where :math:`y_M^* = y_M - \ell(x_M)`:
+
+    .. math::
+
+        e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}, \qquad
+        x_c^* = \frac{x_L + x_H}{2},
+
+    .. math::
+
+        y_c^* = \frac{x_L^2 (x_H - x_M) - (x_M^2 + y_M^{*2})(x_H - x_L) + x_H^2 (x_M - x_L)}
+                     {2\,y_M^* (x_L - x_H)}, \qquad
+        r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}} .
+
+    The sign is that of :math:`y_M - \ell(x_M)`; if the middle point lies on :math:`\ell`, the
+    result is :math:`\ell`. The end points default to the lowest and highest possible scores.
+    The middle point is :math:`(\mu_X, \mu_Y)` for equivalent groups and a single group. With an
+    anchor test, ``midpoint`` names the method that supplies it:
+    :math:`(\mu_s(X), \mu_s(Y))` for ``"nominal_weights"``, ``"tucker"``,
+    ``"levine_observed"`` and ``"braun_holland"``;
+    :math:`(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))` for ``"chained_mean"``; and
+    :math:`(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)])` for
+    ``"chained_linear"``.
+
+    ``identity_weight`` :math:`w_I` averages the equating function of any method with the
+    identity (the synthetic function of Kim, von Davier & Haberman, 2008):
+
+    .. math:: e_Y^{syn}(x) = (1 - w_I)\,e_Y(x) + w_I\,x .
+
     **Standard errors of equating** (``standard_error``; Kolen & Brennan, 2014, ch. 7).
 
     ``"analytic"`` is the delta method without a distributional assumption. The linear methods
@@ -536,6 +846,8 @@ def equate(
     braun_holland                         yes          no                  yes
     frequency_estimation                  no           no                  yes
     chained_equipercentile                no           no                  yes
+    nominal_weights, circle_arc           no           no                  yes
+    any method with ``identity_weight``   no           no                  yes
     ===================================== ============ =================== =============
 
     All of them treat the frequencies as observed. For a presmoothed distribution the analytic
@@ -555,17 +867,18 @@ def equate(
     method : str, default "equipercentile"
         ``"identity"``, ``"mean"``, ``"linear"`` or ``"equipercentile"`` for equivalent groups
         and a single group; ``"tucker"``, ``"levine_observed"``, ``"levine_true"``,
-        ``"braun_holland"``, ``"chained_linear"``, ``"frequency_estimation"`` or
-        ``"chained_equipercentile"`` for non-equivalent groups.
+        ``"braun_holland"``, ``"chained_linear"``, ``"frequency_estimation"``,
+        ``"chained_equipercentile"`` or ``"nominal_weights"`` for non-equivalent groups;
+        ``"circle_arc"`` for every design.
     ddof : int, default 0
         Delta degrees of freedom of the variances and covariances in the linear methods: 0
         (population form, as in Kolen & Brennan) or 1 (sample form, as R ``equate``). The
         Braun-Holland method always uses the moments of the synthetic distributions.
     synthetic_weight : float, optional
         Weight :math:`w_1` of the population that took form X, between 0 and 1, for the Tucker,
-        Levine observed-score, Braun-Holland and frequency-estimation methods. By default the
-        weights are proportional to the sample sizes, :math:`w_1 = N_1 / (N_1 + N_2)`. Other
-        methods ignore it.
+        Levine observed-score, Braun-Holland, frequency-estimation and nominal weights methods
+        (also as the ``midpoint`` of a circle arc). By default the weights are proportional to
+        the sample sizes, :math:`w_1 = N_1 / (N_1 + N_2)`. Other methods ignore it.
     anchor : {"internal", "external"}, optional
         Required by the Levine methods: ``"internal"`` if the anchor items count towards the
         total scores, ``"external"`` if the anchor is scored separately. Other methods ignore it.
@@ -580,20 +893,45 @@ def equate(
     rng : numpy.random.Generator or int, optional
         Random number generator or non-negative integer seed. Required for the bootstrap, so
         that a result can be reproduced; ignored otherwise.
+    arc : {"simplified", "symmetric"}, default "simplified"
+        Circle-arc equating: the simplified arc (line through the end points plus an arc; R
+        ``equate``'s ``simple = TRUE``) or the symmetric arc (the circle through the three
+        points). The simplified arc exists for every middle point between the end points; the
+        symmetric one does not. Other methods ignore it.
+    midpoint : str, optional
+        Circle-arc equating with an anchor test (required there, ignored otherwise): the method
+        that equates the mean of form X, ``"nominal_weights"``, ``"tucker"``,
+        ``"levine_observed"`` (needs ``anchor``), ``"braun_holland"``, ``"chained_mean"`` or
+        ``"chained_linear"``.
+    low_point, high_point : tuple of float, optional
+        Circle-arc equating: the end points as pairs (form-X score, form-Y score). By default
+        the lowest possible scores and the highest possible scores of the two forms. A low point
+        at the scores expected by chance is a common alternative; scores outside the end points
+        are then equated by the line through them.
+    n_items : tuple of float, optional
+        Nominal weights: the numbers of items :math:`(K_X, K_Y, K_V)` of form X, form Y and the
+        anchor. By default the number of score steps of each scale, (highest - lowest possible
+        score) / increment, which is the number of items for number-right scores.
+    identity_weight : float, optional
+        Weight :math:`w_I` of the identity, between 0 and 1. The equating function of ``method``
+        is averaged with :math:`e(x) = x`; meaningful when the two forms have the same score
+        scale. By default no averaging.
 
     Returns
     -------
     EquatingResult
         The conversion table and, for the linear methods, slope and intercept; with
-        ``standard_error``, also ``see``.
+        ``standard_error``, also ``see``. For circle-arc equating, the three points and the
+        circle.
 
     Raises
     ------
     SpecificationError
         If the inputs do not match a supported design, the method does not belong to the design,
         a required argument is missing, a variance or covariance the method divides by is not
-        positive, the requested analytic standard error does not exist for the method, or the
-        bootstrap is asked for without ``rng``.
+        positive, the requested analytic standard error does not exist for the method, the
+        bootstrap is asked for without ``rng``, the middle point of a circle arc does not lie
+        between its end points, or the symmetric arc is not a function of the form-X score.
 
     Warns
     -----
@@ -604,15 +942,27 @@ def equate(
 
     References
     ----------
+    Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal
+    of Statistical Software, 74*(8).
+
+    Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+    very small samples. *Educational and Psychological Measurement, 72*, 608-628.
+
     Braun, H. I., & Holland, P. W. (1982). Observed-score test equating: A mathematical analysis
     of some ETS equating procedures. In P. W. Holland & D. B. Rubin (Eds.), *Test equating*
     (pp. 9-49). Academic Press.
+
+    Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+    linking function. *Journal of Educational Measurement, 45*, 325-342.
 
     Kolen, M. J. (1985). Standard errors of Tucker equating. *Applied Psychological Measurement,
     9*, 209-223.
 
     Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.).
     Springer.
+
+    Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+    *Journal of Educational Measurement, 46*, 330-343.
 
     Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
     Statistics, 7*, 165-174.
@@ -628,7 +978,18 @@ def equate(
     >>> round(fe.equate(x, y, method="mean").intercept, 2)
     0.65
     """
-    point = _equate_point(x, y, method, ddof, synthetic_weight, anchor)
+    options = _Options(
+        ddof=ddof,
+        synthetic_weight=synthetic_weight,
+        anchor=anchor,
+        arc=arc,
+        midpoint=midpoint,
+        low_point=low_point,
+        high_point=high_point,
+        n_items=n_items,
+        identity_weight=identity_weight,
+    )
+    point = _equate_point(x, y, method, options)
     if standard_error is None:
         return point
     if standard_error not in get_args(StandardError):
@@ -646,9 +1007,7 @@ def equate(
             raise SpecificationError(
                 f"n_replications must be an integer of at least 2, got {n_replications!r}."
             )
-        see, mean, n_used = _bootstrap(
-            x, y, point, method, ddof, anchor, int(n_replications), generator
-        )
+        see, mean, n_used = _bootstrap(x, y, point, method, options, int(n_replications), generator)
         return replace(
             point,
             see=_freeze(see),
@@ -695,8 +1054,7 @@ def _bootstrap(
     y: ScoreDistribution | BivariateScoreDistribution | None,
     point: EquatingResult,
     method: EquatingMethod,
-    ddof: int,
-    anchor: Anchor | None,
+    options: _Options,
     n_replications: int,
     generator: np.random.Generator,
 ) -> tuple[FloatArray, FloatArray, int]:
@@ -713,8 +1071,18 @@ def _bootstrap(
         \mathrm{SE}_{boot}(x) = \sqrt{\frac{1}{B - 1} \sum_b
         \bigl[\hat e_b(x) - \bar e(x)\bigr]^2} .
 
+    The synthetic weight, the end points of a circle arc, the numbers of items and the identity
+    weight are those of the point estimate in every replication.
+
     Returns the standard errors, the bootstrap means and the number of replications used.
     """
+    options = replace(
+        options,
+        synthetic_weight=point.synthetic_weight,
+        low_point=point.low_point,
+        high_point=point.high_point,
+        n_items=point.n_items,
+    )
     for name, source in (("x", x), ("y", y)):
         if source is not None and round(source.n) < 2:
             raise SpecificationError(f"The bootstrap needs at least two examinees in {name}.")
@@ -726,9 +1094,7 @@ def _bootstrap(
         try:
             with warnings.catch_warnings(record=True) as caught, np.errstate(all="ignore"):
                 warnings.simplefilter("always")
-                result = _equate_point(
-                    x_sample, y_sample, method, ddof, point.synthetic_weight, anchor
-                )
+                result = _equate_point(x_sample, y_sample, method, options)
         except (SpecificationError, ScoreDistributionError):
             continue
         n_sparse += any(issubclass(item.category, SparseDataWarning) for item in caught)
@@ -743,7 +1109,8 @@ def _bootstrap(
     if n_used < n_replications:
         warnings.warn(
             f"{n_replications - n_used} of {n_replications} bootstrap samples could not be "
-            "equated (a score without variance, or a non-positive covariance) and were left out.",
+            "equated (a score without variance, a non-positive covariance, or a circle arc that "
+            "is not defined) and were left out.",
             SparseDataWarning,
             stacklevel=3,
         )
@@ -793,6 +1160,10 @@ def _analytic_see(
 
     if method == "identity":
         return np.zeros_like(scores)
+    if method in ("nominal_weights", "circle_arc"):
+        raise unavailable("no formula is implemented for the small-sample methods.")
+    if point.identity_weight is not None:
+        raise unavailable("no formula is implemented for an average with the identity.")
     if point.design == "nonequivalent_groups":
         assert isinstance(x, BivariateScoreDistribution)
         assert isinstance(y, BivariateScoreDistribution)
@@ -877,11 +1248,40 @@ def _equate_point(
     x: ScoreDistribution | BivariateScoreDistribution,
     y: ScoreDistribution | BivariateScoreDistribution | None,
     method: EquatingMethod,
-    ddof: int,
-    synthetic_weight: float | None,
-    anchor: Anchor | None,
+    options: _Options,
 ) -> EquatingResult:
     """Validate the inputs and compute the equating function (no standard errors)."""
+    weight = options.identity_weight
+    if weight is not None and not (
+        isinstance(weight, (int, float, np.integer, np.floating))
+        and not isinstance(weight, bool)
+        and 0.0 <= weight <= 1.0
+    ):
+        raise SpecificationError(f"identity_weight must lie in [0, 1], got {weight!r}.")
+    result = _equate_base(x, y, method, options)
+    if weight is None:
+        return result
+    weight = float(weight)
+    slope, intercept = result.slope, result.intercept
+    if slope is not None and intercept is not None:
+        slope, intercept = (1.0 - weight) * slope + weight, (1.0 - weight) * intercept
+    return replace(
+        result,
+        equated=_freeze(_with_identity(result.equated, result.scores, weight)),
+        slope=slope,
+        intercept=intercept,
+        identity_weight=weight,
+    )
+
+
+def _equate_base(
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+    method: EquatingMethod,
+    options: _Options,
+) -> EquatingResult:
+    """Compute the equating function of ``method`` before any averaging with the identity."""
+    ddof = options.ddof
     if method not in get_args(EquatingMethod):
         raise SpecificationError(
             f"Unknown method {method!r}; choose one of {', '.join(get_args(EquatingMethod))}."
@@ -890,12 +1290,12 @@ def _equate_point(
         raise SpecificationError(f"ddof must be 0 or 1, got {ddof}.")
     design: Design
     if isinstance(x, BivariateScoreDistribution) and isinstance(y, BivariateScoreDistribution):
-        if method not in _ANCHOR_METHODS:
+        if method not in _ANCHOR_METHODS and method != "circle_arc":
             raise SpecificationError(
                 f"method={method!r} is not available for non-equivalent groups with an anchor "
-                f"test; choose one of {', '.join(_ANCHOR_METHODS)}."
+                f"test; choose one of {', '.join(_ANCHOR_METHODS)}, circle_arc."
             )
-        return _equate_with_anchor(x, y, method, ddof, synthetic_weight, anchor)
+        return _equate_with_anchor(x, y, method, options)
     if method in _ANCHOR_METHODS:
         raise SpecificationError(
             f"method={method!r} needs two BivariateScoreDistribution objects: form X with the "
@@ -918,6 +1318,10 @@ def _equate_point(
             "BivariateScoreDistribution (single group) or two (non-equivalent groups)."
         )
 
+    if method == "circle_arc":
+        return _circle_arc_result(
+            x_margin, y_margin, (x_margin.mean, y_margin.mean), design, options
+        )
     slope: float | None = None
     intercept: float | None = None
     if method == "equipercentile":
