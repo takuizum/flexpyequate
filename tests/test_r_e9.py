@@ -5,7 +5,9 @@ a strict tolerance, R ``equate``'s table of models and its choice (glm's default
 ``kequate::FTres`` and ``kequate::cdist``. Model numbers in the reference are 1-based.
 
 The BIC of flexpyequate uses the number of examinees; R's uses the number of cells. The
-reference ``bic_examinees`` is rebuilt in R from R's log-likelihood and number of parameters.
+references ``bic_examinees`` and ``caic_examinees`` are rebuilt in R from R's log-likelihood and
+number of parameters. R ``equate``'s CAIC column has the form G2 + penalty and counts one
+parameter more.
 """
 
 from __future__ import annotations
@@ -84,6 +86,16 @@ def _check_table(
     np.testing.assert_allclose(
         table["bic"], [model["bic_examinees"] for model in models], rtol=STATISTIC_RTOL
     )
+    np.testing.assert_allclose(
+        table["caic"], [model["caic_examinees"] for model in models], rtol=STATISTIC_RTOL
+    )
+    # The form of Liu & Kolen (2019), G2 + [1 + log(N)] p, from R's deviance.
+    penalty = table["caic"] + 2 * np.array([model["log_likelihood"] for model in models])
+    np.testing.assert_allclose(
+        table["likelihood_ratio"] + penalty,
+        [model["caic_g2_form"] for model in models],
+        rtol=STATISTIC_RTOL,
+    )
     assert list(table["n_parameters"]) == [model["n_parameters"] for model in models]
     assert list(table["degrees_of_freedom"]) == [model["degrees_of_freedom"] for model in models]
     np.testing.assert_allclose(
@@ -122,6 +134,25 @@ def test_r_bic_differs_by_the_sample_size_only(case: dict[str, Any]) -> None:
         rtol=0,
         atol=1e-7,
     )
+
+
+@pytest.mark.parametrize("case", UNIVARIATE, ids=UNIVARIATE_IDS)
+def test_equate_caic_has_the_other_form_and_one_parameter_more(case: dict[str, Any]) -> None:
+    """R ``equate``: G2 + (1 + log N)(p + 1). Liu & Kolen (2019): G2 + (1 + log N) p."""
+    models = _univariate_models(case)
+    table = compare_presmoothing(models)
+    per_parameter = 1 + np.log(case["n"])
+    literature_form = table["likelihood_ratio"] + per_parameter * table["n_parameters"]
+    np.testing.assert_allclose(
+        np.array(case["equate_table"]["caic_one_more_parameter"]) - literature_form,
+        per_parameter,
+        rtol=0,
+        atol=1e-6,
+    )
+    # A constant difference: the same model has the smallest value.
+    chosen = select_presmoothing(models, criterion="caic")
+    assert chosen.index + 1 == case["choice"]["caic_equate_column"]
+    assert chosen.index + 1 == case["choice"]["caic_examinees_by_hand"]
 
 
 @pytest.mark.parametrize("case", UNIVARIATE, ids=UNIVARIATE_IDS)
@@ -209,6 +240,7 @@ def test_indicator_terms(case: dict[str, Any]) -> None:
     for name in ("likelihood_ratio", "pearson", "freeman_tukey", "log_likelihood", "aic"):
         assert statistics[name] == pytest.approx(case[name], rel=STATISTIC_RTOL), name
     assert statistics["bic"] == pytest.approx(case["bic_examinees"], rel=STATISTIC_RTOL)
+    assert statistics["caic"] == pytest.approx(case["caic_examinees"], rel=STATISTIC_RTOL)
     assert statistics["degrees_of_freedom"] == case["degrees_of_freedom"]
     assert statistics["n_parameters"] == case["n_parameters"]
     np.testing.assert_allclose(
@@ -240,6 +272,9 @@ def test_bivariate_models_and_comparison_table() -> None:
     choice = BIVARIATE["choice"]
     assert select_presmoothing(models, criterion="aic").index + 1 == choice["aic_glm"]
     assert select_presmoothing(models, criterion="bic").index + 1 == choice["bic_examinees_by_hand"]
+    assert (
+        select_presmoothing(models, criterion="caic").index + 1 == choice["caic_examinees_by_hand"]
+    )
     assert (
         select_presmoothing(models, criterion="likelihood_ratio").index + 1
         == choice["likelihood_ratio_by_hand_0.05"]

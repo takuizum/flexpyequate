@@ -175,6 +175,35 @@ def test_bic_uses_the_number_of_examinees(n: int) -> None:
     assert statistics["bic"] - statistics["aic"] == pytest.approx(p * (np.log(n) - 2))
 
 
+@pytest.mark.parametrize("n", [150, 4000])
+def test_caic_is_the_bic_plus_the_number_of_parameters(n: int) -> None:
+    for degree in (1, 3, 6):
+        result = fe.presmooth(_sample(n, seed=2), degree=degree)
+        statistics = result.fit_statistics
+        p = degree + 1  # the intercept counts
+        assert result.n_parameters == p
+        assert statistics["caic"] == pytest.approx(-2 * result.log_likelihood + p * (1 + np.log(n)))
+        assert statistics["caic"] - statistics["bic"] == pytest.approx(p, abs=1e-9)
+
+
+def test_information_criteria_in_the_form_of_liu_and_kolen() -> None:
+    """G2 + penalty (Liu & Kolen, 2019, equations 2-4) differs by a constant, -2 l_sat."""
+    from scipy.special import gammaln
+
+    observed = _sample(700, seed=9)
+    n = observed.frequencies
+    positive = n > 0
+    saturated = float(np.sum(n[positive] * np.log(n[positive])) - n.sum() - np.sum(gammaln(n + 1)))
+    total = float(n.sum())
+    for degree in (1, 2, 4, 7):
+        statistics = fe.presmooth(observed, degree=degree).fit_statistics
+        g2 = statistics["likelihood_ratio"]
+        terms = degree + 1
+        assert g2 + 2 * terms == pytest.approx(statistics["aic"] + 2 * saturated)
+        assert g2 + np.log(total) * terms == pytest.approx(statistics["bic"] + 2 * saturated)
+        assert g2 + (1 + np.log(total)) * terms == pytest.approx(statistics["caic"] + 2 * saturated)
+
+
 def test_bic_does_not_depend_on_the_number_of_cells() -> None:
     """Possible scores that nobody reached add cells, not examinees."""
     counts = np.random.default_rng(8).multinomial(600, _population())
@@ -206,6 +235,7 @@ def test_comparison_table() -> None:
         "freeman_tukey",
         "aic",
         "bic",
+        "caic",
         "difference",
         "difference_df",
         "p_value",
@@ -215,7 +245,7 @@ def test_comparison_table() -> None:
     assert list(table["n_parameters"]) == [2, 3, 4, 5, 6]
     assert list(table["degrees_of_freedom"]) == [19, 18, 17, 16, 15]
     for row, model in enumerate(models):
-        for name in ("likelihood_ratio", "pearson", "freeman_tukey", "aic", "bic"):
+        for name in ("likelihood_ratio", "pearson", "freeman_tukey", "aic", "bic", "caic"):
             assert table[name][row] == model.fit_statistics[name]
     assert np.isnan(table.loc[0, ["difference", "difference_df", "p_value"]]).all()
     ratio = table["likelihood_ratio"].to_numpy()
@@ -280,6 +310,9 @@ def test_information_criteria_choose_the_true_degree_in_a_large_sample() -> None
     assert chosen.criterion == "bic"
     assert chosen.significance_level is None
     pd.testing.assert_frame_equal(chosen.comparison, fe.compare_presmoothing(models))
+    caic = fe.select_presmoothing(models, criterion="caic")
+    assert caic.index == 2
+    assert caic.criterion == "caic"
     # The AIC does not choose a model below the true one.
     assert fe.select_presmoothing(models, criterion="aic").index >= 2
     stepwise = fe.select_presmoothing(models, criterion="likelihood_ratio", significance_level=1e-4)
@@ -293,7 +326,8 @@ def test_bic_chooses_a_smaller_model_than_the_aic_or_the_same() -> None:
         models = _models(_sample(400, seed=seed, degree=5), range(1, 9))
         aic = fe.select_presmoothing(models, criterion="aic").index
         bic = fe.select_presmoothing(models, criterion="bic").index
-        assert bic <= aic
+        caic = fe.select_presmoothing(models, criterion="caic").index
+        assert caic <= bic <= aic
 
 
 def test_likelihood_ratio_rule() -> None:
@@ -338,7 +372,7 @@ def test_invalid_models_and_options() -> None:
     with pytest.raises(SpecificationError, match="same observed distribution"):
         fe.compare_presmoothing([model, fe.presmooth(shifted, degree=3)])
     with pytest.raises(SpecificationError, match="Unknown criterion"):
-        fe.select_presmoothing([model], criterion="caic")  # type: ignore[arg-type]
+        fe.select_presmoothing([model], criterion="g2")  # type: ignore[arg-type]
     for level in (0, 1, -0.1, 2):
         with pytest.raises(SpecificationError, match="significance_level"):
             fe.select_presmoothing([model], criterion="likelihood_ratio", significance_level=level)
