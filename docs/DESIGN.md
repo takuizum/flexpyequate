@@ -2,9 +2,9 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.9 (2026-12-30). Milestones E1–E7 are implemented and validated against R
-> (§7), and so are E8 (§4.10) and E9 (§4.11); the analytic standard errors of E8, for which R
-> has no reference, are validated against theory (§7). Decisions are marked "Decision".
+> Status: draft v0.10 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> (§7), and so are E8 (§4.10), E9 (§4.11) and E10 (§4.12); the analytic standard errors of E8 and
+> the analytic SEED of E10, for which R has no reference, are validated against theory (§7). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -1399,6 +1399,7 @@ Rscript validation/r/equate_e7_standard_errors_reference.R  # ~10 min (equate::b
 Rscript validation/r/equate_e7_kernel_reference.R           # reads the E3 and E6 files
 Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bootstrap)
 Rscript validation/r/equate_e9_reference.R
+Rscript validation/r/equate_e10_reference.R                 # ~2 min (equate::bootstrap)
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -1564,6 +1565,24 @@ Measured in E9 (largest over all cases):
 | Freeman–Tukey residuals | `kequate::FTres` | 1.4e-10 |
 | Conditional mean, variance, skewness, kurtosis (relative above 1): observed; fitted | `kequate::cdist` | 1.3e-13; 1.4e-11 |
 
+Measured in E10 (largest over all cases):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Mean, standard error, bias and RMSE computed from R's own bootstrap replications | `equate::bootstrap(crit = , eqs = TRUE)` | 5.0e-14 |
+| Bootstrap bias (2000 replications each, central scores): linear against the equipercentile criterion; the reverse | `equate::bootstrap(crit = )` | 0.005; 0.019 (Monte Carlo) |
+| Bootstrap RMSE, ratio to R minus 1: largest; mean | `equate::bootstrap(crit = )` | 0.058; 0.020 (Monte Carlo) |
+| Bootstrap SEED, ratio to R minus 1, largest and mean: linear against equipercentile; Tucker against chained linear; frequency estimation against chained equipercentile | SD of the differences of `equate::bootstrap(args = , eqs = TRUE)` | 0.032 and −0.002; 0.046 and −0.018; 0.060 and −0.001 (Monte Carlo) |
+| Weighted averages: at the possible scores; between them (ranks strictly between 0 and 1) | `equate::composite`, `equate(scores, y = composite)` | 2.9e-8; 1.3e-8 |
+| Chains: linear links only; with equipercentile links | `equate(scores, y = equating)` | 5.0e-14; 1.1e-8 |
+| RMSD and REMSD: mean and linear equating; equipercentile equating | Dorans & Holland (2000) written out in R on `equate`'s equatings | 1.7e-15; 4.2e-9 |
+| Analytic SEED against the delta method with numerical derivatives over all cells (relative), 37 pairs of moment methods in three designs | Theory (T6) | within 2e-5 (the accuracy of the finite differences) |
+| Analytic SEED against simulation (4000 samples; linear against mean, linear and circle arc against equipercentile) | Theory (T6) | within 6 % (Monte Carlo) |
+
+Tolerances of the E10 tests: 1e-11 for the summaries of R's replications; for the bootstrap
+comparisons the ratios of Q10 (12 %, mean 6 %) and, for the bias, five Monte Carlo standard
+errors; 5e-7 for averages and chains; 5e-8 for RMSD and REMSD.
+
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
 same quantity; with $B = 2000$ replications each their ratio has a standard deviation of about
@@ -1721,6 +1740,19 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 - **`equate::composite`** averages `equate` objects; its identity component is the line through
   the end points of the two scales. The references use forms with the same score scale, where
   that line is $x$.
+- **`equate::bootstrap`** returns bias and RMSE only with `crit`; flexpyequate takes the function
+  estimated from the whole sample as the criterion when none is given (§4.12). Albano (2016,
+  appendix D) writes the standard error with the divisor $R$ and $\mathrm{RMSE}^2 =
+  \mathrm{bias}^2 + \mathrm{SE}^2$; the package divides the standard error by $R - 1$, so
+  $\mathrm{RMSE}^2 = \mathrm{bias}^2 + \frac{R - 1}{R}\mathrm{SE}^2$, as in flexpyequate.
+- **`equate::composite`** does not require the weights to sum to 1; `average_equatings()` does.
+  Its symmetric weights (`symmetric = TRUE`) are not provided (§4.12).
+- **`equate`'s mean equating** multiplies by the ratio of the score ranges (E1); in a chain
+  through forms of different length the reference uses `sx = 1, sy = 1`.
+- **The standard error of equipercentile equating** (Lord, 1982; also R `equate`) has $p(1 - p)$
+  in the term of form X, where the delta method on the score probabilities (Moses & Zhang, 2011),
+  which the SEED uses, has $F(x_{j^*-1}) + r_{j^*}/4 - p^2$ (§4.12). In a simulation the
+  latter agrees with the standard deviation of the equated scores.
 
 ## 8. Planned milestones (E9–E13)
 
