@@ -26,7 +26,7 @@
 | 対数線形モデルによる事前平滑化 | `presmooth()`: 1 つの得点、または 2 つの得点の同時分布（交差項つき）に対する多項式対数線形モデル。尤度比・Pearson・Freeman–Tukey のカイ二乗、AIC | R `glm`、`equate` |
 | カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`seed()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 他のカーネルとバンド幅の選び方 | すべてのデザインで `kernel_equate(..., kernel="logistic")` と `kernel="uniform"`（Lee & von Davier, 2011）、標準誤差つき。ガウスカーネルでは `bandwidth_method="rule_of_thumb"`、`"double_smoothing"`、`"cross_validation"`（`kequate` の 1 個抜き基準） | R `kequate`、`SNSequate`、独立 R 実装 |
-| 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error="bootstrap"`（`n_replications` と `rng` を指定）はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
+| 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error=Bootstrap(rng=..., n_replications=...)` はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
 | 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"` または `method=CircleArc(...)`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
 
 ## インストール
@@ -79,9 +79,9 @@ ya = fe.BivariateScoreDistribution.from_scores(y_total, y_anchor, x_range=(0, 36
 
 tucker = fe.equate(xa, ya, method="tucker")  # 重みは標本サイズに比例
 tucker.slope, tucker.intercept
-tucker.synthetic_moments  # 合成母集団での X・Y の平均と標準偏差
+tucker.details.synthetic_moments  # 合成母集団での X・Y の平均と標準偏差
 
-fe.equate(xa, ya, method="levine_observed", anchor="internal", synthetic_weight=1.0)
+fe.equate(xa, ya, method=fe.LevineObserved(anchor="internal"), synthetic_weight=1.0)
 fe.equate(xa, ya, method="chained_linear")
 
 fe.equate(xa, ya, method="frequency_estimation")
@@ -107,7 +107,8 @@ fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # Tucker と恒等関数の中間
 fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # 端点では 0
-fe.equate(x, y, method="circle_arc", standard_error="bootstrap", n_replications=1000, rng=1).table
+bootstrap = fe.Bootstrap(rng=1, n_replications=1000)
+fe.equate(x, y, method="circle_arc", standard_error=bootstrap).table
 ```
 
 事前平滑化とカーネル等化:
@@ -131,8 +132,9 @@ ya_fit = fe.presmooth(ya, degree=(4, 3), cross_terms=[(1, 1)])
 chained = fe.kernel_equate(xa_fit, ya_fit, design="chained")
 post = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification")
 linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
-post.seed(linear)  # カーネル等化と線形等化の差と、その標準誤差
-chained.seed(post)
+# カーネル等化と線形等化の差と、その標準誤差
+post.standard_error_of_difference(linear)
+chained.standard_error_of_difference(post)
 fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
 ```
 

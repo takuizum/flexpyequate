@@ -28,7 +28,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Log-linear presmoothing | `presmooth()`: polynomial log-linear models for one score or for the joint distribution of two scores (with cross terms); likelihood-ratio, Pearson and Freeman–Tukey chi-squares, AIC | R `glm`, `equate` |
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`seed()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
-| Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error="bootstrap"` with `n_replications` and `rng` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
+| Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error=Bootstrap(rng=..., n_replications=...)` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
 | Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 
 ## Installation
@@ -81,9 +81,9 @@ ya = fe.BivariateScoreDistribution.from_scores(y_total, y_anchor, x_range=(0, 36
 
 tucker = fe.equate(xa, ya, method="tucker")  # weights proportional to the sample sizes
 tucker.slope, tucker.intercept
-tucker.synthetic_moments  # mean and sd of X and Y in the synthetic population
+tucker.details.synthetic_moments  # mean and sd of X and Y in the synthetic population
 
-fe.equate(xa, ya, method="levine_observed", anchor="internal", synthetic_weight=1.0)
+fe.equate(xa, ya, method=fe.LevineObserved(anchor="internal"), synthetic_weight=1.0)
 fe.equate(xa, ya, method="chained_linear")
 
 fe.equate(xa, ya, method="frequency_estimation")
@@ -109,7 +109,8 @@ fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # halfway between Tucker and identity
 fe.equate(x, y, method="circle_arc", standard_error="analytic").table  # zero at the end points
-fe.equate(x, y, method="circle_arc", standard_error="bootstrap", n_replications=1000, rng=1).table
+bootstrap = fe.Bootstrap(rng=1, n_replications=1000)
+fe.equate(x, y, method="circle_arc", standard_error=bootstrap).table
 ```
 
 Presmoothing and kernel equating:
@@ -133,8 +134,9 @@ ya_fit = fe.presmooth(ya, degree=(4, 3), cross_terms=[(1, 1)])
 chained = fe.kernel_equate(xa_fit, ya_fit, design="chained")
 post = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification")
 linear = fe.kernel_equate(xa_fit, ya_fit, design="post_stratification", linear=True)
-post.seed(linear)  # difference between kernel and linear equating, with its standard error
-chained.seed(post)
+# difference between kernel and linear equating, with its standard error
+post.standard_error_of_difference(linear)
+chained.standard_error_of_difference(post)
 fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
 ```
 

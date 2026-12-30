@@ -13,7 +13,7 @@ import pytest
 
 from flexpyequate import BivariateScoreDistribution, equate, presmooth
 
-from ._reference import load_reference
+from ._reference import detail, load_reference
 
 REFERENCE = load_reference("e5_neat_equipercentile")
 CASES = {case["name"]: case for case in REFERENCE["cases"]}
@@ -98,7 +98,7 @@ def test_frequency_estimation_default_weight(name: str) -> None:
     entry = case["frequency_estimation"][0]
     x, y = _joints(case)
     result = equate(x, y, method="frequency_estimation")
-    assert result.synthetic_weight == pytest.approx(entry["weight"], abs=1e-15)
+    assert detail(result, "synthetic_weight") == pytest.approx(entry["weight"], abs=1e-15)
     np.testing.assert_allclose(result.equated, entry["kb"]["equated"], rtol=0, atol=KB_TOL)
 
 

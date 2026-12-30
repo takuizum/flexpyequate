@@ -18,10 +18,15 @@ from typing import Any
 import numpy as np
 import pytest
 
-from flexpyequate import BivariateScoreDistribution, ScoreDistribution, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    Bootstrap,
+    ScoreDistribution,
+    equate,
+)
 from flexpyequate.errors import SparseDataWarning
 
-from ._reference import load_reference
+from ._reference import equate_flat, load_reference
 
 REFERENCE = load_reference("e7_standard_errors")
 EG = {case["name"]: case for case in REFERENCE["equivalent_groups"]}
@@ -72,7 +77,7 @@ def _joints(case: dict[str, Any]) -> tuple[BivariateScoreDistribution, Bivariate
 
 
 def _see(*inputs: Any, **options: Any) -> np.ndarray:
-    see = equate(*inputs, **options).see
+    see = equate_flat(*inputs, **options).see
     assert see is not None
     return np.asarray(see)
 
@@ -227,9 +232,7 @@ def test_bootstrap_equivalent_groups_against_equate(name: str, method: str) -> N
         y,
         method=method,  # type: ignore[arg-type]
         ddof=1,
-        standard_error="bootstrap",
-        n_replications=N_REPLICATIONS,
-        rng=20261125,
+        standard_error=Bootstrap(rng=20261125, n_replications=N_REPLICATIONS),
     )
     assert result.see is not None
     keep = None if method == "linear" else _central(x)
@@ -245,9 +248,7 @@ def test_bootstrap_single_group_against_equate(method: str) -> None:
         joint,
         method=method,  # type: ignore[arg-type]
         ddof=1,
-        standard_error="bootstrap",
-        n_replications=N_REPLICATIONS,
-        rng=20261125,
+        standard_error=Bootstrap(rng=20261125, n_replications=N_REPLICATIONS),
     )
     assert result.see is not None
     keep = None if method == "linear" else _central(joint.x)
@@ -263,21 +264,19 @@ BOOTSTRAP_NEAT = [
 def test_bootstrap_anchor_methods_against_equate(name: str, method: str) -> None:
     case = NEAT[name]
     xa, ya = _joints(case)
-    options: dict[str, Any] = {"anchor": case["anchor"]} if method == "tucker" else {}
+    options: dict[str, Any] = {}
     if method == "frequency_estimation":
         # equate mixes counts: its effective weight of population 1 (DESIGN.md §7).
         weight = xa.n / (xa.n + ya.n)
         options["synthetic_weight"] = weight * xa.n / (weight * xa.n + (1 - weight) * ya.n)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
-        result = equate(
+        result = equate_flat(
             xa,
             ya,
-            method=method,  # type: ignore[arg-type]
+            method=method,
             ddof=1,
-            standard_error="bootstrap",
-            n_replications=N_REPLICATIONS,
-            rng=20261125,
+            standard_error=Bootstrap(rng=20261125, n_replications=N_REPLICATIONS),
             **options,
         )
     assert result.see is not None
