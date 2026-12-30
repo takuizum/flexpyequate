@@ -694,7 +694,7 @@ kernel.continuized.head()  # form, score, probability, cdf, density
 
 ### Other designs
 
-`kernel_equate()` covers five designs. With two univariate inputs the design is equivalent groups
+`kernel_equate()` covers six designs. With two univariate inputs the design is equivalent groups
 and with one joint distribution it is a single group. With two joint distributions the design
 must be named.
 
@@ -705,6 +705,7 @@ must be named.
 | `"counterbalanced"` | `x`: joint distribution of (X, Y) in the sample that took X first; `y`: the same in the sample that took Y first |
 | `"chained"` | `x`: joint distribution of (X, anchor); `y`: joint distribution of (Y, anchor) |
 | `"post_stratification"` | The same inputs as `"chained"` |
+| `"covariates"` | `x`: joint distribution of (X, index of the combination of covariates); `y`: the same for Y. See [below](#covariates-in-place-of-an-anchor-test) |
 
 ```python
 single_kernel = fe.kernel_equate(xy_fit)  # single group
@@ -757,6 +758,95 @@ first_only = fe.kernel_equate(
     x_first_fit, y_first_fit, design="counterbalanced", counterbalance_weights=(1.0, 0.0)
 )
 ```
+
+### Covariates in place of an anchor test
+
+Two groups that differ in ability can also be equated without an anchor test, if covariates
+that are related to the scores were observed in both groups (grades, earlier test scores,
+kind of education). This is the design of non-equivalent groups with covariates (Wiberg &
+Bränberg, 2015). It assumes that the distribution of each form, given the covariates, is the
+same in both populations: the assumption of post-stratification with the covariates in the role
+of the anchor score.
+
+The inputs are two joint distributions, as for the anchor-test designs, but their second
+variable is the **index of the combination of covariate values**. The index is only a label.
+
+```python
+def simulate_covariates(mean_ability, n, school_shares):
+    """Ability, a grade (1 to 4, ordered) and a kind of school (0 to 2, nominal)."""
+    ability = rng.normal(mean_ability, 1.0, n)
+    grade = np.clip(np.round(2.5 + 0.9 * ability + rng.normal(0.0, 0.8, n)), 1, 4).astype(int)
+    school = rng.choice(3, size=n, p=school_shares)
+    return ability, grade, school
+
+
+ability_p2, grade_p, school_p = simulate_covariates(0.0, 2000, [0.5, 0.3, 0.2])
+ability_q2, grade_q, school_q = simulate_covariates(0.3, 1800, [0.3, 0.3, 0.4])
+score_p = simulate_scores(ability_p2 + 0.2 * (school_p - 1), 40, 0.0)
+score_q = simulate_scores(ability_q2 + 0.2 * (school_q - 1), 40, -0.3)
+
+# One index per combination of covariate values, coded in the same way in both samples.
+combination_p = 3 * (grade_p - 1) + school_p
+combination_q = 3 * (grade_q - 1) + school_q
+xc = fe.BivariateScoreDistribution.from_scores(
+    score_p, combination_p, x_range=(0, 40), y_range=(0, 11)
+)
+yc = fe.BivariateScoreDistribution.from_scores(
+    score_q, combination_q, x_range=(0, 40), y_range=(0, 11)
+)
+```
+
+Presmoothing needs a model for a second variable that is not a score. `additional_terms=` adds
+any terms to the log-linear model of a joint distribution: each is an array with the value of
+the term in every cell. With them the second degree can be 0, which leaves out the powers of
+the index. Here the model has four powers of the score, two powers of the grade, indicators
+of the kinds of school, and the products of the score with the grade and with the school.
+
+```python
+# The grade and the school of the combinations 0 to 11
+grade_of = np.repeat([1.0, 2.0, 3.0, 4.0], 3)
+school_of = np.tile([0, 1, 2], 4)
+
+
+def covariate_terms(scores):
+    """Terms of the model: one array of shape (scores, combinations) per term."""
+    score = scores[:, None] / scores.max()
+    ones = np.ones((scores.size, 1))
+    terms = {
+        "grade": ones * grade_of,
+        "grade^2": ones * grade_of**2,
+        "score:grade": score * grade_of,
+    }
+    for level in (1, 2):
+        indicator = (school_of == level).astype(float)
+        terms[f"school={level}"] = ones * indicator
+        terms[f"score:school={level}"] = score * indicator
+    return terms
+
+
+xc_fit = fe.presmooth(
+    xc, degree=(4, 0), cross_terms=(), additional_terms=covariate_terms(xc.x_scores)
+)
+yc_fit = fe.presmooth(
+    yc, degree=(4, 0), cross_terms=(), additional_terms=covariate_terms(yc.x_scores)
+)
+xc_fit.terms
+```
+
+```text
+('x^1', 'x^2', 'x^3', 'x^4', 'grade', 'grade^2', 'score:grade', 'school=1', 'score:school=1', 'school=2', 'score:school=2')
+```
+
+```python
+covariate_kernel = fe.kernel_equate(xc_fit, yc_fit, design="covariates")
+covariate_kernel.synthetic_weight  # weight of the population that took X
+covariate_kernel.table.head(3)  # score, equated, see
+```
+
+The design has the options of the other designs (kernels, bandwidths, `linear=True`,
+`standard_error_of_difference()`). Every combination of covariates that occurs in one
+population must occur in the other, which presmoothing provides; with many covariates the
+combinations become sparse, so use few, or merge levels.
 
 ## 10. Evaluating equating functions
 
@@ -968,6 +1058,9 @@ published formulas where the packages differ from them. To reproduce the R resul
 - **Standard error of equipercentile equating.** `equate(..., standard_error="analytic")` is
   Lord's (1982) formula, as in `equate`. `standard_error_of_difference()` uses the delta method
   on the score probabilities, which gives a slightly smaller value.
+- **Covariates.** `kequate("NEC", ...)` has no weight for the synthetic population and uses
+  $w = 1/2$. flexpyequate's default is $N_P / (N_P + N_Q)$, as for post-stratification; pass
+  `synthetic_weight=0.5` to reproduce `kequate`.
 
 ## References
 
@@ -999,3 +1092,5 @@ published formulas where the packages differ from them. To reproduce the R resul
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.

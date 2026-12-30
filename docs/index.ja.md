@@ -56,7 +56,7 @@ linear.slope, linear.intercept
 | 1 つの版の得点、または同じ受検者の 2 つの得点を表す | `ScoreDistribution`、`BivariateScoreDistribution` |
 | 平均等化・線形等化・等パーセンタイル等化、アンカーテストを使う方法（Tucker、Levine、Braun–Holland、連鎖、頻度推定）、標準誤差 | `equate()` |
 | 多項式対数線形モデルで分布を平滑化する | `presmooth()` |
-| 5 つのデザインでのカーネル等化と標準誤差 | `kernel_equate()` |
+| 6 つのデザインでのカーネル等化（アンカーテストの代わりに共変量を使うものを含む）と標準誤差 | `kernel_equate()` |
 | 2 つの手法を比べる（差の標準誤差）、母集団不変性を調べる、等化関数を平均する・連鎖させる | `standard_error_of_difference()`、`population_invariance()`、`average_equatings()`、`compose_equatings()` |
 
 ## 次に読むもの
