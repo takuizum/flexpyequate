@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
-from flexpyequate.errors import ScoreDistributionError
+from flexpyequate.errors import ScoreDistributionError, SpecificationError
 
 __all__ = ["BivariateScoreDistribution", "ScoreDistribution"]
 
@@ -576,6 +576,73 @@ class BivariateScoreDistribution:
     def correlation(self) -> float:
         """Pearson correlation between the two scores."""
         return self.covariance() / (self.x.sd() * self.y.sd())
+
+    def conditional_moments(self, *, given: Literal["x", "y"]) -> pd.DataFrame:
+        r"""Moments of one score given every value of the other.
+
+        With ``given="y"``, for every possible score :math:`y_k` the conditional distribution of
+        X is :math:`p_{j|k} = p_{jk} / \sum_{j'} p_{j'k}`, and
+
+        .. math::
+
+            \mu_k = \sum_j p_{j|k}\, x_j, \qquad
+            \sigma_k^2 = \sum_j p_{j|k} (x_j - \mu_k)^2, \qquad
+            \sum_j p_{j|k} (x_j - \mu_k)^3 / \sigma_k^3, \qquad
+            \sum_j p_{j|k} (x_j - \mu_k)^4 / \sigma_k^4 .
+
+        ``given="x"`` gives the same for Y given every :math:`x_j`. Comparing these moments
+        between an observed joint distribution and a presmoothed one shows how well a bivariate
+        log-linear model fits (von Davier, Holland & Thayer, 2004).
+
+        Parameters
+        ----------
+        given : {"x", "y"}
+            The score that is conditioned on.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per possible score of the conditioning variable (the index, named
+            ``x_score`` or ``y_score``), with columns ``n`` (total frequency at that score),
+            ``mean``, ``variance``, ``skewness`` and ``kurtosis`` (3 for a normal distribution)
+            of the other score. The moments are NaN where ``n`` is zero; skewness and kurtosis
+            are NaN where the conditional variance is zero.
+
+        Raises
+        ------
+        SpecificationError
+            If ``given`` is not ``"x"`` or ``"y"``.
+
+        References
+        ----------
+        von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test
+        equating*. Springer.
+        """
+        if given == "y":
+            table, scores, index = self.frequencies.T, self.x_scores, self.y_scores
+        elif given == "x":
+            table, scores, index = self.frequencies, self.y_scores, self.x_scores
+        else:
+            raise SpecificationError(f'given must be "x" or "y", got {given!r}.')
+        totals = table.sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            conditional = table / totals[:, None]
+            mean = conditional @ scores
+            centered = scores[None, :] - mean[:, None]
+            variance = np.sum(conditional * centered**2, axis=1)
+            spread = np.where(variance > 0, variance, np.nan)
+            skewness = np.sum(conditional * centered**3, axis=1) / spread**1.5
+            kurtosis = np.sum(conditional * centered**4, axis=1) / spread**2
+        return pd.DataFrame(
+            {
+                "n": totals,
+                "mean": mean,
+                "variance": variance,
+                "skewness": skewness,
+                "kurtosis": kurtosis,
+            },
+            index=pd.Index(index, name=f"{given}_score"),
+        )
 
     def to_frame(self) -> pd.DataFrame:
         """Return the joint distribution in long form.
