@@ -1490,6 +1490,7 @@ Rscript validation/r/equate_e7_kernel_reference.R           # reads the E3 and E
 Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bootstrap)
 Rscript validation/r/equate_e9_reference.R
 Rscript validation/r/equate_e10_reference.R                 # ~2 min (equate::bootstrap)
+Rscript validation/r/equate_e11_reference.R                 # ~1.5 min
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -1675,6 +1676,19 @@ Tolerances of the E10 tests: 1e-11 for the summaries of R's replications; for th
 comparisons the ratios of Q10 (12 %, mean 6 %) and, for the bias, five Monte Carlo standard
 errors; 5e-7 for averages and chains; 5e-8 for RMSD and REMSD.
 
+Measured in E11 (largest over all cases; one data set with 12 combinations of two covariates):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Fitted cell probabilities of the models with factor terms and interactions (relative); $G^2$ (relative) | `glm` (`epsilon = 1e-13`) | 1.2e-13; 1.6e-15 |
+| $r$, $s$ (relative) | design function written out in R; `kequate("NEC")` at $w = 1/2$ | 7.9e-14 |
+| Equated scores; SEE (relative): four weights, three kernels, without presmoothing | independent implementation in R (finite-difference SEE) | 9.1e-14; 7.3e-10 |
+| Equated scores; SEE (relative): Gaussian, logistic and uniform kernels at $w = 1/2$ | `kequate("NEC")`, sample sizes times 1e8 | 2.3e-7; 3.7e-8 |
+| Linear function; its SEE and the SEED (relative); PRE; penalty bandwidths | `kequate("NEC")`, sample sizes times 1e8 | 1.6e-7; 2.4e-8; 2.1e-6; 1.5e-8 |
+| Equated scores; SEE (relative) | ordinary `kequate("NEC")` call ($N / (N - 1)$ factor) | 9.9e-6; 1.3e-5 |
+
+Tolerances of the E11 tests: those of Q8.
+
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
 same quantity; with $B = 2000$ replications each their ratio has a standard deviation of about
@@ -1845,6 +1859,10 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   in the term of form X, where the delta method on the score probabilities (Moses & Zhang, 2011),
   which the SEED uses, has $F(x_{j^*-1}) + r_{j^*}/4 - p^2$ (§4.12). In a simulation the
   latter agrees with the standard deviation of the equated scores.
+- **`kequate("NEC", ...)`** has no weight for the synthetic population; its score probabilities
+  are those of $w = 1/2$ (found by solving the design function for $w$). flexpyequate's default
+  is $w = N_P / (N_P + N_Q)$, as for post-stratification; pass `synthetic_weight=0.5` to
+  reproduce `kequate`.
 
 ## 8. Planned milestones (E9–E13)
 
