@@ -818,7 +818,11 @@ xa = fe.BivariateScoreDistribution.from_scores(x_scores, x_anchor, x_range=(0, 3
 ya = fe.BivariateScoreDistribution.from_scores(y_scores, y_anchor, x_range=(0, 36), y_range=(0, 12))
 tucker = fe.equate(xa, ya, method="tucker")  # w1 = N1 / (N1 + N2)
 levine = fe.equate(
-    xa, ya, method=fe.LevineObserved(anchor="internal"), synthetic_weight=1.0, design="nonequivalent_groups"
+    xa,
+    ya,
+    method=fe.LevineObserved(anchor="internal"),
+    synthetic_weight=1.0,
+    design="nonequivalent_groups",
 )
 tucker.details.gamma, tucker.details.synthetic_moments, tucker.details.synthetic_weight
 fe.equate(xa, ya, method="frequency_estimation")
