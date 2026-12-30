@@ -675,12 +675,23 @@ sections "Methods for the circle-arc function" and "Chained linear equating"):
 | `"chained_mean"` | $(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ |
 | `"chained_linear"` | $\bigl(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)]\bigr)$ |
 
-**Decision**: `method="circle_arc"` with `arc="simplified"` (default) or `"symmetric"`. The
-simplified arc is the default because it is defined for every middle point with
-$x_L < x_M < x_H$ ($r^* \ge (x_H - x_L)/2$, so the square root is real on the whole interval),
-whereas the symmetric arc is a function of $x$ on $[x_L, x_H]$ only if both end points lie on
-the half of the circle given by the sign rule. When they do not, `SpecificationError` is raised
-rather than returning the other half.
+**Decision**: `method="circle_arc"` with `arc="simplified"` (default, as in `equate`) or
+`"symmetric"`.
+
+**Decision**: an arc that does not pass through its end points is an error. Both formulas take
+one half of a circle ($y_c \pm \sqrt{\cdot}$), and that half contains both end points only if
+the middle point is not too far from $\ell$:
+
+- simplified: $(x_M - x_c^*)^2 + y_M^{*2} \le (x_H - x_L)^2/4$, that is, $(x_M, y_M^*)$ lies
+  within the circle whose diameter is the chord from $(x_L, 0)$ to $(x_H, 0)$. Equivalently the
+  center lies beyond the chord, $\pm y_c^* \le 0$;
+- symmetric: $\pm(y_L - y_c) \ge 0$ and $\pm(y_H - y_c) \ge 0$.
+
+Otherwise the formula returns a curve that misses one or both end points (at $x_L$ it gives
+$2y_c - y_L$ instead of $y_L$). Albano (2016) does not mention the condition and `equate`
+returns that curve; here `SpecificationError` is raised (and a bootstrap sample in which it
+happens is left out, with a `SparseDataWarning`). With real test data the middle point is close
+to $\ell$ and the condition holds by a wide margin.
 
 **Decision**: the end points default to the lowest and highest possible scores,
 $(x_1, y_1)$ and $(x_J, y_K)$. `low_point=(x, y)` and `high_point=(x, y)` override them, for
@@ -695,9 +706,8 @@ $1$ and $|y_H - y_L|$) the circle degenerates and the equating function is $\ell
 
 **Decision**: the simplified arc is evaluated as
 $\pm\,(h^2 - d^2)\big/\bigl(\sqrt{r^{*2} - d^2} + |y_c^*|\bigr)$ with $h = (x_H - x_L)/2$ and
-$d = x - x_c^*$ when the center lies on the other side of the chord from the middle point
-($|y_M^*| < h$). This equals $y_c^* \pm \sqrt{r^{*2} - d^2}$ because $r^{*2} - y_c^{*2} = h^2$,
-and avoids subtracting two numbers of size $h^2/(2|y_M^*|)$.
+$d = x - x_c^*$. Under the condition above this equals $y_c^* \pm \sqrt{r^{*2} - d^2}$, because
+$r^{*2} - y_c^{*2} = h^2$, and it avoids subtracting two numbers of size $h^2/(2|y_M^*|)$.
 
 **Decision**: with an anchor test there is no default `midpoint`; the methods give different
 middle points and the choice should be visible in the call. `anchor` is required for
@@ -1081,6 +1091,15 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   above. `method = "frequency estimation"` stops with an error in version 2.0.9 and is not a
   `midpoint` here. `chainmidp = "mean"` is `midpoint="chained_mean"`, `chainmidp = "linear"` is
   `"chained_linear"`.
+- **`equate`'s circle arc is not checked.** When the middle point is too far from the line
+  through the end points (§4.10) `equate` returns the half-circle that misses the end points:
+  with the points $(0, 0)$, $(2, 9)$, $(10, 10)$ it gives 4.71 (simplified) and 6.43 (symmetric)
+  at $x = 0$. flexpyequate raises `SpecificationError`. When the middle point lies exactly on
+  the line, `equate`'s simplified arc returns $x$ instead of the line (they differ when the two
+  scales differ: 12 instead of 14 at the middle of scales 0–30 and 0–35), and its symmetric arc
+  stops with "system is exactly singular"; flexpyequate returns the line. The second case
+  occurs in bootstrap samples of small data sets, which is why the symmetric bootstrap
+  reference uses `ACTmath`.
 - **`equate` has no standard error** for circle-arc equating, for the nominal weights method or
   for composites (the `concordance` has no `se` column), so flexpyequate offers the bootstrap
   only.

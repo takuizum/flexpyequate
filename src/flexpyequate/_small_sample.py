@@ -99,14 +99,13 @@ class CircleArc:
         if self.form == "symmetric":
             curve = center_y + self.sign * root
         else:
-            toward = self.sign * center_y
-            if toward < 0:
-                # Center beyond the chord: y_c + sign * root = sign * (root - |y_c|), rearranged
-                # with r^2 - y_c^2 = h^2 so that two large numbers are not subtracted.
-                chord = (self.high[0] - values) * (values - self.low[0])
-                curve = line + self.sign * chord / (root - toward)
-            else:
-                curve = line + self.sign * (root + toward)
+            # The center lies beyond the chord (sign * y_c <= 0), so
+            # y_c + sign * root = sign * (root - |y_c|) = sign * (h^2 - d^2) / (root + |y_c|),
+            # using r^2 - y_c^2 = h^2: two large numbers are not subtracted.
+            chord = (self.high[0] - values) * (values - self.low[0])
+            denominator = root + abs(center_y)
+            arc = np.divide(chord, denominator, out=np.zeros_like(root), where=denominator > 0)
+            curve = line + self.sign * arc
         return np.asarray(np.where(inside, curve, line), dtype=np.float64)
 
 
@@ -144,11 +143,17 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
     Outside :math:`[x_L, x_H]`, and everywhere when the middle point lies on :math:`\ell`, the
     function is :math:`\ell`.
 
+    The formulas take one half of a circle, which passes through both end points only if the
+    middle point is not too far from :math:`\ell`: for the simplified form
+    :math:`(x_M - x_c^*)^2 + y_M^{*2} \le (x_H - x_L)^2 / 4` (the center then lies beyond the
+    chord, :math:`\pm y_c^* \le 0`), for the symmetric form :math:`\pm (y_L - y_c) \ge 0` and
+    :math:`\pm (y_H - y_c) \ge 0`.
+
     Raises
     ------
     SpecificationError
-        If not :math:`x_L < x_M < x_H`, or if the symmetric arc is not a function of
-        :math:`x` between the end points (an end point lies on the other half of the circle).
+        If not :math:`x_L < x_M < x_H`, or if the arc is not a function of :math:`x` between
+        the end points (an end point lies on the other half of the circle).
     """
     x_low, y_low = low
     x_mid, y_mid = middle
@@ -180,12 +185,7 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
         radius = float(np.hypot(center_x - x_low, center_y - y_low))
         slack = 1e-9 * radius
         if sign * (y_low - center_y) < -slack or sign * (y_high - center_y) < -slack:
-            raise SpecificationError(
-                "The symmetric circle arc through the three points is not a function of the "
-                "form-X score: an end point lies on the other half of the circle (the middle "
-                f"point is {abs(offset):.4g} away from the line through the end points). Use "
-                'arc="simplified".'
-            )
+            raise _not_a_function("symmetric", offset)
         return CircleArc(low, middle, high, form, (center_x, center_y), radius, sign)
     center_x = (x_high**2 - x_low**2) / (2 * (x_high - x_low))
     center_y = (
@@ -194,4 +194,14 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
         + x_high**2 * (x_mid - x_low)
     ) / (2 * offset * (x_low - x_high))
     radius = float(np.hypot(center_x - x_low, center_y))
+    if sign * center_y > 1e-9 * radius:
+        raise _not_a_function("simplified", offset)
     return CircleArc(low, middle, high, form, (float(center_x), float(center_y)), radius, sign)
+
+
+def _not_a_function(form: ArcForm, offset: float) -> SpecificationError:
+    return SpecificationError(
+        f"The {form} circle arc through the three points is not a function of the form-X "
+        "score: an end point lies on the other half of the circle. The middle point is "
+        f"{abs(offset):.4g} away from the line through the end points, too far for an arc."
+    )

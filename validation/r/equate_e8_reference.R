@@ -144,7 +144,7 @@ eg_case <- function(name, xs, fx, ys, fy, note, extra_points = list(), synthetic
       list(method = "linear", identity_weight = w,
            equate = equate_synthetic(xt, yt, list(type = "linear"), w),
            independent = (1 - w) * linear + w * xs,
-           note = "equate: N - 1 variances (ddof = 1); independent: ddof = 0; the ratio is the same"),
+           note = "equate: N - 1 variances (ddof = 1); independent: ddof = 0"),
       list(method = "equipercentile", identity_weight = w,
            equate = equate_synthetic(xt, yt, list(type = "equipercentile"), w)),
       list(method = "circle_arc", identity_weight = w,
