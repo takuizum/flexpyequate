@@ -2,7 +2,7 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.10（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）、
+> 状態: ドラフト v0.11（2026-12-31）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）、
 > E9（§4.11）、E10（§4.12）も同じ。
 > E8 の解析的な標準誤差と E10 の解析的な SEED は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
@@ -982,6 +982,81 @@ $$\mathrm{avg}_Y(x) = \sum_h w_h\, e_h(x), \qquad
 $W_h \propto w_h (1 + a_h^p)^{-1/p}$ だけを与え、$p$ の意味は原典に委ねている。原典は入手できなかった。
 合成した関数の標準誤差。連鎖や平均のブートストラップ。
 
+### 4.13 共変量つきのカーネル等化（E11）
+
+出典。Wiberg & Bränberg (2015) は PubMed Central の全文（PMC5978600）で読んだ。下の式番号は、その版の
+別行立ての式を順に数えたもので、ページ番号はない。Andersson, Bränberg & Wiberg (2013) は公刊された PDF で
+読んだ。Bränberg & Wiberg (2011) は入手できず、使っていない。
+
+**デザイン**（Wiberg & Bränberg, 2015）。X 版は母集団 $P$ からの標本で、Y 版は $Q$ からの標本で観測する。
+アンカーテストはない。受験者ごとに $D$ 個の離散的な共変量のベクトルを観測する。$v_l$（$l = 1, \dots, L$）は
+その値のすべての組み合わせである。$p_{jl} = P(X = x_j, V = v_l \mid P)$、
+$q_{kl} = P(Y = y_k, V = v_l \mid Q)$ とし、2 つの度数表は独立な多項標本とする。目標母集団は
+$T = wP + (1 - w)Q$ で、（式 2〜3）
+
+$$
+r_j = w\, r_{Pj} + (1 - w)\, r_{Qj}, \qquad s_k = w\, s_{Pk} + (1 - w)\, s_{Qk} .
+$$
+
+$r_{Pj} = \sum_l p_{jl}$ と $s_{Qk} = \sum_l q_{kl}$ は観測できる（式 4）。$V$ を与えたときの X の条件つき
+分布と Y の条件つき分布が 2 つの母集団で同じであると仮定すると（事後層化の仮定で、アンカー得点を共変量に
+置きかえたもの）、式 5 は
+
+$$
+r_{Qj} = \sum_l \frac{p_{jl}}{t_{Pl}}\, t_{Ql}, \qquad
+s_{Pk} = \sum_l \frac{q_{kl}}{t_{Ql}}\, t_{Pl}, \qquad
+t_{Pl} = \sum_j p_{jl}, \quad t_{Ql} = \sum_k q_{kl}
+$$
+
+となる。したがってデザイン関数（式 13）は、共変量の組み合わせを列とした事後層化（§4.5）のものである。
+
+$$
+r = \sum_l \Bigl[w + (1 - w)\frac{t_{Ql}}{t_{Pl}}\Bigr] p_l, \qquad
+s = \sum_l \Bigl[(1 - w) + w\frac{t_{Pl}}{t_{Ql}}\Bigr] q_l .
+$$
+
+連続化、バンド幅、等化関数、標準誤差 $\lVert J_{e_Y} J_{DF} C \rVert$（式 6〜11、14〜16）は §4.5 の
+ものである。論文はデザイン関数のヤコビ行列をブロックの形でしか書いていない。その成分は上の式の導関数で、
+§4.5 にすでにある。論文は Gauss カーネルを使う。Andersson et al. (2013, 4.3 節) はこのデザインを
+ロジスティックカーネルと一様カーネルでも実行しており、導出はカーネルに依存しない。
+
+**事前平滑化**（式 1）: $\log p_{jl} = \alpha_P + u_{Pjl}^\top \beta_P$。$u_{Pjl}$ は既知のベクトルで、
+最尤法で当てはめる。$Q$ も同様。2 つの論文の例は、得点のべき、順序のある共変量のべき、名義的な共変量の
+指示変数（因子）の項、それらの積を使っている。`presmooth()` の多項式モデルで書けるのは最初の 2 つだけで
+ある。
+
+**決定**: このデザインの入力は、アンカーテストのデザインと同じく 2 つの同時分布（またはその対数線形モデル
+の当てはめ）で、2 番目の変数を**共変量の組み合わせの番号** $0, \dots, L - 1$ とする。番号のつけ方は
+2 つの標本で同じにする。番号はラベルであり、順序と間隔に意味はなく、このデザインはそれらを使わない。
+`kernel_equate(x, y, design="covariates", synthetic_weight=w)` が上の式を計算する。
+`KernelEquatingResult.design` は `"covariates"`、`anchor_distributions` は `None`。計算は
+`"post_stratification"` と同じで、名前は 2 番目の変数が何であるかを示す。既定は
+$w = N_P / (N_P + N_Q)$（事後層化と同じ）。カーネル、バンド幅の選び方、`linear=True` は §4.5 と §4.9 の
+とおりに使える。
+
+**決定**: 同時分布の `presmooth()` に `additional_terms` を足す。名前から、形
+`(n_x_scores, n_y_scores)` の配列（各セルでの項の値）への対応である。列はそのまま（尺度を変えずに）
+計画行列に加える。これを与えたときは、`degree` の 2 番目を 0 にでき（2 番目の変数のべきを入れない。
+共変量の番号のべきには意味がない）、`cross_terms` を空にできる。因子の項や、それと得点のべきとの積は、
+呼び出す側が作る。切片を含めた計画行列は列フルランクでなければならず、そうでなければ
+`SpecificationError`（母数が識別できない）。多項式の項と同じ名前は受けつけない。
+
+**条件**: 一方の母集団で確率が正の共変量の組み合わせは、もう一方でも確率が正でなければならない（上の式は
+$t_{Pl}$ と $t_{Ql}$ で割る）。そうでなければ、事後層化と同じく `SpecificationError`。論文はこのような
+セルの扱いを述べていない。事前平滑化をすれば、当てはめた確率はすべて正になる。どちらの標本でも観測されな
+かった組み合わせは除く。
+
+**決定**（仮。オーナー未確定）: `kernel_equate()` のデザイン名は `equate()` のものと統一しない（§5.1、
+§8）。名前を変えると公開 API の互換性が壊れる。また `"chained"`、`"post_stratification"`、
+`"covariates"` はデザインと手法を合わせた名前で、`equate()` の名前はそうではない。
+
+扱わないもの。Epanechnikov カーネルと適応カーネル（§8）: 式は Cid & von Davier (2015) のオンライン付録と
+González & von Davier (2017) にあり、どちらも入手できなかった。Cid & von Davier の本文（PubMed Central、
+PMC5978534 で読んだ）は、両者を言葉で説明するだけで、$a_X$ を使う連続化としてではなく、Silverman の
+バンド幅を使う密度推定として適用している。共変量を使う連鎖等化、アンカーテストと共変量の併用
+（Wiberg & Bränberg が今後の課題として挙げている）。`equate()` の伝統的な手法での共変量。受験者ごとの
+生データの入力。
+
 ## 5. 公開 API のスケッチ
 
 ```python
@@ -1118,6 +1193,9 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   `standard_error_of_difference(x, y, methods=(m1, m2), standard_error=...)`、
   `population_invariance(total, subgroups, weights=None)`、`average_equatings(functions,
   weights=None)` と `compose_equatings(links)`。
+- 共変量（§4.13）: 得点と共変量の組み合わせの番号の同時分布を渡す
+  `kernel_equate(x, y, design="covariates", synthetic_weight=w)`。
+  `presmooth(joint, degree=(6, 0), cross_terms=(), additional_terms={名前: 配列})`。
 - 事前平滑化（§4.11）: `presmooth(..., indicators=[得点 | (得点, ...), ...])`、
   `compare_presmoothing(models) -> DataFrame`、`select_presmoothing(models, *,
   criterion="aic" | "bic" | "caic" | "likelihood_ratio", significance_level=0.05) ->
@@ -1295,9 +1373,11 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | Q23 | 重みつき平均: 重みの違う 3 つの手法（EG）、Tucker と連鎖等パーセンタイル（`KBneat`）。とりうる得点と、その間の得点 | `equate::composite(list, wc = )`、`equate(scores, y = composite)` | R | E10 |
 | Q24 | 第 3 の版を通る連鎖（長さの違う 3 つのシミュレーションの版）: 線形どうし、等パーセンタイルどうし、線形と等パーセンタイル、3 つのリンクの連鎖 | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
 | Q25 | 母集団不変性: 部分集団が 2 つと 3 つのときの RMSD と REMSD。平均・線形・等パーセンタイル等化（シミュレーション、EG）、既定の重みと指定した重み | §4.12 の式を、`equate` の等化結果の上で R に書き下したもの | R | E10 |
+| Q26 | 共変量つきのカーネル等化: 共変量 2 つ（順序つき 1 つ、名義 1 つ。組み合わせ 12 個）、因子の項と交互作用を含む対数線形モデル。当てはめた確率、$r$ と $s$、等化後得点、SEE、線形の関数と SEED、PRE、ペナルティのバンド幅。重み 3 つ、Gauss・ロジスティック・一様カーネル（シミュレーション） | `glm`（Poisson）、`kequate("NEC", ...)`、デザイン関数と数値的なデルタ法を R に書き下したもの |
 | T6 | 伝統的な手法の解析的な SEED: EG・SG・アンカーテストでのモーメントの手法のすべての組（分布によらない版と正規理論版）、等パーセンタイルと identity・mean・linear・円弧（EG） | R に照合先なし。$\mathrm{SEED}(m, m) = 0$。モーメントの手法では $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$。線形と平均等化の閉じた式。モーメント版とセル版の一致。§4.12 の等パーセンタイル等化の分散の閉じた式。全セル確率についての数値微分で書いたデルタ法。既知の母集団からのシミュレーション。ブートストラップの SEED | 理論値 | E10 |
 | T7 | 母集団不変性: 平行な線形の場合 | Dorans & Holland (2000, 定理 2) の閉じた式（部分母集団が複数のときと 2 つのとき）。部分集団の関数が全体の関数に等しいとき 0。手計算の例 | 理論値 | E10 |
 | T8 | 平均と連鎖 | 線形関数の平均と連鎖の傾きと切片。恒等関数との平均が `identity_weight` に等しいこと。恒等関数との連鎖。とりうる得点の間での `transform()` | 理論値 | E10 |
+| T9 | 共変量つきのカーネル等化 | 同じ表に対する `"post_stratification"` と同じ値。共変量が得点と独立なら、どの $w$ でも観測された周辺分布になる。$w = 1$ と $w = 0$ の手計算。事前平滑化なしの SEE と、セルについての数値的なデルタ法。多項式の列をそのまま与えた `additional_terms` が多項式の当てはめを再現する。共変量の組み合わせごとに指示変数を入れたモデルが、観測された共変量の周辺分布を再現する |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1582,7 +1662,7 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
 
 ## 8. 今後のマイルストーン（E9〜E13）
 
-E9（§4.11）と E10（§4.12）は実装済み。ほかは未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
+E9（§4.11）と E10（§4.12）は実装済み。E11 は共変量つきのデザイン（§4.13）を実装した。E11 の 2 つのカーネルは未実装（出典を入手できなかった。§4.13）。E12 と E13 も未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
 インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5）で調べた結果である。
 E9〜E13 の調査は途中で打ち切っており、「未確認」はそのままの意味である。
 
@@ -1695,3 +1775,19 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
   for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
   45*(6), 639–666. https://doi.org/10.3102/1076998620907381
   （E13 の 3 論文、§8。書誌はオーナーが Paperpile と Crossref で確認、2026-12-30。本文は未照合）
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
+  doi:10.1177/0146621614567939 （PubMed Central の全文 PMC5978600 で読んだ。式番号はその版の別行立ての
+  式を数えたもの。書誌は Crossref で確認、2026-12-31）
+- Cid, J. A., & von Davier, A. A. (2015). Examining potential boundary bias effects in kernel
+  smoothing on equating: An introduction for the adaptive and Epanechnikov kernels. *Applied
+  Psychological Measurement, 39*(3), 208–222. doi:10.1177/0146621614555901 （本文は PubMed Central、
+  PMC5978534 で読んだ。式のあるオンライン付録は未入手。書誌は Crossref で確認、2026-12-31）
+- González, J., & von Davier, A. A. (2017). An illustration of the Epanechnikov and adaptive
+  continuization methods in kernel equating. In L. A. van der Ark, M. Wiberg, S. A. Culpepper,
+  J. A. Douglas, & W.-C. Wang (Eds.), *Quantitative psychology* (pp. 253–262). Springer.
+  doi:10.1007/978-3-319-56294-0_23 （未入手。書誌は Crossref で確認。Crossref に編者の記載はなく、
+  編者は Wallin et al., 2021 の文献一覧による。2026-12-31）
+- Bränberg, K., & Wiberg, M. (2011). Observed score linear equating with covariates. *Journal
+  of Educational Measurement, 48*(4), 419–440. doi:10.1111/j.1745-3984.2011.00153.x （未入手、
+  不使用。書誌は Crossref で確認、2026-12-31）
