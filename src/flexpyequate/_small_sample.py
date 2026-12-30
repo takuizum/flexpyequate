@@ -1,7 +1,9 @@
 """Small-sample equating: circle-arc equating and the nominal weights method.
 
-Formulas as written out by Albano (2016), who attributes circle-arc equating to Livingston & Kim
-(2009, 2010) and nominal weights mean equating to Babcock, Albano & Raymond (2012). Pure functions
+Circle-arc equating follows Livingston & Kim (2009), who give the simplified form; the symmetric
+form (named by Kim & Livingston, 2010) is derived from its definition, the circle through the
+three points. Nominal weights mean equating follows Babcock, Albano & Raymond (2012). Both as
+also written out by Albano (2016). Pure functions
 on numbers and arrays; the public interface is :func:`flexpyequate.equate`.
 """
 
@@ -81,18 +83,40 @@ class CircleArc:
     center: Point | None
     radius: float | None
     sign: float
+    scale_low: Point | None = None
+    scale_high: Point | None = None
 
     def line(self, values: FloatArray) -> FloatArray:
         r"""Line through the end points, :math:`\ell(x)`."""
         slope = (self.high[1] - self.low[1]) / (self.high[0] - self.low[0])
         return np.asarray(self.low[1] + slope * (values - self.low[0]), dtype=np.float64)
 
+    def outside(self, values: FloatArray) -> FloatArray:
+        r"""Equated scores outside the end points.
+
+        Below :math:`x_L` the line that joins the low point to ``scale_low``, the lowest possible
+        scores :math:`(x_1, y_1)` (Livingston & Kim, 2009, p. 332); above :math:`x_H` the line
+        that joins the high point to ``scale_high``, :math:`(x_J, y_K)`. Where the scale does
+        not extend beyond an end point (or is not given), :math:`\ell` is continued.
+        """
+        result = self.line(values)
+        for end, scale, beyond in (
+            (self.low, self.scale_low, values < self.low[0]),
+            (self.high, self.scale_high, values > self.high[0]),
+        ):
+            if scale is None or not (scale[0] - end[0]) * (self.middle[0] - end[0]) < 0:
+                continue
+            slope = (scale[1] - end[1]) / (scale[0] - end[0])
+            result = np.where(beyond, end[1] + slope * (values - end[0]), result)
+        return np.asarray(result, dtype=np.float64)
+
     def __call__(self, values: FloatArray) -> FloatArray:
-        """Equated scores: the arc between the end points, the line outside them."""
+        """Equated scores: the arc between the end points, :meth:`outside` beyond them."""
         line = self.line(values)
-        if self.center is None or self.radius is None:
-            return line
         inside = (values >= self.low[0]) & (values <= self.high[0])
+        outside = self.outside(values)
+        if self.center is None or self.radius is None:
+            return np.asarray(np.where(inside, line, outside), dtype=np.float64)
         center_x, center_y = self.center
         distance = values - center_x
         root = np.sqrt(np.maximum(self.radius**2 - distance**2, 0.0))
@@ -106,7 +130,7 @@ class CircleArc:
             denominator = root + abs(center_y)
             arc = np.divide(chord, denominator, out=np.zeros_like(root), where=denominator > 0)
             curve = line + self.sign * arc
-        return np.asarray(np.where(inside, curve, line), dtype=np.float64)
+        return np.asarray(np.where(inside, curve, outside), dtype=np.float64)
 
     def midpoint_gradient(self, values: FloatArray) -> FloatArray:
         r"""Return the derivatives of the equated scores with respect to the middle point.
@@ -201,7 +225,15 @@ class CircleArc:
         return gradient
 
 
-def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleArc:
+def circle_arc(
+    low: Point,
+    middle: Point,
+    high: Point,
+    form: ArcForm,
+    *,
+    scale_low: Point | None = None,
+    scale_high: Point | None = None,
+) -> CircleArc:
     r"""Circle-arc equating function through three points.
 
     With the line through the end points
@@ -230,10 +262,13 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
 
     :math:`r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}}` and
     :math:`e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}` with the sign of
-    :math:`y_M^*` (Livingston & Kim, 2009, 2010, as given by Albano, 2016).
+    :math:`y_M^*` (Livingston & Kim, 2009, pp. 334-336; the symmetric form is derived from its
+    definition).
 
-    Outside :math:`[x_L, x_H]`, and everywhere when the middle point lies on :math:`\ell`, the
-    function is :math:`\ell`.
+    Between the end points the function is :math:`\ell` when the middle point lies on it.
+    Below :math:`x_L` it is the line from ``scale_low`` (the lowest possible scores) to the low
+    point, as Livingston & Kim (2009, p. 332) prescribe; above :math:`x_H` the line from the high
+    point to ``scale_high`` (the highest possible scores); see :meth:`CircleArc.outside`.
 
     The formulas take one half of a circle, which passes through both end points only if the
     middle point is not too far from :math:`\ell`: for the simplified form
@@ -258,7 +293,7 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
     slope = (y_high - y_low) / (x_high - x_low)
     offset = y_mid - (y_low + slope * (x_mid - x_low))
     if abs(offset) <= _COLLINEAR_TOLERANCE * max(1.0, abs(y_high - y_low)):
-        return CircleArc(low, middle, high, form, center=None, radius=None, sign=0.0)
+        return CircleArc(low, middle, high, form, None, None, 0.0, scale_low, scale_high)
     sign = 1.0 if offset > 0 else -1.0
     if form == "symmetric":
         matrix = np.array(
@@ -278,7 +313,9 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
         slack = 1e-9 * radius
         if sign * (y_low - center_y) < -slack or sign * (y_high - center_y) < -slack:
             raise _not_a_function("symmetric", offset)
-        return CircleArc(low, middle, high, form, (center_x, center_y), radius, sign)
+        return CircleArc(
+            low, middle, high, form, (center_x, center_y), radius, sign, scale_low, scale_high
+        )
     center_x = (x_high**2 - x_low**2) / (2 * (x_high - x_low))
     center_y = (
         x_low**2 * (x_high - x_mid)
@@ -288,7 +325,17 @@ def circle_arc(low: Point, middle: Point, high: Point, form: ArcForm) -> CircleA
     radius = float(np.hypot(center_x - x_low, center_y))
     if sign * center_y > 1e-9 * radius:
         raise _not_a_function("simplified", offset)
-    return CircleArc(low, middle, high, form, (float(center_x), float(center_y)), radius, sign)
+    return CircleArc(
+        low,
+        middle,
+        high,
+        form,
+        (float(center_x), float(center_y)),
+        radius,
+        sign,
+        scale_low,
+        scale_high,
+    )
 
 
 def _not_a_function(form: ArcForm, offset: float) -> SpecificationError:

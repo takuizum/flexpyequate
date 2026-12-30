@@ -203,8 +203,59 @@ def test_circle_arc_custom_end_points() -> None:
     assert result.low_point == (2.0, 2.5) and result.high_point == (9.0, 9.5)
     assert result.transform(2.0) == pytest.approx(2.5, abs=1e-12)
     assert result.transform(9.0) == pytest.approx(9.5, abs=1e-12)
-    # Outside the end points: the line through them (slope 1 here).
-    np.testing.assert_allclose(result.transform([0.0, 1.0, 10.0]), [0.5, 1.5, 10.5], atol=1e-12)
+    # Below the low point: the line from the lowest possible scores (0, 0) to (2, 2.5).
+    # Above the high point: the line from (9, 9.5) to the highest possible scores (10, 10).
+    np.testing.assert_allclose(result.equated[[0, 1, 10]], [0.0, 1.25, 10.0], atol=1e-12)
+    np.testing.assert_allclose(
+        result.transform([0.0, 1.0, 9.5, 10.0]), [0.0, 1.25, 9.75, 10.0], atol=1e-12
+    )
+    # The same lines continue beyond the score scale.
+    np.testing.assert_allclose(result.transform([-1.0, 11.0]), [-1.25, 10.5], atol=1e-12)
+    # The end points are fixed, so nothing outside them has sampling error.
+    see = equate(
+        x,
+        y,
+        method="circle_arc",
+        low_point=(2, 2.5),
+        high_point=(9, 9.5),
+        standard_error="analytic",
+    ).see
+    assert see is not None
+    assert not see[[0, 1, 2, 9, 10]].any() and np.all(see[3:9] > 0)
+
+
+def test_circle_arc_outside_the_end_points_follows_the_line_when_the_scale_ends_lie_on_it() -> None:
+    """The rule of Livingston & Kim (2009) and the line through the end points then coincide."""
+    x, y = _forms()
+    result = equate(x, y, method="circle_arc", low_point=(2, 2), high_point=(8, 8))
+    np.testing.assert_allclose(
+        result.transform([-1.0, 0.0, 1.0, 9.0, 10.0, 12.0]),
+        [-1.0, 0.0, 1.0, 9.0, 10.0, 12.0],
+        atol=1e-12,
+    )
+    # An end point outside the score scale: there is nothing to join it to, the line continues.
+    wide = equate(x, y, method="circle_arc", low_point=(-2, -1), high_point=(12, 13))
+    np.testing.assert_allclose(wide.transform([-4.0, 14.0]), [-3.0, 15.0], atol=1e-12)
+
+
+def test_livingston_kim_2009_numerical_example() -> None:
+    """Livingston & Kim (2009, pp. 334-336): end points (5, 5) and (20, 20), middle point (12, 14).
+
+    The transformed points are (5, 0), (12, 2) and (20, 0); the circle through them has center
+    (12.5, -13) and radius sqrt(225.25).
+    """
+    arc = circle_arc((5.0, 5.0), (12.0, 14.0), (20.0, 20.0), "simplified")
+    assert arc.center == pytest.approx((12.5, -13.0), abs=1e-12)
+    assert arc.radius == pytest.approx(np.sqrt(225.25), abs=1e-12)
+    np.testing.assert_allclose(
+        arc(np.array([5.0, 12.0, 20.0])) - arc.line(np.array([5.0, 12.0, 20.0])),
+        [0.0, 2.0, 0.0],
+        atol=1e-12,
+    )
+    # A score in between, by the formula of the article: x + (-13 + sqrt(225.25 - (x - 12.5)^2)).
+    assert arc(np.array([8.0]))[0] == pytest.approx(
+        8.0 - 13.0 + np.sqrt(225.25 - 4.5**2), abs=1e-12
+    )
 
 
 def test_circle_arc_argument_errors() -> None:

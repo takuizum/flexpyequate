@@ -234,14 +234,23 @@ class EquatingResult:
         numpy.ndarray
             Form-Y equivalents, same shape as ``values``. For equipercentile equating, scores
             outside the form-X range map to the ends of the form-Y range. For circle-arc
-            equating, scores outside the two end points follow the line through them.
+            equating, scores below the low point follow the line from the lowest possible scores
+            of the two forms to the low point, and scores above the high point the line from the
+            high point to the highest possible scores.
         """
         points = np.asarray(values, dtype=np.float64)
         if self.slope is not None and self.intercept is not None:
             return np.asarray(self.intercept + self.slope * points, dtype=np.float64)
         if self.low_point is not None and self.midpoint is not None:
             assert self.high_point is not None and self.arc is not None
-            equated = circle_arc(self.low_point, self.midpoint, self.high_point, self.arc)(points)
+            equated = circle_arc(
+                self.low_point,
+                self.midpoint,
+                self.high_point,
+                self.arc,
+                scale_low=(float(self.x.scores[0]), float(self.y.scores[0])),
+                scale_high=(float(self.x.scores[-1]), float(self.y.scores[-1])),
+            )(points)
         elif self.anchor_distributions is not None:
             equated = _chained_equipercentile(self.x, self.y, *self.anchor_distributions, points)
         else:
@@ -421,7 +430,14 @@ def _circle_arc_result(
         raise SpecificationError(
             f"low_point must lie below high_point on the form-X scale, got {low} and {high}."
         )
-    function: CircleArc = circle_arc(low, middle, high, options.arc)
+    function: CircleArc = circle_arc(
+        low,
+        middle,
+        high,
+        options.arc,
+        scale_low=(float(x.scores[0]), float(y.scores[0])),
+        scale_high=(float(x.scores[-1]), float(y.scores[-1])),
+    )
     return EquatingResult(
         method="circle_arc",
         design=design,
@@ -748,7 +764,8 @@ def equate(
     population 1 (:math:`P_1`, :math:`H_1`) and the anchor to Y in population 2 (:math:`H_2`,
     :math:`Q_2`). Pass presmoothed joint distributions (:func:`presmooth`) to smooth either.
 
-    **Small samples.** The formulas are those written out by Albano (2016).
+    **Small samples.** The formulas are those of Babcock, Albano & Raymond (2012, eqs. 11-15)
+    and Livingston & Kim (2009, pp. 334-336), as also written out by Albano (2016).
 
     ``"nominal_weights"`` (non-equivalent groups; Babcock, Albano & Raymond, 2012) is mean
     equating in the synthetic population, :math:`e_Y(x) = x - \mu_s(X) + \mu_s(Y)`, with the
@@ -759,7 +776,8 @@ def equate(
     ``"circle_arc"`` (every design; Livingston & Kim, 2009) draws an arc of a circle through a
     low point :math:`(x_L, y_L)`, a high point :math:`(x_H, y_H)` and a middle point
     :math:`(x_M, y_M)`. With :math:`\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}(x - x_L)` the
-    line through the end points, the symmetric arc is the circle through the three points,
+    line through the end points, the symmetric arc (the name is that of Kim & Livingston, 2010)
+    is the circle through the three points,
 
     .. math:: e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2},
 
@@ -924,20 +942,29 @@ def equate(
         Circle-arc equating with an anchor test (required there, ignored otherwise): the method
         that equates the mean of form X, ``"nominal_weights"``, ``"tucker"``,
         ``"levine_observed"`` (needs ``anchor``), ``"braun_holland"``, ``"chained_mean"`` or
-        ``"chained_linear"``.
+        ``"chained_linear"``. Livingston & Kim (2009) propose ``"chained_linear"``.
     low_point, high_point : tuple of float, optional
         Circle-arc equating: the end points as pairs (form-X score, form-Y score). By default
-        the lowest possible scores and the highest possible scores of the two forms. A low point
-        at the scores expected by chance is a common alternative; scores outside the end points
-        are then equated by the line through them.
+        the lowest possible scores and the highest possible scores of the two forms (as R
+        ``equate``). Livingston & Kim (2009) take the lowest *meaningful* scores as the low
+        point and recommend the scores expected by chance for multiple-choice tests, for
+        example ``low_point=(10, 10)`` for 40 four-option items on each form. Scores below the low
+        point are then equated by the line from the lowest possible scores to the low point
+        (Livingston & Kim, 2009, p. 332), and scores above a high point that is not the top of
+        the scale by the line from the high point to the highest possible scores.
     n_items : tuple of float, optional
         Nominal weights: the numbers of items :math:`(K_X, K_Y, K_V)` of form X, form Y and the
         anchor. By default the number of score steps of each scale, (highest - lowest possible
-        score) / increment, which is the number of items for number-right scores.
+        score) / increment, which is the number of items for number-right scores. Babcock,
+        Albano & Raymond (2012) write the method for an internal anchor, where :math:`K_X` and
+        :math:`K_Y` count all items of a form, the anchor items included; they do not treat an
+        external anchor.
     identity_weight : float, optional
         Weight :math:`w_I` of the identity, between 0 and 1. The equating function of ``method``
         is averaged with :math:`e(x) = x`; meaningful when the two forms have the same score
-        scale. By default no averaging.
+        scale. By default no averaging. This is the weight of the identity: in the notation of
+        Babcock, Albano & Raymond (2012, eq. 10), :math:`\mathrm{Syn} = w\,e + (1 - w)\,
+        \mathrm{ID}`, it is :math:`1 - w`.
 
     Returns
     -------
@@ -976,6 +1003,9 @@ def equate(
 
     Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
     linking function. *Journal of Educational Measurement, 45*, 325-342.
+
+    Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+    common-item design. *Journal of Educational Measurement, 47*, 286-298.
 
     Kolen, M. J. (1985). Standard errors of Tucker equating. *Applied Psychological Measurement,
     9*, 209-223.

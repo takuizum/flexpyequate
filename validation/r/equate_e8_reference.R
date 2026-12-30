@@ -24,7 +24,17 @@ IDENTITY_WEIGHTS <- c(0.25, 0.5, 0.9)
 # ----------------------------------------------------------------- independent implementation
 ind_line <- function(x, low, high) low[2] + (high[2] - low[2]) / (high[1] - low[1]) * (x - low[1])
 
-ind_circle_arc <- function(xs, low, mid, high, arc) {
+# Outside the end points: below the low point the line from the lowest possible scores to the
+# low point (Livingston & Kim, 2009, p. 332); above the high point the line from the high point
+# to the highest possible scores. equate continues the line through the two end points instead.
+ind_outside <- function(xs, low, high, scale_low, scale_high) {
+  out <- ind_line(xs, low, high)
+  if (scale_low[1] < low[1]) out[xs < low[1]] <- ind_line(xs[xs < low[1]], scale_low, low)
+  if (scale_high[1] > high[1]) out[xs > high[1]] <- ind_line(xs[xs > high[1]], high, scale_high)
+  out
+}
+
+ind_circle_arc <- function(xs, low, mid, high, arc, scale_low = low, scale_high = high) {
   line <- ind_line(xs, low, high)
   inside <- xs >= low[1] & xs <= high[1]
   ystar <- mid[2] - ind_line(mid[1], low, high)
@@ -45,7 +55,8 @@ ind_circle_arc <- function(xs, low, mid, high, arc) {
     r <- sqrt((xc - low[1])^2 + yc^2)
     curve <- line + yc + sgn * sqrt(pmax(r^2 - (xs - xc)^2, 0))
   }
-  list(equated = ifelse(inside, curve, line), midpoint = unname(mid), center = unname(center),
+  list(equated = ifelse(inside, curve, ind_outside(xs, low, high, scale_low, scale_high)),
+       midpoint = unname(mid), center = unname(center),
        radius = unname(r))
 }
 
@@ -131,7 +142,8 @@ eg_case <- function(name, xs, fx, ys, fy, note, extra_points = list(), synthetic
         points = config$name, arc = arc, low_point = config$low, high_point = config$high,
         equate = equate_arc(xt, yt, simple = arc == "simplified", lowp = config$low,
                             highp = config$high),
-        independent = ind_circle_arc(xs, config$low, mid, config$high, arc))
+        independent = ind_circle_arc(xs, config$low, mid, config$high, arc,
+                                     c(min(xs), min(ys)), c(max(xs), max(ys))))
     }
   }
   out <- list(name = name, note = note, design = "equivalent_groups", x_scores = xs,

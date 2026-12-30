@@ -61,9 +61,13 @@ def _joints(case: dict[str, Any]) -> tuple[BivariateScoreDistribution, Bivariate
     )
 
 
-def _check_arc(result: EquatingResult, reference: dict[str, Any]) -> None:
+def _check_arc(
+    result: EquatingResult, reference: dict[str, Any], keep: np.ndarray | slice = slice(None)
+) -> None:
     assert result.midpoint == pytest.approx(reference["midpoint"], abs=COEFFICIENT_TOL)
-    np.testing.assert_allclose(result.equated, reference["equated"], rtol=0, atol=EQUATED_TOL)
+    np.testing.assert_allclose(
+        result.equated[keep], np.asarray(reference["equated"])[keep], rtol=0, atol=EQUATED_TOL
+    )
     assert result.circle is not None
     radius = reference["radius"]
     assert result.circle[2] == pytest.approx(radius, rel=CIRCLE_RTOL)
@@ -146,10 +150,19 @@ def test_circle_arc_equivalent_groups(name: str, index: int, source: str) -> Non
     result = equate(x, y, method="circle_arc", arc=entry["arc"], **options)
     assert result.low_point == tuple(entry["low_point"])
     assert result.high_point == tuple(entry["high_point"])
-    _check_arc(result, entry[source])
-    # transform() at the possible scores, also those outside the end points.
+    # Outside the end points equate continues the line through them; flexpyequate and the
+    # independent implementation join each end point to the end of the score scale
+    # (Livingston & Kim, 2009; DESIGN.md §7, known differences).
+    scores = np.asarray(case["x_scores"], dtype=float)
+    keep: np.ndarray | slice = slice(None)
+    if source == "equate":
+        keep = (scores >= entry["low_point"][0]) & (scores <= entry["high_point"][0])
+    _check_arc(result, entry[source], keep)
     np.testing.assert_allclose(
-        result.transform(case["x_scores"]), entry[source]["equated"], rtol=0, atol=EQUATED_TOL
+        result.transform(scores)[keep],
+        np.asarray(entry[source]["equated"])[keep],
+        rtol=0,
+        atol=EQUATED_TOL,
     )
 
 
