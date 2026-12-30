@@ -67,7 +67,7 @@ def chained_midpoint(group_1: GroupMoments, group_2: GroupMoments, *, linear: bo
 
 
 @dataclass(frozen=True)
-class CircleArc:
+class CircleArcFunction:
     """A circle-arc equating function through a low, a middle and a high point.
 
     ``center`` and ``radius`` describe the circle of the formula: for the symmetric form the
@@ -233,7 +233,7 @@ def circle_arc(
     *,
     scale_low: Point | None = None,
     scale_high: Point | None = None,
-) -> CircleArc:
+) -> CircleArcFunction:
     r"""Circle-arc equating function through three points.
 
     With the line through the end points
@@ -268,7 +268,7 @@ def circle_arc(
     Between the end points the function is :math:`\ell` when the middle point lies on it.
     Below :math:`x_L` it is the line from ``scale_low`` (the lowest possible scores) to the low
     point, as Livingston & Kim (2009, p. 332) prescribe; above :math:`x_H` the line from the high
-    point to ``scale_high`` (the highest possible scores); see :meth:`CircleArc.outside`.
+    point to ``scale_high`` (the highest possible scores); see :meth:`CircleArcFunction.outside`.
 
     The formulas take one half of a circle, which passes through both end points only if the
     middle point is not too far from :math:`\ell`: for the simplified form
@@ -293,7 +293,7 @@ def circle_arc(
     slope = (y_high - y_low) / (x_high - x_low)
     offset = y_mid - (y_low + slope * (x_mid - x_low))
     if abs(offset) <= _COLLINEAR_TOLERANCE * max(1.0, abs(y_high - y_low)):
-        return CircleArc(low, middle, high, form, None, None, 0.0, scale_low, scale_high)
+        return CircleArcFunction(low, middle, high, form, None, None, 0.0, scale_low, scale_high)
     sign = 1.0 if offset > 0 else -1.0
     if form == "symmetric":
         matrix = np.array(
@@ -313,7 +313,7 @@ def circle_arc(
         slack = 1e-9 * radius
         if sign * (y_low - center_y) < -slack or sign * (y_high - center_y) < -slack:
             raise _not_a_function("symmetric", offset)
-        return CircleArc(
+        return CircleArcFunction(
             low, middle, high, form, (center_x, center_y), radius, sign, scale_low, scale_high
         )
     center_x = (x_high**2 - x_low**2) / (2 * (x_high - x_low))
@@ -325,7 +325,7 @@ def circle_arc(
     radius = float(np.hypot(center_x - x_low, center_y))
     if sign * center_y > 1e-9 * radius:
         raise _not_a_function("simplified", offset)
-    return CircleArc(
+    return CircleArcFunction(
         low,
         middle,
         high,

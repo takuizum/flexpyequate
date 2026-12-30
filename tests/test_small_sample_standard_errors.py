@@ -17,10 +17,18 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from flexpyequate import BivariateScoreDistribution, ScoreDistribution, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    CircleArc,
+    CircleArcDetails,
+    ScoreDistribution,
+    equate,
+)
 from flexpyequate._small_sample import ArcForm, circle_arc
 from flexpyequate.distributions import FloatArray
 from flexpyequate.errors import SparseDataWarning, SpecificationError
+
+from ._reference import with_method_object
 
 ARCS: tuple[ArcForm, ...] = ("simplified", "symmetric")
 N_X, N_Y, N_SINGLE, N_1, N_2 = 300.0, 250.0, 200.0, 120.0, 150.0
@@ -89,7 +97,7 @@ def _multinomial_delta_se(
 
 def _see(*inputs: Any, **options: Any) -> FloatArray:
     options.setdefault("standard_error", "analytic")
-    result = equate(*inputs, **options)
+    result = equate(*inputs, **with_method_object(options))
     assert result.see is not None
     return np.asarray(result.see)
 
@@ -189,11 +197,11 @@ def test_circle_arc_equivalent_groups_closed_form(form: ArcForm) -> None:
     """SE^2 = (de/dx_M)^2 var(X)/N_X + (de/dy_M)^2 var(Y)/N_Y, zero at the fixed end points."""
     p_x, p_y = _margins()
     x, y = _form(p_x, N_X), _form(p_y, N_Y)
-    result = equate(x, y, method="circle_arc", arc=form, ddof=0, standard_error="analytic")
-    assert result.see is not None and result.midpoint is not None
-    gradient = circle_arc((0.0, 0.0), result.midpoint, (20.0, 25.0), form).midpoint_gradient(
-        np.arange(21.0)
-    )
+    result = equate(x, y, method=CircleArc(arc=form), ddof=0, standard_error="analytic")
+    assert result.see is not None and isinstance(result.details, CircleArcDetails)
+    gradient = circle_arc(
+        (0.0, 0.0), result.details.midpoint, (20.0, 25.0), form
+    ).midpoint_gradient(np.arange(21.0))
     expected = np.sqrt(
         gradient[:, 0] ** 2 * x.variance(ddof=0) / N_X
         + gradient[:, 1] ** 2 * y.variance(ddof=0) / N_Y
@@ -236,6 +244,7 @@ def test_equivalent_groups_matches_the_delta_method_on_the_cells(
     p_x, p_y = _margins()
     options: dict[str, Any] = {"method": "circle_arc", "arc": form, "ddof": 0}
     options["identity_weight"] = identity_weight
+    options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
         return np.asarray(equate(_form(tables[0], N_X), _form(tables[1], N_Y), **options).equated)
@@ -249,6 +258,7 @@ def test_equivalent_groups_matches_the_delta_method_on_the_cells(
 def test_single_group_matches_the_delta_method_on_the_cells(form: ArcForm) -> None:
     joint = _joint(16, 19, 0.7, 3)
     options: dict[str, Any] = {"method": "circle_arc", "arc": form, "ddof": 0}
+    options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
         return np.asarray(equate(_table(tables[0], N_SINGLE), **options).equated)
@@ -294,6 +304,7 @@ def test_anchor_test_matches_the_delta_method_on_the_cells(options: dict[str, An
     options = {"synthetic_weight": 0.5, "ddof": 0, **options}
     if str(options.get("midpoint", "")).startswith("chained"):
         del options["synthetic_weight"]
+    options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
         return np.asarray(equate(_table(tables[0], N_1), _table(tables[1], N_2), **options).equated)
@@ -344,7 +355,7 @@ def test_nominal_weights_standard_error_matches_simulation() -> None:
     """Samples drawn from known populations: the standard deviation of the equated score."""
     first, second = _anchor_tables()
     n_1, n_2, n_samples = 60, 80, 4000
-    options: dict[str, Any] = {"method": "nominal_weights", "n_items": (20, 25, 8)}
+    options = with_method_object({"method": "nominal_weights", "n_items": (20, 25, 8)})
     options["synthetic_weight"] = 0.5
     expected = _see(_table(first, n_1), _table(second, n_2), ddof=0, **options)
     rng = np.random.default_rng(11)
@@ -376,7 +387,7 @@ def test_circle_arc_standard_error_matches_simulation(form: ArcForm) -> None:
         y = ScoreDistribution.from_frequencies(
             scores=scores_y, frequencies=rng.multinomial(n_y, p_y)
         )
-        equated[sample] = equate(x, y, method="circle_arc", arc=form).equated
+        equated[sample] = equate(x, y, method=CircleArc(arc=form)).equated
     simulated = equated.std(axis=0, ddof=1)
     # Five Monte Carlo standard errors plus the O(1/N) error of the delta method.
     np.testing.assert_allclose(
@@ -418,9 +429,7 @@ def test_unavailable_analytic_standard_errors() -> None:
     first, second = _anchor_tables()
     x, y = _table(first, N_1), _table(second, N_2)
     with pytest.raises(SpecificationError, match="moments"):
-        equate(
-            x, y, method="circle_arc", midpoint="braun_holland", standard_error="analytic_normal"
-        )
+        equate(x, y, method=CircleArc(midpoint="braun_holland"), standard_error="analytic_normal")
     with pytest.raises(SpecificationError, match="bootstrap"):
         equate(
             x,
@@ -439,8 +448,7 @@ def test_unavailable_analytic_standard_errors() -> None:
         equate(
             x,
             _table(lopsided / lopsided.sum(), N_2),
-            method="circle_arc",
-            midpoint="braun_holland",
+            method=CircleArc(midpoint="braun_holland"),
             standard_error="analytic",
         )
     p_x, p_y = _margins()

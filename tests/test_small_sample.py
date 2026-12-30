@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from typing import Any
 
@@ -10,10 +11,19 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from flexpyequate import BivariateScoreDistribution, ScoreDistribution, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    CircleArc,
+    CircleArcDetails,
+    NominalWeights,
+    NominalWeightsDetails,
+    ScoreDistribution,
+    equate,
+)
 from flexpyequate._small_sample import circle_arc
-from flexpyequate.equating import EquatingMethod, MidpointMethod
+from flexpyequate.equating import EquatingMethod, EquatingResult
 from flexpyequate.errors import SparseDataWarning, SpecificationError
+from flexpyequate.methods import MidpointMethod
 
 MIDPOINTS: tuple[MidpointMethod, ...] = (
     "nominal_weights",
@@ -44,6 +54,11 @@ def _population(seed: int, n: int, n_items: int, shift: float) -> BivariateScore
     return BivariateScoreDistribution.from_scores(
         total, anchor, x_range=(0, n_items), y_range=(0, 10)
     )
+
+
+def _arc(result: EquatingResult) -> CircleArcDetails:
+    assert isinstance(result.details, CircleArcDetails)
+    return result.details
 
 
 def _populations() -> tuple[BivariateScoreDistribution, BivariateScoreDistribution]:
@@ -168,17 +183,20 @@ def test_middle_point_must_lie_between_the_end_points() -> None:
 @pytest.mark.parametrize("arc", ["simplified", "symmetric"])
 def test_circle_arc_equivalent_groups(arc: Any) -> None:
     x, y = _forms()
-    result = equate(x, y, method="circle_arc", arc=arc)
-    assert result.method == "circle_arc" and result.arc == arc
+    result = equate(x, y, method=CircleArc(arc=arc))
+    details = _arc(result)
+    assert result.method == "circle_arc" and details.arc == arc
+    assert result.method_options == CircleArc(arc=arc)
     assert result.slope is None and result.intercept is None
-    assert result.low_point == (0.0, 0.0) and result.high_point == (10.0, 10.0)
-    assert result.midpoint == pytest.approx((x.mean, y.mean))
+    assert details.low_point == (0.0, 0.0) and details.high_point == (10.0, 10.0)
+    assert details.midpoint == pytest.approx((x.mean, y.mean))
     assert result.equated[0] == pytest.approx(0.0, abs=1e-12)
     assert result.equated[-1] == pytest.approx(10.0, abs=1e-12)
     assert result.transform(x.mean) == pytest.approx(y.mean, abs=1e-12)
     np.testing.assert_allclose(result.transform(result.scores), result.equated, atol=1e-12)
     assert np.all(np.diff(result.equated) > 0)
-    assert result.circle is not None and result.midpoint_method is None
+    assert details.center is not None and details.radius is not None
+    assert details.midpoint_method is None and details.midpoint_details is None
     assert not result.equated.flags.writeable
 
 
@@ -199,8 +217,9 @@ def test_circle_arc_single_group_uses_the_margins() -> None:
 
 def test_circle_arc_custom_end_points() -> None:
     x, y = _forms()
-    result = equate(x, y, method="circle_arc", low_point=(2, 2.5), high_point=(9, 9.5))
-    assert result.low_point == (2.0, 2.5) and result.high_point == (9.0, 9.5)
+    method = CircleArc(low_point=(2, 2.5), high_point=(9, 9.5))
+    result = equate(x, y, method=method)
+    assert _arc(result).low_point == (2.0, 2.5) and _arc(result).high_point == (9.0, 9.5)
     assert result.transform(2.0) == pytest.approx(2.5, abs=1e-12)
     assert result.transform(9.0) == pytest.approx(9.5, abs=1e-12)
     # Below the low point: the line from the lowest possible scores (0, 0) to (2, 2.5).
@@ -212,14 +231,7 @@ def test_circle_arc_custom_end_points() -> None:
     # The same lines continue beyond the score scale.
     np.testing.assert_allclose(result.transform([-1.0, 11.0]), [-1.25, 10.5], atol=1e-12)
     # The end points are fixed, so nothing outside them has sampling error.
-    see = equate(
-        x,
-        y,
-        method="circle_arc",
-        low_point=(2, 2.5),
-        high_point=(9, 9.5),
-        standard_error="analytic",
-    ).see
+    see = equate(x, y, method=method, standard_error="analytic").see
     assert see is not None
     assert not see[[0, 1, 2, 9, 10]].any() and np.all(see[3:9] > 0)
 
@@ -227,14 +239,14 @@ def test_circle_arc_custom_end_points() -> None:
 def test_circle_arc_outside_the_end_points_follows_the_line_when_the_scale_ends_lie_on_it() -> None:
     """The rule of Livingston & Kim (2009) and the line through the end points then coincide."""
     x, y = _forms()
-    result = equate(x, y, method="circle_arc", low_point=(2, 2), high_point=(8, 8))
+    result = equate(x, y, method=CircleArc(low_point=(2, 2), high_point=(8, 8)))
     np.testing.assert_allclose(
         result.transform([-1.0, 0.0, 1.0, 9.0, 10.0, 12.0]),
         [-1.0, 0.0, 1.0, 9.0, 10.0, 12.0],
         atol=1e-12,
     )
     # An end point outside the score scale: there is nothing to join it to, the line continues.
-    wide = equate(x, y, method="circle_arc", low_point=(-2, -1), high_point=(12, 13))
+    wide = equate(x, y, method=CircleArc(low_point=(-2, -1), high_point=(12, 13)))
     np.testing.assert_allclose(wide.transform([-4.0, 14.0]), [-3.0, 15.0], atol=1e-12)
 
 
@@ -261,48 +273,146 @@ def test_livingston_kim_2009_numerical_example() -> None:
 def test_circle_arc_argument_errors() -> None:
     x, y = _forms()
     xa, ya = _populations()
-    with pytest.raises(SpecificationError, match="Unknown arc"):
-        equate(x, y, method="circle_arc", arc="round")  # type: ignore[arg-type]
-    with pytest.raises(SpecificationError, match="low_point must be a pair"):
-        equate(x, y, method="circle_arc", low_point=3)  # type: ignore[arg-type]
-    with pytest.raises(SpecificationError, match="must be finite"):
-        equate(x, y, method="circle_arc", high_point=(10, float("nan")))
-    with pytest.raises(SpecificationError, match="below high_point"):
-        equate(x, y, method="circle_arc", low_point=(8, 8), high_point=(8, 9))
     with pytest.raises(SpecificationError, match="between the end points"):
-        equate(x, y, method="circle_arc", low_point=(7, 7))
+        equate(x, y, method=CircleArc(low_point=(7, 7)))
+    # The default high point is the top of the scale, known only with the data.
+    with pytest.raises(SpecificationError, match="below high_point"):
+        equate(x, y, method=CircleArc(low_point=(10, 10)))
     with pytest.raises(SpecificationError, match="needs midpoint"):
         equate(xa, ya, method="circle_arc")
     with pytest.raises(SpecificationError, match="needs midpoint"):
-        equate(xa, ya, method="circle_arc", midpoint="levine_true")  # type: ignore[arg-type]
+        equate(xa, ya, method=CircleArc(arc="symmetric"))
     with pytest.raises(SpecificationError, match="midpoint='levine_observed' needs"):
-        equate(xa, ya, method="circle_arc", midpoint="levine_observed")
+        equate(xa, ya, method=CircleArc(midpoint="levine_observed"))
     with pytest.raises(SpecificationError, match="synthetic_weight"):
-        equate(xa, ya, method="circle_arc", midpoint="tucker", synthetic_weight=1.5)
+        equate(xa, ya, method=CircleArc(midpoint="tucker"), synthetic_weight=1.5)
+    # Without an anchor test the middle point is the pair of means: a midpoint is refused.
+    with pytest.raises(SpecificationError, match="midpoint applies to"):
+        equate(x, y, method=CircleArc(midpoint="tucker"))
+    with pytest.raises(SpecificationError, match="Unknown method"):
+        equate(x, y, method=("circle_arc",))  # type: ignore[arg-type]
+
+
+# ----------------------------------------------------------------- method objects
+def test_circle_arc_object_checks_its_options() -> None:
+    with pytest.raises(SpecificationError, match="Unknown arc"):
+        CircleArc(arc="round")  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="Unknown midpoint"):
+        CircleArc(midpoint="levine_true")  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="Unknown midpoint"):
+        CircleArc(midpoint=3)  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="low_point must be a pair"):
+        CircleArc(low_point=3)  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="high_point must be a pair"):
+        CircleArc(high_point=(1, 2, 3))  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="must be finite"):
+        CircleArc(high_point=(10, float("nan")))
+    with pytest.raises(SpecificationError, match="below high_point"):
+        CircleArc(low_point=(8, 8), high_point=(8, 9))
+    with pytest.raises(TypeError):
+        CircleArc("symmetric")  # type: ignore[call-arg]
+    # End points are stored as pairs of floats, whatever sequence was given.
+    assert CircleArc(low_point=[2, 3]).low_point == (2.0, 3.0)  # type: ignore[arg-type]
+    assert CircleArc() == CircleArc(arc="simplified", midpoint=None)
+
+
+def test_nominal_weights_object_checks_its_options() -> None:
+    for partial in (
+        {"n_items_x": 30},
+        {"n_items_x": 30, "n_items_y": 30},
+        {"n_items_anchor": 10},
+        {"n_items_y": 30, "n_items_anchor": 10},
+    ):
+        with pytest.raises(SpecificationError, match="all three numbers of items"):
+            NominalWeights(**partial)
+    for bad in (0, -1, float("inf"), float("nan"), True):
+        with pytest.raises(SpecificationError, match="positive and finite"):
+            NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=bad)
+    with pytest.raises(SpecificationError, match="must be a number"):
+        NominalWeights(n_items_x="abc", n_items_y=30, n_items_anchor=10)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        NominalWeights(30, 30, 10)  # type: ignore[call-arg]
+    given = NominalWeights(n_items_x=30, n_items_y=28, n_items_anchor=10)
+    assert given.n_items == (30.0, 28.0, 10.0)
+    assert NominalWeights().n_items is None
+
+
+def test_method_objects_are_frozen_and_hashable() -> None:
+    arc = CircleArc(arc="symmetric", low_point=(5, 5))
+    nominal = NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=10)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        arc.arc = "simplified"  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        nominal.n_items_x = 20  # type: ignore[misc]
+    assert len({arc, CircleArc(arc="symmetric", low_point=(5.0, 5.0)), nominal}) == 2
+    assert dataclasses.replace(arc, arc="simplified") == CircleArc(low_point=(5, 5))
+
+
+def test_method_strings_are_short_for_the_default_objects() -> None:
+    x, y = _forms()
+    xa, ya = _populations()
+    by_name = equate(x, y, method="circle_arc")
+    by_object = equate(x, y, method=CircleArc())
+    np.testing.assert_array_equal(by_name.equated, by_object.equated)
+    assert by_name.method == by_object.method == "circle_arc"
+    assert by_name.method_options == by_object.method_options == CircleArc()
+    assert by_name.details == by_object.details
+
+    by_name = equate(xa, ya, method="nominal_weights")
+    by_object = equate(xa, ya, method=NominalWeights())
+    np.testing.assert_array_equal(by_name.equated, by_object.equated)
+    assert by_name.method == by_object.method == "nominal_weights"
+    assert by_name.method_options == by_object.method_options == NominalWeights()
+    assert by_name.details == by_object.details == NominalWeightsDetails(30.0, 30.0, 10.0)
+
+    # As the middle point of a circle arc, too.
+    by_name = equate(xa, ya, method=CircleArc(midpoint="nominal_weights"))
+    by_object = equate(xa, ya, method=CircleArc(midpoint=NominalWeights()))
+    np.testing.assert_array_equal(by_name.equated, by_object.equated)
+    assert _arc(by_name) == _arc(by_object)
+    assert _arc(by_name).midpoint_method == "nominal_weights"
+    assert _arc(by_name).midpoint_details == NominalWeightsDetails(30.0, 30.0, 10.0)
+
+
+def test_method_options_keep_what_was_passed_and_details_what_was_used() -> None:
+    x, y = _forms()
+    xa, ya = _populations()
+    method = CircleArc(arc="symmetric", low_point=(1, 1))
+    result = equate(x, y, method=method)
+    assert result.method_options is method and method.high_point is None
+    assert _arc(result).high_point == (10.0, 10.0)
+    items = NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=15)
+    nested = equate(xa, ya, method=CircleArc(midpoint=items))
+    assert nested.method_options == CircleArc(midpoint=items)
+    assert _arc(nested).midpoint_details == NominalWeightsDetails(30.0, 30.0, 15.0)
+    assert nested.gamma == pytest.approx((2.0, 2.0))
+    plain = equate(xa, ya, method=CircleArc(midpoint="nominal_weights"))
+    assert _arc(nested).midpoint != _arc(plain).midpoint
 
 
 @pytest.mark.parametrize("midpoint", MIDPOINTS)
 def test_circle_arc_midpoint_is_the_equated_mean(midpoint: MidpointMethod) -> None:
     xa, ya = _populations()
     anchor: Any = "internal" if midpoint == "levine_observed" else None
-    result = equate(xa, ya, method="circle_arc", midpoint=midpoint, anchor=anchor)
-    assert result.midpoint is not None and result.midpoint_method == midpoint
+    result = equate(xa, ya, method=CircleArc(midpoint=midpoint), anchor=anchor)
+    details = _arc(result)
+    assert details.midpoint_method == midpoint
     if midpoint in ("chained_mean", "chained_linear"):
-        assert result.midpoint[0] == pytest.approx(xa.x.mean)
+        assert details.midpoint[0] == pytest.approx(xa.x.mean)
         assert result.synthetic_weight is None
         if midpoint == "chained_linear":
             chained = equate(xa, ya, method="chained_linear")
-            assert result.midpoint[1] == pytest.approx(float(chained.transform(xa.x.mean)))
+            assert details.midpoint[1] == pytest.approx(float(chained.transform(xa.x.mean)))
         else:
             expected = ya.x.mean + xa.y.mean - ya.y.mean
-            assert result.midpoint[1] == pytest.approx(expected)
+            assert details.midpoint[1] == pytest.approx(expected)
     else:
         linear = equate(xa, ya, method=midpoint, anchor=anchor)  # type: ignore[arg-type]
         assert linear.synthetic_moments is not None
         means = linear.synthetic_moments["mean"].to_numpy()
-        assert result.midpoint == pytest.approx(tuple(means))
+        assert details.midpoint == pytest.approx(tuple(means))
         assert result.synthetic_weight == pytest.approx(xa.n / (xa.n + ya.n))
-    assert (result.n_items is not None) == (midpoint == "nominal_weights")
+    assert (details.midpoint_details is not None) == (midpoint == "nominal_weights")
     assert (result.gamma is not None) == (
         midpoint in ("nominal_weights", "tucker", "levine_observed")
     )
@@ -313,8 +423,8 @@ def test_circle_arc_midpoint_is_the_equated_mean(midpoint: MidpointMethod) -> No
 def test_circle_arc_ignores_ddof() -> None:
     xa, ya = _populations()
     for midpoint in ("tucker", "chained_linear"):
-        first = equate(xa, ya, method="circle_arc", midpoint=midpoint, ddof=0)
-        second = equate(xa, ya, method="circle_arc", midpoint=midpoint, ddof=1)
+        first = equate(xa, ya, method=CircleArc(midpoint=midpoint), ddof=0)
+        second = equate(xa, ya, method=CircleArc(midpoint=midpoint), ddof=1)
         np.testing.assert_allclose(first.equated, second.equated, rtol=0, atol=1e-12)
 
 
@@ -327,7 +437,7 @@ def test_nominal_weights_formula() -> None:
     mean_x = xa.x.mean - (1 - weight) * 3.0 * gap
     mean_y = ya.x.mean + weight * 3.0 * gap
     assert result.gamma == pytest.approx((3.0, 3.0))
-    assert result.n_items == (30.0, 30.0, 10.0)
+    assert result.details == NominalWeightsDetails(30.0, 30.0, 10.0)
     assert result.slope == 1.0
     assert result.intercept == pytest.approx(mean_y - mean_x)
     assert result.synthetic_moments is not None
@@ -354,9 +464,9 @@ def test_nominal_weights_is_tucker_mean_equating_with_another_gamma() -> None:
 def test_nominal_weights_number_of_items() -> None:
     xa, ya = _populations()
     default = equate(xa, ya, method="nominal_weights")
-    explicit = equate(xa, ya, method="nominal_weights", n_items=(30, 30, 10))
+    explicit = equate(xa, ya, method=NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=10))
     np.testing.assert_array_equal(default.equated, explicit.equated)
-    other = equate(xa, ya, method="nominal_weights", n_items=(30, 30, 15))
+    other = equate(xa, ya, method=NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=15))
     assert other.gamma == pytest.approx((2.0, 2.0))
     # Half-point scores: 60 score steps for 30 items.
     half_x = BivariateScoreDistribution.from_frequencies(
@@ -365,10 +475,8 @@ def test_nominal_weights_number_of_items() -> None:
     half_y = BivariateScoreDistribution.from_frequencies(
         x_scores=ya.x_scores / 2, y_scores=ya.y_scores, frequencies=ya.frequencies
     )
-    assert equate(half_x, half_y, method="nominal_weights").n_items == (30.0, 30.0, 10.0)
-    for bad in ((30, 30), (30, 30, 0), (30, 30, float("inf")), "abc"):
-        with pytest.raises(SpecificationError, match="n_items"):
-            equate(xa, ya, method="nominal_weights", n_items=bad)  # type: ignore[arg-type]
+    half = equate(half_x, half_y, method="nominal_weights")
+    assert half.details == NominalWeightsDetails(30.0, 30.0, 10.0)
 
 
 def test_nominal_weights_needs_an_anchor_test() -> None:
@@ -468,8 +576,7 @@ def test_bootstrap_reproduces_the_documented_resampling_for_a_circle_arc() -> No
     result = equate(
         x,
         y,
-        method="circle_arc",
-        low_point=(1, 1),
+        method=CircleArc(low_point=(1, 1)),
         standard_error="bootstrap",
         n_replications=40,
         rng=5,
@@ -482,8 +589,7 @@ def test_bootstrap_reproduces_the_documented_resampling_for_a_circle_arc() -> No
         sample = equate(
             ScoreDistribution.from_frequencies(scores=x.scores, frequencies=x_counts),
             ScoreDistribution.from_frequencies(scores=y.scores, frequencies=y_counts),
-            method="circle_arc",
-            low_point=(1, 1),
+            method=CircleArc(low_point=(1, 1)),
         )
         equated.append(sample.equated)
     assert result.see is not None and result.n_replications == 40
@@ -502,8 +608,7 @@ def test_bootstrap_with_an_anchor_test(midpoint: MidpointMethod) -> None:
         result = equate(
             xa,
             ya,
-            method="circle_arc",
-            midpoint=midpoint,
+            method=CircleArc(midpoint=midpoint),
             anchor=anchor,
             standard_error="bootstrap",
             n_replications=30,
@@ -514,9 +619,11 @@ def test_bootstrap_with_an_anchor_test(midpoint: MidpointMethod) -> None:
     assert "see" in result.table.columns
 
 
-def test_other_methods_leave_the_small_sample_fields_empty() -> None:
+def test_other_methods_have_no_method_options_or_details() -> None:
     x, y = _forms()
-    result = equate(x, y, method="linear", arc="symmetric", low_point=(1, 1), n_items=(1, 1, 1))
-    for name in ("arc", "midpoint_method", "low_point", "midpoint", "high_point", "circle"):
-        assert getattr(result, name) is None
-    assert result.n_items is None and result.identity_weight is None
+    result = equate(x, y, method="linear")
+    assert result.method_options is None and result.details is None
+    assert result.identity_weight is None
+    # The options of a method cannot be passed to another one.
+    with pytest.raises(TypeError):
+        equate(x, y, method="linear", arc="symmetric")  # type: ignore[call-arg]

@@ -15,10 +15,19 @@ from typing import Any
 import numpy as np
 import pytest
 
-from flexpyequate import BivariateScoreDistribution, EquatingResult, ScoreDistribution, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    CircleArc,
+    CircleArcDetails,
+    EquatingResult,
+    NominalWeights,
+    NominalWeightsDetails,
+    ScoreDistribution,
+    equate,
+)
 from flexpyequate.errors import SparseDataWarning
 
-from ._reference import load_reference
+from ._reference import load_reference, with_method_object
 
 REFERENCE = load_reference("e8_small_sample")
 EG = {case["name"]: case for case in REFERENCE["eg_cases"]}
@@ -64,15 +73,17 @@ def _joints(case: dict[str, Any]) -> tuple[BivariateScoreDistribution, Bivariate
 def _check_arc(
     result: EquatingResult, reference: dict[str, Any], keep: np.ndarray | slice = slice(None)
 ) -> None:
-    assert result.midpoint == pytest.approx(reference["midpoint"], abs=COEFFICIENT_TOL)
+    details = result.details
+    assert isinstance(details, CircleArcDetails)
+    assert details.midpoint == pytest.approx(reference["midpoint"], abs=COEFFICIENT_TOL)
     np.testing.assert_allclose(
         result.equated[keep], np.asarray(reference["equated"])[keep], rtol=0, atol=EQUATED_TOL
     )
-    assert result.circle is not None
+    assert details.center is not None
     radius = reference["radius"]
-    assert result.circle[2] == pytest.approx(radius, rel=CIRCLE_RTOL)
+    assert details.radius == pytest.approx(radius, rel=CIRCLE_RTOL)
     np.testing.assert_allclose(
-        result.circle[:2], reference["center"], rtol=0, atol=CIRCLE_RTOL * radius
+        details.center, reference["center"], rtol=0, atol=CIRCLE_RTOL * radius
     )
 
 
@@ -98,7 +109,7 @@ def test_nominal_weights(name: str, index: int, source: str) -> None:
     assert result.slope == 1.0
     assert result.intercept == pytest.approx(reference["intercept"], abs=COEFFICIENT_TOL)
     assert result.gamma == pytest.approx(reference["gamma"], abs=COEFFICIENT_TOL)
-    assert result.n_items == pytest.approx(case["n_items"])
+    assert result.details == NominalWeightsDetails(*map(float, case["n_items"]))
     assert result.synthetic_moments is not None
     np.testing.assert_allclose(
         result.synthetic_moments["mean"], reference["synthetic_mean"], rtol=0, atol=COEFFICIENT_TOL
@@ -107,9 +118,12 @@ def test_nominal_weights(name: str, index: int, source: str) -> None:
     explicit = equate(
         xa,
         ya,
-        method="nominal_weights",
+        method=NominalWeights(
+            n_items_x=case["n_items"][0],
+            n_items_y=case["n_items"][1],
+            n_items_anchor=case["n_items"][2],
+        ),
         synthetic_weight=entry["weight"],
-        n_items=tuple(case["n_items"]),
     )
     np.testing.assert_array_equal(explicit.equated, result.equated)
 
@@ -147,9 +161,10 @@ def test_circle_arc_equivalent_groups(name: str, index: int, source: str) -> Non
             "low_point": tuple(entry["low_point"]),
             "high_point": tuple(entry["high_point"]),
         }
-    result = equate(x, y, method="circle_arc", arc=entry["arc"], **options)
-    assert result.low_point == tuple(entry["low_point"])
-    assert result.high_point == tuple(entry["high_point"])
+    result = equate(x, y, method=CircleArc(arc=entry["arc"], **options))
+    assert isinstance(result.details, CircleArcDetails)
+    assert result.details.low_point == tuple(entry["low_point"])
+    assert result.details.high_point == tuple(entry["high_point"])
     # Outside the end points equate continues the line through them; flexpyequate and the
     # independent implementation join each end point to the end of the score scale
     # (Livingston & Kim, 2009; DESIGN.md §7, known differences).
@@ -174,7 +189,7 @@ def test_circle_arc_single_group(arc: str, source: str) -> None:
         x_scores=case["x_scores"], y_scores=case["y_scores"], frequencies=case["joint_frequencies"]
     )
     entry = next(item for item in case["circle_arc"] if item["arc"] == arc)
-    result = equate(joint, method="circle_arc", arc=arc)  # type: ignore[arg-type]
+    result = equate(joint, method=CircleArc(arc=arc))  # type: ignore[arg-type]
     assert result.design == "single_group"
     _check_arc(result, entry[source])
 
@@ -208,13 +223,12 @@ def test_circle_arc_synthetic_midpoints(name: str, index: int, position: int, so
     result = equate(
         xa,
         ya,
-        method="circle_arc",
-        arc=arc["arc"],
-        midpoint=method,
+        method=CircleArc(arc=arc["arc"], midpoint=method),
         synthetic_weight=weight,
         anchor=case["anchor"] if method == "levine_observed" else None,
     )
-    assert result.midpoint_method == method
+    assert isinstance(result.details, CircleArcDetails)
+    assert result.details.midpoint_method == method
     _check_arc(result, arc[source])
 
 
@@ -231,7 +245,7 @@ def test_circle_arc_chained_midpoints(name: str, position: int, source: str) -> 
     case = NEAT[name]
     arc = case["circle_arc_chained"][position]
     xa, ya = _joints(case)
-    result = equate(xa, ya, method="circle_arc", arc=arc["arc"], midpoint=arc["midpoint_method"])
+    result = equate(xa, ya, method=CircleArc(arc=arc["arc"], midpoint=arc["midpoint_method"]))
     assert result.synthetic_weight is None
     _check_arc(result, arc[source])
 
@@ -302,12 +316,13 @@ def test_bootstrap_against_equate(entry: dict[str, Any]) -> None:
     """Statistical agreement of two bootstrap estimates (ours and equate::bootstrap)."""
     data = entry["data"]
     distributions: tuple[Any, Any] = _joints(NEAT[data]) if data in NEAT else _forms(EG[data])
-    options: dict[str, Any] = {key: entry[key] for key in ("arc", "midpoint") if key in entry}
+    options = with_method_object(
+        {key: entry[key] for key in ("method", "arc", "midpoint") if key in entry}
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
         result = equate(
             *distributions,
-            method=entry["method"],
             standard_error="bootstrap",
             n_replications=N_REPLICATIONS,
             rng=20261230,
