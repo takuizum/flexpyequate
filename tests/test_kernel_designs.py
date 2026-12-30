@@ -163,28 +163,32 @@ def test_seed_properties() -> None:
     chained = kernel_equate(x, y, design="chained")
     post = kernel_equate(x, y, design="post_stratification")
     linear = kernel_equate(x, y, design="post_stratification", linear=True)
-    np.testing.assert_allclose(post.seed(post)["seed"], 0.0, atol=1e-15)
+    np.testing.assert_allclose(post.standard_error_of_difference(post)["seed"], 0.0, atol=1e-15)
     for first, second in ((chained, post), (post, linear)):
-        frame = first.seed(second)
+        frame = first.standard_error_of_difference(second)
         assert list(frame.columns) == ["score", "difference", "seed"]
         np.testing.assert_allclose(frame["difference"], first.equated - second.equated)
         # Triangle inequalities for the norm of a difference of vectors.
         assert np.all(frame["seed"] <= first.see + second.see + 1e-12)
         assert np.all(frame["seed"] >= np.abs(first.see - second.see) - 1e-12)
-        np.testing.assert_allclose(second.seed(first)["seed"], frame["seed"])
+        np.testing.assert_allclose(
+            second.standard_error_of_difference(first)["seed"], frame["seed"]
+        )
     # Two estimates from the same data are positively correlated, so the SEED is far smaller
     # than for independent estimates.
-    assert np.all(chained.seed(post)["seed"] < np.sqrt(chained.see**2 + post.see**2))
+    assert np.all(
+        chained.standard_error_of_difference(post)["seed"] < np.sqrt(chained.see**2 + post.see**2)
+    )
     groups = kernel_equate(x.distribution.x, y.distribution.x)  # type: ignore[union-attr]
     with pytest.raises(SpecificationError, match="same data"):
-        post.seed(groups)
+        post.standard_error_of_difference(groups)
     observed = x.observed
     assert isinstance(observed, BivariateScoreDistribution)
     other_model = kernel_equate(
         presmooth(observed, degree=(3, 3), cross_terms=[(1, 1)]), y, design="post_stratification"
     )
     with pytest.raises(SpecificationError, match="same data"):
-        post.seed(other_model)
+        post.standard_error_of_difference(other_model)
 
 
 def test_see_and_seed_match_a_parametric_bootstrap() -> None:
@@ -228,7 +232,9 @@ def test_see_and_seed_match_a_parametric_bootstrap() -> None:
     np.testing.assert_allclose(post_draws.std(axis=0, ddof=1), post.see, rtol=0.15)
     np.testing.assert_allclose(chained_draws.std(axis=0, ddof=1), chained.see, rtol=0.15)
     np.testing.assert_allclose(
-        (chained_draws - post_draws).std(axis=0, ddof=1), chained.seed(post)["seed"], rtol=0.15
+        (chained_draws - post_draws).std(axis=0, ddof=1),
+        chained.standard_error_of_difference(post)["seed"],
+        rtol=0.15,
     )
 
 

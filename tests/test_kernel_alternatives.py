@@ -263,7 +263,7 @@ def test_anchor_designs_run_with_every_kernel(kernel: str, design: str) -> None:
     gaussian = kernel_equate(fit_x, fit_y, design=design)  # type: ignore[arg-type]
     assert np.all(np.isfinite(result.see)) and np.all(result.see > 0)
     assert np.max(np.abs(result.equated - gaussian.equated)) < 0.3
-    seed = result.seed(gaussian)
+    seed = result.standard_error_of_difference(gaussian)
     assert np.all(seed["seed"] < result.see + gaussian.see)
     np.testing.assert_allclose(result.transform(result.scores), result.equated, atol=1e-10)
 

@@ -120,7 +120,10 @@ def _check_seed(
     np.testing.assert_allclose(
         linear.equated, book["linear_equated"], rtol=0, atol=KEQUATE_EQUATED_TOL
     )
-    assert _relative(result.seed(linear)["seed"], book["seed_gaussian_linear"]) < SEED_RTOL
+    assert (
+        _relative(result.standard_error_of_difference(linear)["seed"], book["seed_gaussian_linear"])
+        < SEED_RTOL
+    )
 
 
 def test_reference_metadata() -> None:

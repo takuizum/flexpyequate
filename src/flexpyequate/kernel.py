@@ -8,6 +8,7 @@ counterbalanced and anchor-test (chained and post-stratification) designs.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -507,7 +508,8 @@ class KernelEquatingResult:
         Standard error of equating at each possible score.
     see_vectors : numpy.ndarray of shape (n_scores, n_columns)
         The vectors whose Euclidean norms are ``see``. Two equating functions computed from the
-        same data in the same design family share their columns, which is what :meth:`seed` uses.
+        same data in the same design family share their columns, which is what
+        :meth:`standard_error_of_difference` uses.
     bandwidth_x, bandwidth_y : float
         Bandwidths :math:`h_X` and :math:`h_Y` of the kernel.
     penalty_weight : float
@@ -687,6 +689,19 @@ class KernelEquatingResult:
         )
 
     def seed(self, other: KernelEquatingResult) -> pd.DataFrame:
+        """Return :meth:`standard_error_of_difference` under its deprecated name.
+
+        Deprecated since version 0.2, removed in 0.3.
+        """
+        warnings.warn(
+            "KernelEquatingResult.seed() is deprecated and will be removed in flexpyequate "
+            "0.3.0; use standard_error_of_difference().",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.standard_error_of_difference(other)
+
+    def standard_error_of_difference(self, other: KernelEquatingResult) -> pd.DataFrame:
         r"""Return the standard error of the difference between two equating functions (SEED).
 
         For two equating functions :math:`e_1` and :math:`e_2` estimated from the same data,
@@ -729,8 +744,9 @@ class KernelEquatingResult:
             or self.see_vectors.shape != other.see_vectors.shape
         ):
             raise SpecificationError(
-                "seed() needs two equating functions estimated from the same data: the same "
-                "design (or chained and post-stratification), X scores and presmoothing models."
+                "standard_error_of_difference() needs two equating functions estimated from the "
+                "same data: the same design (or chained and post-stratification), X scores and "
+                "presmoothing models."
             )
         difference = self.see_vectors - other.see_vectors
         return pd.DataFrame(
