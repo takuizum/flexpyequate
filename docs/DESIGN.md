@@ -1057,7 +1057,9 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   refused with a message that names the objects. `n_replications` and `rng` belong to the
   bootstrap only, so they become `Bootstrap`, a specification of the standard error; `rng` is
   required (§4.8), so `"bootstrap"` is not short for anything either and leaves the choices of
-  `standard_error` in 0.3.0. Methods without options stay strings (`"tucker"`,
+  `standard_error` in 0.3.0. **Decision** (owner, 2026-12-30): it is accepted that the strings
+  `"levine_observed"` and `"levine_true"` as `method` and `"bootstrap"` as `standard_error`
+  cannot be used from 0.3.0 on. Methods without options stay strings (`"tucker"`,
   `"analytic"`, ...). `ddof`, `synthetic_weight` and `identity_weight` are shared by several
   methods and stay on `equate()`.
 - **`design`.** `equate()` takes `design` as `kernel_equate()` does, with the same rule: the
@@ -1066,7 +1068,8 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   the design, so the argument only states and checks it. The names are those of
   `EquatingResult.design`. `kernel_equate()` keeps its own names for two joint distributions
   (`"counterbalanced"`, `"chained"`, `"post_stratification"`), which are designs together with
-  a method; unifying the two sets of names is not decided.
+  a method. **Decision** (owner, 2026-12-30): whether the two sets of names are unified is
+  decided in E11, the extension of kernel equating (§8).
 - **Which result fields move.** The fields that only some equating methods fill:
   `synthetic_weight`, `anchor`, `gamma`, `synthetic_moments`, `anchor_distributions`. They go to
   `details` under the same names, in one class per method that holds exactly the fields the
@@ -1077,7 +1080,8 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
 - **What stays.** `slope`, `intercept`, `ddof`, `identity_weight`, and the fields of the
   standard error (`see`, `standard_error`, `n_replications`, `bootstrap_mean`): the last two
   belong to the bootstrap, not to an equating method, and `details` describes the equating
-  method. Whether they move to an object of their own is not decided. `standard_error` of the
+  method. **Decision** (owner, 2026-12-30): `n_replications` and `bootstrap_mean` do not move,
+  because they belong to the standard error, not to the method. `standard_error` of the
   result stays a string (`"bootstrap"` for `Bootstrap`).
 - **Deprecation.** In 0.2.0 the old arguments, the string `"bootstrap"`, the old result fields
   and `seed()` work as before and issue a `DeprecationWarning` that names the replacement.
@@ -1420,10 +1424,14 @@ E10 → E11 → E12 → E13.
 | E12 | Cubic-spline postsmoothing; presmoothing with the four-parameter beta binomial (strong true score) model | Cubic spline: no reference in R. Beta binomial: `SNSequate::BB.smooth`, CRAN `betafunctions` (the two differ by 6e-4 in the probabilities) |
 | E13 | Bayesian nonparametric equating | `SNSequate::BNP.eq` on CRAN is an empty stub; the implementation exists only in the GitHub version (not built). Karabatsos & Walker (2009) and Varas et al. (2020): no implementation found on CRAN |
 
+**Decision** (owner, 2026-12-30): whether `kernel_equate()` takes the design names of `equate()`
+is decided in E11, in its section of §4 (§5.1).
+
 **Decision** (owner, 2026-12-30): in E13 the model of Varas, González & Quintana (2020) and the
 model of Karabatsos & Walker (2009) come first. The model with covariates of González,
 Barrientos & Quintana (2015) is postponed, and with it the decision on how examinee-level input
-is passed (the library takes score distributions so far).
+is passed (the library takes score distributions so far). The three articles are in the
+References.
 
 ## References
 
@@ -1483,3 +1491,13 @@ is passed (the library takes score distributions so far).
   Livingston, 2010.)
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. (Checked, 2026-12-30.)
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232. https://doi.org/10.1007/s11336-008-9096-6
+- González, J., Barrientos, A. F., & Quintana, F. A. (2015). Bayesian nonparametric estimation
+  of test equating functions with covariates. *Computational Statistics & Data Analysis, 89*,
+  222–244. https://doi.org/10.1016/j.csda.2015.03.012
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666. https://doi.org/10.3102/1076998620907381
+  (The three articles of E13, §8: bibliographic data checked by the owner against Paperpile and
+  Crossref, 2026-12-30; the texts were not consulted yet.)

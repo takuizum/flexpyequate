@@ -953,14 +953,16 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   何の短縮形でもない。0.2.0 では非推奨の `anchor=` と一緒のときだけ動き、0.3.0 ではオブジェクトの名前を示す
   メッセージで拒否する。`n_replications` と `rng` はブートストラップだけのものなので、標準誤差の指定
   `Bootstrap` にする。`rng` は必須（§4.8）なので `"bootstrap"` も何の短縮形でもなく、0.3.0 で
-  `standard_error` の選択肢から外す。オプションのない手法は文字列のまま（`"tucker"`、`"analytic"` など）。
+  `standard_error` の選択肢から外す。**決定**（オーナー、2026-12-30）: `method` の文字列
+  `"levine_observed"`・`"levine_true"` と `standard_error` の文字列 `"bootstrap"` が 0.3.0 から
+  使えなくなることは受け入れる。オプションのない手法は文字列のまま（`"tucker"`、`"analytic"` など）。
   `ddof`、`synthetic_weight`、`identity_weight` は複数の手法にまたがるので `equate()` に残す。
 - **`design`。** `equate()` に `kernel_equate()` と同じ `design` を足し、決め方をそろえる: 入力からデザインが
   決まるときは入力に従い、渡された `design` は入力と一致しなければならない（一致しなければ
   `SpecificationError`）。`equate()` では入力が必ずデザインを決めるので、この引数はデザインを明示して検査する
   だけである。名前は `EquatingResult.design` の名前。`kernel_equate()` は 2 つの同時分布に対する独自の名前
-  （`"counterbalanced"`、`"chained"`、`"post_stratification"`。デザインと手法を合わせたもの）を保つ。2 つの
-  名前の集合を統一するかは未決定。
+  （`"counterbalanced"`、`"chained"`、`"post_stratification"`。デザインと手法を合わせたもの）を保つ。
+  **決定**（オーナー、2026-12-30）: 2 つの名前の集合を統一するかは、E11（カーネル等化の拡張）で決める（§8）。
 - **移す結果フィールド。** 一部の等化手法だけが埋めるフィールド: `synthetic_weight`、`anchor`、`gamma`、
   `synthetic_moments`、`anchor_distributions`。同じ名前で `details` に移し、手法ごとのクラスがその手法の持つ
   フィールドだけを持つ。手法が円弧の中間点だけを与えるとき（`CircleArcDetails.midpoint_details`）は
@@ -968,7 +970,8 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   真偽値にならない）。Levine 法の `method_options` は、非推奨の形で呼んだときもそのオブジェクト。
 - **残すもの。** `slope`、`intercept`、`ddof`、`identity_weight` と、標準誤差のフィールド（`see`、
   `standard_error`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
-  属し、`details` は等化手法を記述するものなので動かさない。専用のオブジェクトに移すかは未決定。結果の
+  属し、`details` は等化手法を記述する。**決定**（オーナー、2026-12-30）: `n_replications` と
+  `bootstrap_mean` は動かさない（手法ではなく標準誤差に属するため）。結果の
   `standard_error` は文字列のまま（`Bootstrap` なら `"bootstrap"`）。
 - **非推奨。** 0.2.0 では、旧い引数、文字列 `"bootstrap"`、旧い結果フィールド、`seed()` は従来どおり動き、
   置き換え先を示す `DeprecationWarning` を出す。旧い形と新しい形を同時に渡す（`LevineObserved(...)` と
@@ -1281,9 +1284,13 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
 | E12 | 3 次スプラインによる事後平滑化。4 母数ベータ二項（強真値）モデルによる事前平滑化 | 3 次スプライン: R に照合先なし。ベータ二項: `SNSequate::BB.smooth`、CRAN の `betafunctions`（両者の確率は 6e-4 ずれる） |
 | E13 | ベイズ・ノンパラメトリック等化 | CRAN の `SNSequate::BNP.eq` は中身のないスタブ。実装は GitHub 版だけにある（ビルドしていない）。Karabatsos & Walker (2009) と Varas et al. (2020) は CRAN に実装が見つからない |
 
+**決定**（オーナー、2026-12-30）: `kernel_equate()` のデザイン名を `equate()` とそろえるかは、E11 で、§4 の
+その節を書くときに決める（§5.1）。
+
 **決定**（オーナー、2026-12-30）: E13 では Varas, González & Quintana (2020) のモデルと Karabatsos & Walker
 (2009) のモデルを先に扱う。共変量つきの González, Barrientos & Quintana (2015) のモデルは後回しにし、
 受験者単位の入力の渡し方の決定もそれまで先送りする（このライブラリの入力はいまのところ得点分布）。
+3 つの論文は参考文献に挙げた。
 
 ## 参考文献
 
@@ -1342,3 +1349,12 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
   （書誌は Crossref による。本文は未照合で、Kim & Livingston, 2010 を通じて引用）
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. （照合済み、2026-12-30）
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232. https://doi.org/10.1007/s11336-008-9096-6
+- González, J., Barrientos, A. F., & Quintana, F. A. (2015). Bayesian nonparametric estimation
+  of test equating functions with covariates. *Computational Statistics & Data Analysis, 89*,
+  222–244. https://doi.org/10.1016/j.csda.2015.03.012
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666. https://doi.org/10.3102/1076998620907381
+  （E13 の 3 論文、§8。書誌はオーナーが Paperpile と Crossref で確認、2026-12-30。本文は未照合）
