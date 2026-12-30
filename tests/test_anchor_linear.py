@@ -7,10 +7,17 @@ import warnings
 import numpy as np
 import pytest
 
-from flexpyequate import BivariateScoreDistribution, EquatingResult, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    EquatingResult,
+    LevineTrue,
+    equate,
+)
 from flexpyequate._neat import post_stratified_distributions
 from flexpyequate.equating import EquatingMethod
 from flexpyequate.errors import SparseDataWarning, SpecificationError
+
+from ._reference import detail, equate_flat
 
 ANCHOR_METHODS: tuple[EquatingMethod, ...] = (
     "tucker",
@@ -36,8 +43,8 @@ def _population(
 
 
 def _moment(result: EquatingResult, form: str, column: str) -> float:
-    assert result.synthetic_moments is not None
-    return float(result.synthetic_moments[column].to_numpy()[["x", "y"].index(form)])
+    assert detail(result, "synthetic_moments") is not None
+    return float(detail(result, "synthetic_moments")[column].to_numpy()[["x", "y"].index(form)])
 
 
 def _forms() -> tuple[BivariateScoreDistribution, BivariateScoreDistribution]:
@@ -50,7 +57,7 @@ def _equate(
     method: EquatingMethod,
     **options: float,
 ) -> tuple[float, float]:
-    result = equate(x, y, method=method, anchor="internal", **options)  # type: ignore[arg-type]
+    result = equate_flat(x, y, method=method, anchor="internal", **options)
     assert result.slope is not None and result.intercept is not None
     return result.slope, result.intercept
 
@@ -85,10 +92,10 @@ def test_synthetic_moments_at_the_extreme_weights() -> None:
     x, y = _forms()
     methods: tuple[EquatingMethod, ...] = ("tucker", "levine_observed", "braun_holland")
     for method in methods:
-        all_x = equate(x, y, method=method, anchor="internal", synthetic_weight=1.0)
+        all_x = equate_flat(x, y, method=method, anchor="internal", synthetic_weight=1.0)
         assert _moment(all_x, "x", "mean") == pytest.approx(x.x.mean)
         assert _moment(all_x, "x", "sd") == pytest.approx(x.x.sd())
-        all_y = equate(x, y, method=method, anchor="internal", synthetic_weight=0.0)
+        all_y = equate_flat(x, y, method=method, anchor="internal", synthetic_weight=0.0)
         assert _moment(all_y, "y", "mean") == pytest.approx(y.x.mean)
         assert _moment(all_y, "y", "sd") == pytest.approx(y.x.sd())
 
@@ -96,12 +103,12 @@ def test_synthetic_moments_at_the_extreme_weights() -> None:
 def test_default_weight_is_proportional_to_sample_size() -> None:
     x, y = _forms()
     default = equate(x, y, method="tucker")
-    assert default.synthetic_weight == pytest.approx(3000 / 6500)
+    assert detail(default, "synthetic_weight") == pytest.approx(3000 / 6500)
     explicit = equate(x, y, method="tucker", synthetic_weight=3000 / 6500)
     assert default.slope == explicit.slope and default.intercept == explicit.intercept
     assert default.design == "nonequivalent_groups"
-    assert default.gamma is not None
-    assert default.gamma[0] == pytest.approx(x.covariance() / x.y.variance())
+    assert detail(default, "gamma") is not None
+    assert detail(default, "gamma")[0] == pytest.approx(x.covariance() / x.y.variance())
     np.testing.assert_allclose(default.x.frequencies, x.x.frequencies)
     np.testing.assert_allclose(default.y.frequencies, y.x.frequencies)
     np.testing.assert_allclose(default.transform([0.0, 10.0]), default.equated[[0, 10]])
@@ -128,21 +135,21 @@ def test_chained_linear_is_the_composition_of_two_single_group_equatings() -> No
     np.testing.assert_allclose(
         chained.equated, anchor_to_y.transform(x_to_anchor.equated), atol=1e-10
     )
-    assert chained.synthetic_weight is None and chained.gamma is None
-    assert chained.synthetic_moments is None
+    assert detail(chained, "synthetic_weight") is None and detail(chained, "gamma") is None
+    assert detail(chained, "synthetic_moments") is None
 
 
 def test_levine_true_score_uses_the_ratio_of_gammas() -> None:
     x, y = _forms()
-    result = equate(x, y, method="levine_true", anchor="internal")
+    result = equate_flat(x, y, method="levine_true", anchor="internal")
     gamma_1 = x.x.variance() / x.covariance()
     gamma_2 = y.x.variance() / y.covariance()
-    assert result.gamma == pytest.approx((gamma_1, gamma_2))
+    assert detail(result, "gamma") == pytest.approx((gamma_1, gamma_2))
     assert result.slope == pytest.approx(gamma_2 / gamma_1)
-    assert result.synthetic_weight is None and result.anchor == "internal"
-    external = equate(x, y, method="levine_true", anchor="external")
-    assert external.gamma is not None
-    assert external.gamma[0] == pytest.approx(
+    assert detail(result, "synthetic_weight") is None and detail(result, "anchor") == "internal"
+    external = equate_flat(x, y, method="levine_true", anchor="external")
+    assert detail(external, "gamma") is not None
+    assert detail(external, "gamma")[0] == pytest.approx(
         (x.x.variance() + x.covariance()) / (x.y.variance() + x.covariance())
     )
 
@@ -151,9 +158,9 @@ def test_levine_recovers_the_true_score_relation_of_parallel_parts() -> None:
     # Classical test theory: with an internal anchor of 10 out of 30 exchangeable items, the
     # true total score is 3 times the true anchor score, so gamma is close to 3.
     x = _population(5, 200_000, 30, 0.0)
-    result = equate(x, x, method="levine_observed", anchor="internal")
-    assert result.gamma is not None
-    assert result.gamma[0] == pytest.approx(3.0, abs=0.03)
+    result = equate_flat(x, x, method="levine_observed", anchor="internal")
+    assert detail(result, "gamma") is not None
+    assert detail(result, "gamma")[0] == pytest.approx(3.0, abs=0.03)
 
 
 def test_ddof_matters_only_for_the_synthetic_variances() -> None:
@@ -215,7 +222,7 @@ def test_specification_errors() -> None:
     with pytest.raises(SpecificationError, match="needs anchor"):
         equate(x, y, method="levine_observed")
     with pytest.raises(SpecificationError, match="needs anchor"):
-        equate(x, y, method="levine_true", anchor="both")  # type: ignore[arg-type]
+        LevineTrue(anchor="both")  # type: ignore[arg-type]
     with pytest.raises(SpecificationError, match="synthetic_weight"):
         equate(x, y, method="tucker", synthetic_weight=1.2)
     with pytest.raises(SpecificationError, match="not available for non-equivalent groups"):
@@ -227,7 +234,7 @@ def test_specification_errors() -> None:
     other_anchor = _population(3, 500, 32, 0.0, n_anchor=12)
     for method in ANCHOR_METHODS:
         with pytest.raises(SpecificationError, match="same possible anchor scores"):
-            equate(x, other_anchor, method=method, anchor="internal")
+            equate_flat(x, other_anchor, method=method, anchor="internal")
     constant = BivariateScoreDistribution.from_frequencies(
         x_scores=[0, 1, 2], y_scores=[0, 1], frequencies=[[0, 0], [3, 4], [0, 0]]
     )

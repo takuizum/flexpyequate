@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 
 from flexpyequate import (
     BivariateScoreDistribution,
+    Bootstrap,
     CircleArc,
     CircleArcDetails,
     NominalWeights,
@@ -24,6 +25,8 @@ from flexpyequate._small_sample import circle_arc
 from flexpyequate.equating import EquatingMethod, EquatingResult
 from flexpyequate.errors import SparseDataWarning, SpecificationError
 from flexpyequate.methods import MidpointMethod
+
+from ._reference import detail, equate_flat
 
 MIDPOINTS: tuple[MidpointMethod, ...] = (
     "nominal_weights",
@@ -59,6 +62,11 @@ def _population(seed: int, n: int, n_items: int, shift: float) -> BivariateScore
 def _arc(result: EquatingResult) -> CircleArcDetails:
     assert isinstance(result.details, CircleArcDetails)
     return result.details
+
+
+def _n_items(details: object) -> tuple[float, float, float]:
+    assert isinstance(details, NominalWeightsDetails)
+    return details.n_items_x, details.n_items_y, details.n_items_anchor
 
 
 def _populations() -> tuple[BivariateScoreDistribution, BivariateScoreDistribution]:
@@ -363,7 +371,8 @@ def test_method_strings_are_short_for_the_default_objects() -> None:
     np.testing.assert_array_equal(by_name.equated, by_object.equated)
     assert by_name.method == by_object.method == "nominal_weights"
     assert by_name.method_options == by_object.method_options == NominalWeights()
-    assert by_name.details == by_object.details == NominalWeightsDetails(30.0, 30.0, 10.0)
+    assert by_name.details == by_object.details
+    assert _n_items(by_name.details) == (30.0, 30.0, 10.0)
 
     # As the middle point of a circle arc, too.
     by_name = equate(xa, ya, method=CircleArc(midpoint="nominal_weights"))
@@ -371,7 +380,7 @@ def test_method_strings_are_short_for_the_default_objects() -> None:
     np.testing.assert_array_equal(by_name.equated, by_object.equated)
     assert _arc(by_name) == _arc(by_object)
     assert _arc(by_name).midpoint_method == "nominal_weights"
-    assert _arc(by_name).midpoint_details == NominalWeightsDetails(30.0, 30.0, 10.0)
+    assert _n_items(_arc(by_name).midpoint_details) == (30.0, 30.0, 10.0)
 
 
 def test_method_options_keep_what_was_passed_and_details_what_was_used() -> None:
@@ -384,8 +393,8 @@ def test_method_options_keep_what_was_passed_and_details_what_was_used() -> None
     items = NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=15)
     nested = equate(xa, ya, method=CircleArc(midpoint=items))
     assert nested.method_options == CircleArc(midpoint=items)
-    assert _arc(nested).midpoint_details == NominalWeightsDetails(30.0, 30.0, 15.0)
-    assert nested.gamma == pytest.approx((2.0, 2.0))
+    assert _n_items(_arc(nested).midpoint_details) == (30.0, 30.0, 15.0)
+    assert detail(nested, "gamma") == pytest.approx((2.0, 2.0))
     plain = equate(xa, ya, method=CircleArc(midpoint="nominal_weights"))
     assert _arc(nested).midpoint != _arc(plain).midpoint
 
@@ -394,12 +403,12 @@ def test_method_options_keep_what_was_passed_and_details_what_was_used() -> None
 def test_circle_arc_midpoint_is_the_equated_mean(midpoint: MidpointMethod) -> None:
     xa, ya = _populations()
     anchor: Any = "internal" if midpoint == "levine_observed" else None
-    result = equate(xa, ya, method=CircleArc(midpoint=midpoint), anchor=anchor)
+    result = equate_flat(xa, ya, method=CircleArc(midpoint=midpoint), anchor=anchor)
     details = _arc(result)
     assert details.midpoint_method == midpoint
     if midpoint in ("chained_mean", "chained_linear"):
         assert details.midpoint[0] == pytest.approx(xa.x.mean)
-        assert result.synthetic_weight is None
+        assert detail(result, "synthetic_weight") is None
         if midpoint == "chained_linear":
             chained = equate(xa, ya, method="chained_linear")
             assert details.midpoint[1] == pytest.approx(float(chained.transform(xa.x.mean)))
@@ -407,13 +416,16 @@ def test_circle_arc_midpoint_is_the_equated_mean(midpoint: MidpointMethod) -> No
             expected = ya.x.mean + xa.y.mean - ya.y.mean
             assert details.midpoint[1] == pytest.approx(expected)
     else:
-        linear = equate(xa, ya, method=midpoint, anchor=anchor)  # type: ignore[arg-type]
-        assert linear.synthetic_moments is not None
-        means = linear.synthetic_moments["mean"].to_numpy()
+        linear = equate_flat(xa, ya, method=midpoint, anchor=anchor)
+        assert detail(linear, "synthetic_moments") is not None
+        means = detail(linear, "synthetic_moments")["mean"].to_numpy()
         assert details.midpoint == pytest.approx(tuple(means))
-        assert result.synthetic_weight == pytest.approx(xa.n / (xa.n + ya.n))
-    assert (details.midpoint_details is not None) == (midpoint == "nominal_weights")
-    assert (result.gamma is not None) == (
+        assert detail(result, "synthetic_weight") == pytest.approx(xa.n / (xa.n + ya.n))
+    assert isinstance(details.midpoint_details, NominalWeightsDetails) == (
+        midpoint == "nominal_weights"
+    )
+    assert (details.midpoint_details is None) == (midpoint in ("chained_mean", "chained_linear"))
+    assert (detail(result, "gamma") is not None) == (
         midpoint in ("nominal_weights", "tucker", "levine_observed")
     )
     np.testing.assert_array_equal(result.x.frequencies, xa.x.frequencies)
@@ -436,13 +448,13 @@ def test_nominal_weights_formula() -> None:
     gap = xa.y.mean - ya.y.mean
     mean_x = xa.x.mean - (1 - weight) * 3.0 * gap
     mean_y = ya.x.mean + weight * 3.0 * gap
-    assert result.gamma == pytest.approx((3.0, 3.0))
-    assert result.details == NominalWeightsDetails(30.0, 30.0, 10.0)
+    assert detail(result, "gamma") == pytest.approx((3.0, 3.0))
+    assert _n_items(result.details) == (30.0, 30.0, 10.0)
     assert result.slope == 1.0
     assert result.intercept == pytest.approx(mean_y - mean_x)
-    assert result.synthetic_moments is not None
-    np.testing.assert_allclose(result.synthetic_moments["mean"], [mean_x, mean_y])
-    assert bool(result.synthetic_moments["sd"].isna().all())
+    assert detail(result, "synthetic_moments") is not None
+    np.testing.assert_allclose(detail(result, "synthetic_moments")["mean"], [mean_x, mean_y])
+    assert bool(detail(result, "synthetic_moments")["sd"].isna().all())
     np.testing.assert_allclose(
         result.transform([0.5, 7.25]), np.array([0.5, 7.25]) + mean_y - mean_x
     )
@@ -467,7 +479,7 @@ def test_nominal_weights_number_of_items() -> None:
     explicit = equate(xa, ya, method=NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=10))
     np.testing.assert_array_equal(default.equated, explicit.equated)
     other = equate(xa, ya, method=NominalWeights(n_items_x=30, n_items_y=30, n_items_anchor=15))
-    assert other.gamma == pytest.approx((2.0, 2.0))
+    assert detail(other, "gamma") == pytest.approx((2.0, 2.0))
     # Half-point scores: 60 score steps for 30 items.
     half_x = BivariateScoreDistribution.from_frequencies(
         x_scores=xa.x_scores / 2, y_scores=xa.y_scores, frequencies=xa.frequencies
@@ -476,7 +488,7 @@ def test_nominal_weights_number_of_items() -> None:
         x_scores=ya.x_scores / 2, y_scores=ya.y_scores, frequencies=ya.frequencies
     )
     half = equate(half_x, half_y, method="nominal_weights")
-    assert half.details == NominalWeightsDetails(30.0, 30.0, 10.0)
+    assert _n_items(half.details) == (30.0, 30.0, 10.0)
 
 
 def test_nominal_weights_needs_an_anchor_test() -> None:
@@ -561,8 +573,8 @@ def test_identity_weight_must_lie_in_the_unit_interval(weight: Any) -> None:
 def test_bootstrap_standard_error_scales_with_the_identity_weight(method: EquatingMethod) -> None:
     x, y = _forms()
     options: dict[str, Any] = {"standard_error": "bootstrap", "n_replications": 60, "rng": 11}
-    base = equate(x, y, method=method, **options)
-    half = equate(x, y, method=method, identity_weight=0.25, **options)
+    base = equate_flat(x, y, method=method, **options)
+    half = equate_flat(x, y, method=method, identity_weight=0.25, **options)
     assert base.see is not None and half.see is not None
     np.testing.assert_allclose(half.see, 0.75 * base.see, rtol=1e-10, atol=1e-12)
     assert half.bootstrap_mean is not None and base.bootstrap_mean is not None
@@ -577,9 +589,7 @@ def test_bootstrap_reproduces_the_documented_resampling_for_a_circle_arc() -> No
         x,
         y,
         method=CircleArc(low_point=(1, 1)),
-        standard_error="bootstrap",
-        n_replications=40,
-        rng=5,
+        standard_error=Bootstrap(rng=5, n_replications=40),
     )
     generator = np.random.default_rng(5)
     equated = []
@@ -605,14 +615,12 @@ def test_bootstrap_with_an_anchor_test(midpoint: MidpointMethod) -> None:
     anchor: Any = "internal" if midpoint == "levine_observed" else None
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
-        result = equate(
+        result = equate_flat(
             xa,
             ya,
             method=CircleArc(midpoint=midpoint),
             anchor=anchor,
-            standard_error="bootstrap",
-            n_replications=30,
-            rng=7,
+            standard_error=Bootstrap(rng=7, n_replications=30),
         )
     assert result.see is not None and np.all(np.isfinite(result.see))
     assert result.see[len(result.see) // 2] > 0

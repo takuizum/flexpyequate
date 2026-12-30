@@ -9,10 +9,19 @@ from flexpyequate.distributions import BivariateScoreDistribution, ScoreDistribu
 from flexpyequate.equating import EquatingResult, equate
 from flexpyequate.kernel import KernelEquatingResult, kernel_equate, penalty_bandwidth
 from flexpyequate.methods import (
+    Bootstrap,
+    BraunHollandDetails,
+    ChainedEquipercentileDetails,
     CircleArc,
     CircleArcDetails,
+    FrequencyEstimationDetails,
+    LevineObserved,
+    LevineObservedDetails,
+    LevineTrue,
+    LevineTrueDetails,
     NominalWeights,
     NominalWeightsDetails,
+    TuckerDetails,
 )
 from flexpyequate.presmoothing import LoglinearResult, presmooth
 
@@ -23,14 +32,23 @@ except PackageNotFoundError:  # pragma: no cover - source tree without installat
 
 __all__ = [
     "BivariateScoreDistribution",
+    "Bootstrap",
+    "BraunHollandDetails",
+    "ChainedEquipercentileDetails",
     "CircleArc",
     "CircleArcDetails",
     "EquatingResult",
+    "FrequencyEstimationDetails",
     "KernelEquatingResult",
+    "LevineObserved",
+    "LevineObservedDetails",
+    "LevineTrue",
+    "LevineTrueDetails",
     "LoglinearResult",
     "NominalWeights",
     "NominalWeightsDetails",
     "ScoreDistribution",
+    "TuckerDetails",
     "__version__",
     "equate",
     "errors",

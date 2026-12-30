@@ -58,11 +58,22 @@ from flexpyequate.distributions import (
 from flexpyequate.errors import ScoreDistributionError, SparseDataWarning, SpecificationError
 from flexpyequate.methods import (
     ArcForm,
+    Bootstrap,
+    BraunHollandDetails,
+    ChainedEquipercentileDetails,
     CircleArc,
     CircleArcDetails,
+    FrequencyEstimationDetails,
+    LevineObserved,
+    LevineObservedDetails,
+    LevineTrue,
+    LevineTrueDetails,
     MidpointMethod,
     NominalWeights,
     NominalWeightsDetails,
+    TuckerDetails,
+    _as_generator,
+    _check_replications,
 )
 
 __all__ = ["EquatingMethod", "EquatingResult", "StandardError", "equate"]
@@ -84,6 +95,18 @@ EquatingMethod = Literal[
 ]
 Design = Literal["equivalent_groups", "single_group", "nonequivalent_groups"]
 StandardError = Literal["analytic", "analytic_normal", "bootstrap"]
+
+MethodOptions = CircleArc | NominalWeights | LevineObserved | LevineTrue
+MethodDetails = (
+    CircleArcDetails
+    | NominalWeightsDetails
+    | TuckerDetails
+    | LevineObservedDetails
+    | LevineTrueDetails
+    | BraunHollandDetails
+    | FrequencyEstimationDetails
+    | ChainedEquipercentileDetails
+)
 
 _ANCHOR_METHODS = (
     "tucker",
@@ -119,7 +142,7 @@ class _Options:
     high_point: tuple[float, float] | None = None
     n_items: tuple[float, float, float] | None = None
     identity_weight: float | None = None
-    spec: CircleArc | NominalWeights | None = None
+    spec: MethodOptions | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -149,23 +172,6 @@ class EquatingResult:
         equipercentile methods and circle-arc equating.
     ddof : int
         Delta degrees of freedom used for the variances and covariances of the linear methods.
-    synthetic_weight : float or None
-        Weight :math:`w_1` of the population that took form X in the synthetic population
-        (Tucker, Levine observed-score, Braun-Holland and frequency-estimation methods); ``None``
-        otherwise.
-    anchor : str or None
-        ``"internal"`` or ``"external"`` for the Levine methods; ``None`` otherwise.
-    gamma : tuple of float or None
-        :math:`(\gamma_1, \gamma_2)` of the Tucker, Levine and nominal weights methods (also
-        when they supply the middle point of a circle arc); ``None`` otherwise.
-    synthetic_moments : pandas.DataFrame or None
-        Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and ``y``,
-        columns ``mean`` and ``sd``) for the Tucker, Levine observed-score, Braun-Holland and
-        nominal weights methods; ``None`` otherwise. The nominal weights method estimates no
-        standard deviation, so its ``sd`` is NaN.
-    anchor_distributions : tuple of ScoreDistribution or None
-        Chained equipercentile equating: the anchor distributions in the population that took X
-        and in the population that took Y; ``None`` otherwise.
     see : numpy.ndarray or None
         Standard error of equating at each possible score of form X, if ``standard_error`` was
         asked for; ``None`` otherwise.
@@ -177,18 +183,33 @@ class EquatingResult:
     bootstrap_mean : numpy.ndarray or None
         Bootstrap: mean of the equated scores over the bootstrap samples. Its difference from
         ``equated`` estimates the bias of the equating function.
-    method_options : CircleArc or NominalWeights or None
+    method_options : CircleArc, NominalWeights, LevineObserved, LevineTrue or None
         The specification of a method that takes options, as passed to :func:`equate` (for the
         strings ``"circle_arc"`` and ``"nominal_weights"``, the object they are short for);
         ``None`` for the other methods.
-    details : CircleArcDetails or NominalWeightsDetails or None
-        What such a method used after resolving its defaults from the data: for circle-arc
-        equating the three points and the circle, for the nominal weights method the numbers of
-        items. ``None`` for the other methods.
+    details : object or None
+        What the method used after resolving its defaults from the data, in a class of its own
+        for each method (:class:`~flexpyequate.TuckerDetails`,
+        :class:`~flexpyequate.LevineObservedDetails`, :class:`~flexpyequate.LevineTrueDetails`,
+        :class:`~flexpyequate.BraunHollandDetails`,
+        :class:`~flexpyequate.FrequencyEstimationDetails`,
+        :class:`~flexpyequate.ChainedEquipercentileDetails`,
+        :class:`~flexpyequate.NominalWeightsDetails`, :class:`~flexpyequate.CircleArcDetails`):
+        the synthetic weight, :math:`(\gamma_1, \gamma_2)`, the moments in the synthetic
+        population, the kind of anchor, the anchor distributions, the numbers of items, the
+        three points and the circle of a circle arc. ``None`` for the methods that resolve
+        nothing (identity, mean, linear, equipercentile, chained linear).
     identity_weight : float or None
         Weight :math:`w_I` of the identity in the synthetic function
         :math:`(1 - w_I)\,e_Y(x) + w_I\,x`, if one was asked for. ``equated``, ``slope``,
         ``intercept`` and :meth:`transform` describe the averaged function.
+
+    Notes
+    -----
+    ``synthetic_weight``, ``anchor``, ``gamma``, ``synthetic_moments`` and
+    ``anchor_distributions`` were fields of the result in version 0.1. They are now fields of
+    ``details``; reading them from the result still works, issues a ``DeprecationWarning``, and
+    will be removed in version 0.3.
     """
 
     method: EquatingMethod
@@ -200,18 +221,38 @@ class EquatingResult:
     slope: float | None
     intercept: float | None
     ddof: int
-    synthetic_weight: float | None = None
-    anchor: Anchor | None = None
-    gamma: tuple[float, float] | None = None
-    synthetic_moments: pd.DataFrame | None = None
-    anchor_distributions: tuple[ScoreDistribution, ScoreDistribution] | None = None
     see: FloatArray | None = None
     standard_error: StandardError | None = None
     n_replications: int | None = None
     bootstrap_mean: FloatArray | None = None
     identity_weight: float | None = None
-    method_options: CircleArc | NominalWeights | None = None
-    details: CircleArcDetails | NominalWeightsDetails | None = None
+    method_options: MethodOptions | None = None
+    details: MethodDetails | None = None
+
+    @property
+    def synthetic_weight(self) -> float | None:
+        """Deprecated: use ``details.synthetic_weight``."""
+        return _deprecated_field(self, "synthetic_weight")  # type: ignore[no-any-return]
+
+    @property
+    def anchor(self) -> Anchor | None:
+        """Deprecated: use ``details.anchor``."""
+        return _deprecated_field(self, "anchor")  # type: ignore[no-any-return]
+
+    @property
+    def gamma(self) -> tuple[float, float] | None:
+        """Deprecated: use ``details.gamma``."""
+        return _deprecated_field(self, "gamma")  # type: ignore[no-any-return]
+
+    @property
+    def synthetic_moments(self) -> pd.DataFrame | None:
+        """Deprecated: use ``details.synthetic_moments``."""
+        return _deprecated_field(self, "synthetic_moments")  # type: ignore[no-any-return]
+
+    @property
+    def anchor_distributions(self) -> tuple[ScoreDistribution, ScoreDistribution] | None:
+        """Deprecated: use ``details.anchor_distributions``."""
+        return _deprecated_field(self, "anchor_distributions")  # type: ignore[no-any-return]
 
     def transform(self, values: ArrayLike) -> FloatArray:
         """Equate arbitrary form-X scores (also between possible scores) to the form-Y scale.
@@ -235,8 +276,9 @@ class EquatingResult:
             return np.asarray(self.intercept + self.slope * points, dtype=np.float64)
         if isinstance(self.details, CircleArcDetails):
             equated = _arc_function(self.details, self.x, self.y)(points)
-        elif self.anchor_distributions is not None:
-            equated = _chained_equipercentile(self.x, self.y, *self.anchor_distributions, points)
+        elif isinstance(self.details, ChainedEquipercentileDetails):
+            anchors = self.details.anchor_distributions
+            equated = _chained_equipercentile(self.x, self.y, *anchors, points)
         else:
             equated = _equipercentile(self.x, self.y, points)
         return _with_identity(equated, points, self.identity_weight)
@@ -287,6 +329,32 @@ class EquatingResult:
         if self.slope is not None and self.intercept is not None:
             line += f", slope={self.slope:.6f}, intercept={self.intercept:.6f}"
         return line + f", n_scores={self.scores.size})"
+
+
+_REMOVED_IN = "0.3.0"
+
+
+def _detail(result: EquatingResult, name: str) -> Any:
+    """Return the field ``name`` of the details of ``result``, or ``None`` if it has none.
+
+    For circle-arc equating the field is looked up in the details of the middle point.
+    """
+    details: object = result.details
+    if isinstance(details, CircleArcDetails):
+        details = details.midpoint_details
+    return getattr(details, name, None)
+
+
+def _deprecated_field(result: EquatingResult, name: str) -> Any:
+    where = "details.midpoint_details" if result.method == "circle_arc" else "details"
+    warnings.warn(
+        f"EquatingResult.{name} is deprecated and will be removed in flexpyequate "
+        f"{_REMOVED_IN}; use result.{where}.{name} (a method that has no such value has no "
+        "such field).",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return _detail(result, name)
 
 
 def _with_identity(equated: FloatArray, scores: FloatArray, weight: float | None) -> FloatArray:
@@ -386,8 +454,9 @@ def _circle_arc_result(
     options: _Options,
     *,
     midpoint_method: MidpointMethod | None = None,
-    items: tuple[float, float, float] | None = None,
-    **fields: Any,
+    midpoint_details: (
+        NominalWeightsDetails | TuckerDetails | LevineObservedDetails | BraunHollandDetails | None
+    ) = None,
 ) -> EquatingResult:
     """Circle-arc equating of the possible scores of X through the given middle point."""
     if midpoint_method is None and options.midpoint is not None:
@@ -434,9 +503,8 @@ def _circle_arc_result(
             high_point=high,
             center=function.center,
             radius=function.radius,
-            midpoint_details=None if items is None else NominalWeightsDetails(*items),
+            midpoint_details=midpoint_details,
         ),
-        **fields,
     )
 
 
@@ -480,10 +548,11 @@ def _equate_with_anchor(
             raise SpecificationError(f"synthetic_weight must lie in [0, 1], got {weight}.")
     uses_levine = source in ("levine_observed", "levine_true")
     if uses_levine and anchor not in ("internal", "external"):
+        name = {"levine_observed": "LevineObserved", "levine_true": "LevineTrue"}[source]
         raise SpecificationError(
-            f"{'midpoint' if method == 'circle_arc' else 'method'}={source!r} needs "
-            'anchor="internal" (the anchor items count towards the total score) or '
-            'anchor="external".'
+            f"{'midpoint' if method == 'circle_arc' else 'method'}={source!r} needs anchor: "
+            f'pass {name}(anchor="internal") (the anchor items count towards the total score) '
+            f'or {name}(anchor="external").'
         )
     if method in ("nominal_weights", "circle_arc"):
         return _small_sample_with_anchor(x, y, method, source, weight, options)
@@ -501,7 +570,7 @@ def _equate_with_anchor(
             slope=None,
             intercept=None,
             ddof=ddof,
-            anchor_distributions=anchors,
+            details=ChainedEquipercentileDetails(anchors),
         )
     if method == "frequency_estimation":
         assert weight is not None
@@ -519,9 +588,11 @@ def _equate_with_anchor(
             slope=None,
             intercept=None,
             ddof=ddof,
-            synthetic_weight=weight,
-            synthetic_moments=_synthetic_frame(
-                x_synthetic.mean, x_synthetic.sd(), y_synthetic.mean, y_synthetic.sd()
+            details=FrequencyEstimationDetails(
+                weight,
+                _synthetic_frame(
+                    x_synthetic.mean, x_synthetic.sd(), y_synthetic.mean, y_synthetic.sd()
+                ),
             ),
         )
 
@@ -561,6 +632,19 @@ def _equate_with_anchor(
             intercept = moments.mean_y - slope * moments.mean_x
             synthetic = _synthetic_frame(moments.mean_x, moments.sd_x, moments.mean_y, moments.sd_y)
 
+    details: MethodDetails | None = None
+    if method == "tucker":
+        assert weight is not None and gamma is not None
+        details = TuckerDetails(weight, gamma, synthetic)
+    elif method == "levine_observed":
+        assert weight is not None and gamma is not None and anchor is not None
+        details = LevineObservedDetails(anchor, weight, gamma, synthetic)
+    elif method == "levine_true":
+        assert gamma is not None and anchor is not None
+        details = LevineTrueDetails(anchor, gamma)
+    elif method == "braun_holland":
+        assert weight is not None
+        details = BraunHollandDetails(weight, synthetic)
     x_margin, y_margin = x.x, y.x
     return EquatingResult(
         method=method,
@@ -572,10 +656,8 @@ def _equate_with_anchor(
         slope=float(slope),
         intercept=float(intercept),
         ddof=ddof,
-        synthetic_weight=weight,
-        anchor=anchor if uses_levine else None,
-        gamma=gamma,
-        synthetic_moments=synthetic,
+        method_options=options.spec,
+        details=details,
     )
 
 
@@ -622,6 +704,25 @@ def _small_sample_with_anchor(
             )
         middle = synthetic_means(group_1, group_2, gamma[0], gamma[1], weight)
     if method == "circle_arc":
+        midpoint_details: (
+            NominalWeightsDetails
+            | TuckerDetails
+            | LevineObservedDetails
+            | BraunHollandDetails
+            | None
+        ) = None
+        if source == "braun_holland":
+            assert weight is not None
+            midpoint_details = BraunHollandDetails(weight)
+        elif gamma is not None:
+            assert weight is not None
+            if items is not None:
+                midpoint_details = NominalWeightsDetails(*items, weight, gamma)
+            elif source == "tucker":
+                midpoint_details = TuckerDetails(weight, gamma)
+            else:
+                assert options.anchor is not None
+                midpoint_details = LevineObservedDetails(options.anchor, weight, gamma)
         return _circle_arc_result(
             x.x,
             y.x,
@@ -629,11 +730,9 @@ def _small_sample_with_anchor(
             "nonequivalent_groups",
             options,
             midpoint_method=cast(MidpointMethod, source),
-            items=items,
-            synthetic_weight=weight,
-            anchor=options.anchor if source == "levine_observed" else None,
-            gamma=gamma,
+            midpoint_details=midpoint_details,
         )
+    assert items is not None and weight is not None and gamma is not None
     intercept = middle[1] - middle[0]
     return EquatingResult(
         method=method,
@@ -645,11 +744,13 @@ def _small_sample_with_anchor(
         slope=1.0,
         intercept=float(intercept),
         ddof=options.ddof,
-        synthetic_weight=weight,
-        gamma=gamma,
-        synthetic_moments=_synthetic_frame(middle[0], float("nan"), middle[1], float("nan")),
         method_options=options.spec,
-        details=None if items is None else NominalWeightsDetails(*items),
+        details=NominalWeightsDetails(
+            *items,
+            weight,
+            gamma,
+            _synthetic_frame(middle[0], float("nan"), middle[1], float("nan")),
+        ),
     )
 
 
@@ -657,14 +758,15 @@ def equate(
     x: ScoreDistribution | BivariateScoreDistribution,
     y: ScoreDistribution | BivariateScoreDistribution | None = None,
     *,
-    method: EquatingMethod | CircleArc | NominalWeights = "equipercentile",
+    method: EquatingMethod | MethodOptions = "equipercentile",
+    design: Design | None = None,
     ddof: int = 0,
     synthetic_weight: float | None = None,
-    anchor: Anchor | None = None,
-    standard_error: StandardError | None = None,
-    n_replications: int = 1000,
-    rng: np.random.Generator | int | None = None,
+    standard_error: StandardError | Bootstrap | None = None,
     identity_weight: float | None = None,
+    anchor: Anchor | None = None,
+    n_replications: int | None = None,
+    rng: np.random.Generator | int | None = None,
 ) -> EquatingResult:
     r"""Equate form X to the scale of form Y from their score distributions.
 
@@ -886,11 +988,16 @@ def equate(
         and a single group; ``"tucker"``, ``"levine_observed"``, ``"levine_true"``,
         ``"braun_holland"``, ``"chained_linear"``, ``"frequency_estimation"``,
         ``"chained_equipercentile"`` or ``"nominal_weights"`` for non-equivalent groups;
-        ``"circle_arc"`` for every design. The two methods that take options are specified by
-        an object: :class:`~flexpyequate.CircleArc` (``arc``, ``midpoint``, ``low_point``,
-        ``high_point``) and :class:`~flexpyequate.NominalWeights` (``n_items_x``,
-        ``n_items_y``, ``n_items_anchor``). The strings ``"circle_arc"`` and
-        ``"nominal_weights"`` are short for ``CircleArc()`` and ``NominalWeights()``.
+        ``"circle_arc"`` for every design. The methods that take options are specified by an
+        object: :class:`~flexpyequate.CircleArc` (``arc``, ``midpoint``, ``low_point``,
+        ``high_point``), :class:`~flexpyequate.NominalWeights` (``n_items_x``, ``n_items_y``,
+        ``n_items_anchor``), :class:`~flexpyequate.LevineObserved` and
+        :class:`~flexpyequate.LevineTrue` (``anchor``). The strings ``"circle_arc"`` and
+        ``"nominal_weights"`` are short for ``CircleArc()`` and ``NominalWeights()``; the Levine
+        methods need the kind of anchor and have no short form.
+    design : {"equivalent_groups", "single_group", "nonequivalent_groups"}, optional
+        The data collection design. It follows from the inputs (see above), so it need not be
+        given; if it is, it must agree with them.
     ddof : int, default 0
         Delta degrees of freedom of the variances and covariances in the linear methods: 0
         (population form, as in Kolen & Brennan) or 1 (sample form, as R ``equate``). The
@@ -900,45 +1007,50 @@ def equate(
         Levine observed-score, Braun-Holland, frequency-estimation and nominal weights methods
         (also as the ``midpoint`` of a circle arc). By default the weights are proportional to
         the sample sizes, :math:`w_1 = N_1 / (N_1 + N_2)`. Other methods ignore it.
-    anchor : {"internal", "external"}, optional
-        Required by the Levine methods: ``"internal"`` if the anchor items count towards the
-        total scores, ``"external"`` if the anchor is scored separately. Other methods ignore it.
-    standard_error : {"analytic", "analytic_normal", "bootstrap"}, optional
-        Compute standard errors of equating at the possible scores of form X (see above). By
-        default none are computed. The variances and covariances plugged into the analytic
-        formulas follow ``ddof``; third and fourth moments always divide by :math:`N`
-        (``ddof=1`` reproduces R ``equate``'s standard error of linear equating for equivalent
-        groups).
-    n_replications : int, default 1000
-        Number of bootstrap samples :math:`B` (R ``equate::bootstrap``'s ``reps``).
-    rng : numpy.random.Generator or int, optional
-        Random number generator or non-negative integer seed. Required for the bootstrap, so
-        that a result can be reproduced; ignored otherwise.
+    standard_error : {"analytic", "analytic_normal"} or Bootstrap, optional
+        Compute standard errors of equating at the possible scores of form X (see above):
+        ``"analytic"``, ``"analytic_normal"``, or a :class:`~flexpyequate.Bootstrap` object with
+        the random number generator and the number of replications. By default none are
+        computed. The variances and covariances plugged into the analytic formulas follow
+        ``ddof``; third and fourth moments always divide by :math:`N` (``ddof=1`` reproduces R
+        ``equate``'s standard error of linear equating for equivalent groups).
     identity_weight : float, optional
         Weight :math:`w_I` of the identity, between 0 and 1. The equating function of ``method``
         is averaged with :math:`e(x) = x`; meaningful when the two forms have the same score
         scale. By default no averaging. This is the weight of the identity: in the notation of
         Babcock, Albano & Raymond (2012, eq. 10), :math:`\mathrm{Syn} = w\,e + (1 - w)\,
         \mathrm{ID}`, it is :math:`1 - w`.
+    anchor : {"internal", "external"}, optional
+        Deprecated since version 0.2, removed in 0.3: pass
+        ``method=LevineObserved(anchor=...)`` or ``method=LevineTrue(anchor=...)``.
+    n_replications : int, optional
+        Deprecated since version 0.2, removed in 0.3: pass
+        ``standard_error=Bootstrap(rng=..., n_replications=...)``.
+    rng : numpy.random.Generator or int, optional
+        Deprecated since version 0.2, removed in 0.3, together with the string
+        ``standard_error="bootstrap"``: pass ``standard_error=Bootstrap(rng=...)``.
 
     Returns
     -------
     EquatingResult
         The conversion table and, for the linear methods, slope and intercept; with
-        ``standard_error``, also ``see``. For circle-arc equating, ``details`` holds the three
-        points and the circle; for the nominal weights method, the numbers of items.
+        ``standard_error``, also ``see``. ``details`` holds what the method resolved from the
+        data (the synthetic weight, :math:`\gamma`, the three points of a circle arc, ...).
 
     Raises
     ------
     SpecificationError
-        If the inputs do not match a supported design, the method does not belong to the design,
-        a required argument is missing, a variance or covariance the method divides by is not
-        positive, the requested analytic standard error does not exist for the method, the
-        bootstrap is asked for without ``rng``, the middle point of a circle arc does not lie
-        between its end points, or the symmetric arc is not a function of the form-X score.
+        If the inputs do not match a supported design or the ``design`` that was given, the
+        method does not belong to the design, a required argument is missing, a deprecated
+        argument is given together with the object that replaces it, a variance or
+        covariance the method divides by is not positive, the requested analytic standard error
+        does not exist for the method, the middle point of a circle arc does not lie between
+        its end points, or the symmetric arc is not a function of the form-X score.
 
     Warns
     -----
+    DeprecationWarning
+        ``anchor``, ``n_replications``, ``rng`` or ``standard_error="bootstrap"`` is used.
     SparseDataWarning
         Braun-Holland and frequency-estimation methods: an anchor score was observed in one
         population only. Bootstrap: some bootstrap samples could not be equated and were left
@@ -985,6 +1097,44 @@ def equate(
     >>> round(fe.equate(x, y, method="mean").intercept, 2)
     0.65
     """
+    if design is not None:
+        _check_design(design, x, y)
+    if anchor is not None:
+        levine_object = isinstance(method, (LevineObserved, LevineTrue)) or (
+            isinstance(method, CircleArc) and isinstance(method.midpoint, LevineObserved)
+        )
+        if levine_object:
+            raise SpecificationError(
+                "anchor was given both to equate() and in the method object; drop the "
+                "deprecated argument anchor of equate()."
+            )
+        warnings.warn(
+            f"The argument anchor of equate() is deprecated and will be removed in flexpyequate "
+            f'{_REMOVED_IN}; pass method=LevineObserved(anchor="internal") or '
+            'method=LevineTrue(anchor="internal") (as the middle point of a circle arc, '
+            "CircleArc(midpoint=LevineObserved(anchor=...))).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    old_bootstrap = [
+        name
+        for name, value in (("n_replications", n_replications), ("rng", rng))
+        if value is not None
+    ]
+    if isinstance(standard_error, Bootstrap):
+        if old_bootstrap:
+            raise SpecificationError(
+                f"{' and '.join(old_bootstrap)} was given both to equate() and in the Bootstrap "
+                "object; drop the deprecated arguments n_replications and rng of equate()."
+            )
+    elif old_bootstrap or standard_error == "bootstrap":
+        warnings.warn(
+            'standard_error="bootstrap" and the arguments n_replications and rng of equate() '
+            f"are deprecated and will be removed in flexpyequate {_REMOVED_IN}; pass "
+            "standard_error=Bootstrap(rng=..., n_replications=...).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     method, options = _method_and_options(
         method,
         _Options(
@@ -997,33 +1147,59 @@ def equate(
     point = _equate_point(x, y, method, options)
     if standard_error is None:
         return point
-    if standard_error not in get_args(StandardError):
+    if isinstance(standard_error, Bootstrap):
+        generator, replications = standard_error._generator(), standard_error.n_replications
+        kind: StandardError = "bootstrap"
+    elif isinstance(standard_error, str) and standard_error in get_args(StandardError):
+        kind = standard_error
+    else:
         raise SpecificationError(
-            f"Unknown standard_error {standard_error!r}; choose one of "
-            f"{', '.join(get_args(StandardError))}, or None."
+            f'Unknown standard_error {standard_error!r}; choose "analytic", '
+            '"analytic_normal", a Bootstrap object, or None.'
         )
-    if standard_error == "bootstrap":
-        generator = _as_generator(rng)
-        if not (
-            isinstance(n_replications, (int, np.integer))
-            and not isinstance(n_replications, bool)
-            and n_replications >= 2
-        ):
-            raise SpecificationError(
-                f"n_replications must be an integer of at least 2, got {n_replications!r}."
-            )
-        see, mean, n_used = _bootstrap(x, y, point, method, options, int(n_replications), generator)
+    if kind == "bootstrap":
+        if not isinstance(standard_error, Bootstrap):
+            generator = _as_generator(rng)
+            replications = 1000 if n_replications is None else n_replications
+            _check_replications(replications)
+        see, mean, n_used = _bootstrap(x, y, point, method, options, int(replications), generator)
         return replace(
             point,
             see=_freeze(see),
-            standard_error=standard_error,
+            standard_error=kind,
             n_replications=n_used,
             bootstrap_mean=_freeze(mean),
         )
-    see = _analytic_see(
-        x, y, point, method, ddof, anchor, normal=standard_error == "analytic_normal"
-    )
-    return replace(point, see=_freeze(see), standard_error=standard_error)
+    see = _analytic_see(x, y, point, method, ddof, options.anchor, normal=kind == "analytic_normal")
+    return replace(point, see=_freeze(see), standard_error=kind)
+
+
+def _check_design(
+    design: object,
+    x: ScoreDistribution | BivariateScoreDistribution,
+    y: ScoreDistribution | BivariateScoreDistribution | None,
+) -> None:
+    """Check that ``design`` is a design and the one that the inputs determine."""
+    if not (isinstance(design, str) and design in get_args(Design)):
+        raise SpecificationError(
+            f"Unknown design {design!r}; choose one of {', '.join(get_args(Design))}, or None."
+        )
+    inferred: str | None = None
+    if isinstance(x, BivariateScoreDistribution):
+        if y is None:
+            inferred = "single_group"
+        elif isinstance(y, BivariateScoreDistribution):
+            inferred = "nonequivalent_groups"
+    elif isinstance(x, ScoreDistribution) and isinstance(y, ScoreDistribution):
+        inferred = "equivalent_groups"
+    # Inputs that match no design are reported by the equating itself.
+    if inferred is not None and inferred != design:
+        raise SpecificationError(
+            f"design={design!r} does not agree with the inputs, which are those of "
+            f"{inferred!r}: two ScoreDistribution objects are equivalent groups, one "
+            "BivariateScoreDistribution is a single group, two are non-equivalent groups with "
+            "an anchor test."
+        )
 
 
 def _method_and_options(method: object, options: _Options) -> tuple[EquatingMethod, _Options]:
@@ -1041,6 +1217,9 @@ def _method_and_options(method: object, options: _Options) -> tuple[EquatingMeth
         n_items = None
         if isinstance(method.midpoint, NominalWeights):
             midpoint, n_items = "nominal_weights", method.midpoint._n_items()
+        elif isinstance(method.midpoint, LevineObserved):
+            midpoint = "levine_observed"
+            options = replace(options, anchor=method.midpoint.anchor)
         else:
             midpoint = method.midpoint
         return "circle_arc", replace(
@@ -1054,24 +1233,22 @@ def _method_and_options(method: object, options: _Options) -> tuple[EquatingMeth
         )
     if isinstance(method, NominalWeights):
         return "nominal_weights", replace(options, n_items=method._n_items(), spec=method)
+    if isinstance(method, LevineObserved):
+        return "levine_observed", replace(options, anchor=method.anchor, spec=method)
+    if isinstance(method, LevineTrue):
+        return "levine_true", replace(options, anchor=method.anchor, spec=method)
+    if options.anchor is not None and options.anchor in get_args(Anchor):
+        # The deprecated form: the result reports the object that replaces it.
+        if method == "levine_observed":
+            return "levine_observed", replace(options, spec=LevineObserved(anchor=options.anchor))
+        if method == "levine_true":
+            return "levine_true", replace(options, spec=LevineTrue(anchor=options.anchor))
     if not (isinstance(method, str) and method in get_args(EquatingMethod)):
         raise SpecificationError(
             f"Unknown method {method!r}; choose one of {', '.join(get_args(EquatingMethod))}, "
-            "or a CircleArc or NominalWeights object."
+            "or a CircleArc, NominalWeights, LevineObserved or LevineTrue object."
         )
     return cast(EquatingMethod, method), options
-
-
-def _as_generator(rng: np.random.Generator | int | None) -> np.random.Generator:
-    """Return ``rng`` itself, or a new generator seeded with the integer ``rng``."""
-    if isinstance(rng, np.random.Generator):
-        return rng
-    if isinstance(rng, (int, np.integer)) and not isinstance(rng, bool) and rng >= 0:
-        return np.random.default_rng(int(rng))
-    raise SpecificationError(
-        'standard_error="bootstrap" needs rng: a numpy.random.Generator or a non-negative '
-        f"integer seed, got {rng!r}."
-    )
 
 
 def _resample(
@@ -1118,7 +1295,7 @@ def _bootstrap(
     Returns the standard errors, the bootstrap means and the number of replications used.
     """
     details = point.details
-    options = replace(options, synthetic_weight=point.synthetic_weight)
+    options = replace(options, synthetic_weight=_detail(point, "synthetic_weight"))
     if isinstance(details, CircleArcDetails):
         options = replace(options, low_point=details.low_point, high_point=details.high_point)
         details = details.midpoint_details
@@ -1255,7 +1432,7 @@ def _small_sample_see(
     assert isinstance(y, BivariateScoreDistribution)
     source = midpoint_method
     if source == "braun_holland":
-        assert point.synthetic_weight is not None
+        assert _detail(point, "synthetic_weight") is not None
         return post_stratified_mean_se(
             x.x_scores,
             y.x_scores,
@@ -1263,7 +1440,7 @@ def _small_sample_see(
             y.probabilities,
             x.n,
             y.n,
-            point.synthetic_weight,
+            _detail(point, "synthetic_weight"),
             gradient,
         )
     assert source in (
@@ -1277,9 +1454,9 @@ def _small_sample_see(
         cast(MiddlePoint, source),
         GroupMoments.of(x, ddof),
         GroupMoments.of(y, ddof),
-        point.synthetic_weight,
-        point.anchor,
-        point.gamma if source == "nominal_weights" else None,
+        _detail(point, "synthetic_weight"),
+        _detail(point, "anchor"),
+        _detail(point, "gamma") if source == "nominal_weights" else None,
     )
     omega = _block_diagonal(
         moment_covariance(x.x_scores, x.y_scores, x.probabilities, x.n, ddof=ddof, normal=normal),
@@ -1305,7 +1482,8 @@ def _analytic_see_base(
     def unavailable(reason: str) -> SpecificationError:
         return SpecificationError(
             f'standard_error="{name}" is not available for method={method!r} with '
-            f'{point.design.replace("_", " ")}: {reason} Use standard_error="bootstrap".'
+            f"{point.design.replace('_', ' ')}: {reason} Use the bootstrap, "
+            "standard_error=Bootstrap(rng=...)."
         )
 
     if method == "identity":
@@ -1334,7 +1512,7 @@ def _analytic_see_base(
                 raise unavailable(
                     "the method depends on the whole joint distributions, not on their moments."
                 )
-            assert point.synthetic_weight is not None
+            assert _detail(point, "synthetic_weight") is not None
             see = braun_holland_se(
                 x.x_scores,
                 y.x_scores,
@@ -1342,7 +1520,7 @@ def _analytic_see_base(
                 y.probabilities,
                 x.n,
                 y.n,
-                point.synthetic_weight,
+                _detail(point, "synthetic_weight"),
             )
             if see is None:
                 raise unavailable("an anchor score was observed in one population only.")
@@ -1352,7 +1530,7 @@ def _analytic_see_base(
             method,
             GroupMoments.of(x, ddof),
             GroupMoments.of(y, ddof),
-            point.synthetic_weight,
+            _detail(point, "synthetic_weight"),
             anchor,
         )
         omega = _block_diagonal(

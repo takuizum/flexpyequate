@@ -1,29 +1,47 @@
-"""Equating methods that take options, and what they report back.
+"""Equating methods and standard errors that take options, and what the methods report back.
 
 A method without options is named by a string (``method="linear"``). A method with options is
 specified by a small frozen dataclass (``method=CircleArc(arc="symmetric")``), so that an option
 can only be given to the method it belongs to; the string ``"circle_arc"`` is short for
-``CircleArc()`` and ``"nominal_weights"`` for ``NominalWeights()``. The values that a method
-resolved from the data are returned in ``EquatingResult.details``.
+``CircleArc()`` and ``"nominal_weights"`` for ``NominalWeights()``. The Levine methods need the
+kind of anchor and have no short form. The bootstrap standard error is specified in the same
+way (``standard_error=Bootstrap(rng=1)``). The values that a method resolved from the data are
+returned in ``EquatingResult.details``, in one class per method.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal, get_args
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal, get_args
 
 import numpy as np
 
+from flexpyequate._neat import Anchor
 from flexpyequate._small_sample import ArcForm
 from flexpyequate.errors import SpecificationError
 
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from flexpyequate.distributions import ScoreDistribution
+
 __all__ = [
+    "Anchor",
     "ArcForm",
+    "Bootstrap",
+    "BraunHollandDetails",
+    "ChainedEquipercentileDetails",
     "CircleArc",
     "CircleArcDetails",
+    "FrequencyEstimationDetails",
+    "LevineObserved",
+    "LevineObservedDetails",
+    "LevineTrue",
+    "LevineTrueDetails",
     "MidpointMethod",
     "NominalWeights",
     "NominalWeightsDetails",
+    "TuckerDetails",
 ]
 
 MidpointMethod = Literal[
@@ -47,6 +65,143 @@ def _as_point(value: object, name: str) -> tuple[float, float]:
     if not (np.isfinite(x_value) and np.isfinite(y_value)):
         raise SpecificationError(f"{name} must be finite, got {value!r}.")
     return x_value, y_value
+
+
+def _check_anchor(anchor: object, name: str) -> None:
+    if not (isinstance(anchor, str) and anchor in get_args(Anchor)):
+        raise SpecificationError(
+            f'{name} needs anchor="internal" (the anchor items count towards the total score) '
+            f'or anchor="external" (the anchor is scored separately), got {anchor!r}.'
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LevineObserved:
+    r"""Levine observed-score linear equating (Kolen & Brennan, 2014, section 4.2).
+
+    Pass it as ``method`` of :func:`flexpyequate.equate`, or as ``midpoint`` of
+    :class:`CircleArc`. See :func:`flexpyequate.equate` for the formulas.
+
+    Parameters
+    ----------
+    anchor : {"internal", "external"}
+        ``"internal"`` if the anchor items count towards the total scores, ``"external"`` if the
+        anchor is scored separately. The two give different :math:`\gamma`, so there is no
+        default.
+
+    Raises
+    ------
+    SpecificationError
+        If ``anchor`` is not one of the two choices.
+
+    Examples
+    --------
+    >>> import flexpyequate as fe
+    >>> fe.LevineObserved(anchor="internal")
+    LevineObserved(anchor='internal')
+    """
+
+    anchor: Anchor
+
+    def __post_init__(self) -> None:
+        """Check the kind of anchor."""
+        _check_anchor(self.anchor, "LevineObserved")
+
+
+@dataclass(frozen=True, kw_only=True)
+class LevineTrue:
+    r"""Levine true-score linear equating (Kolen & Brennan, 2014, section 4.2).
+
+    Pass it as ``method`` of :func:`flexpyequate.equate`. See :func:`flexpyequate.equate` for
+    the formulas.
+
+    Parameters
+    ----------
+    anchor : {"internal", "external"}
+        ``"internal"`` if the anchor items count towards the total scores, ``"external"`` if the
+        anchor is scored separately. There is no default.
+
+    Raises
+    ------
+    SpecificationError
+        If ``anchor`` is not one of the two choices.
+
+    Examples
+    --------
+    >>> import flexpyequate as fe
+    >>> fe.LevineTrue(anchor="external")
+    LevineTrue(anchor='external')
+    """
+
+    anchor: Anchor
+
+    def __post_init__(self) -> None:
+        """Check the kind of anchor."""
+        _check_anchor(self.anchor, "LevineTrue")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Bootstrap:
+    r"""Bootstrap standard errors of equating (Kolen & Brennan, 2014, section 7.2).
+
+    Pass it as ``standard_error`` of :func:`flexpyequate.equate`. Every replication draws
+    :math:`N` examinees with replacement from every sample and repeats the whole procedure.
+
+    Parameters
+    ----------
+    rng : numpy.random.Generator or int
+        Random number generator or non-negative integer seed. Required, so that a result can be
+        reproduced.
+    n_replications : int, default 1000
+        Number of bootstrap samples :math:`B` (R ``equate::bootstrap``'s ``reps``), at least 2.
+
+    Raises
+    ------
+    SpecificationError
+        If ``rng`` is neither a generator nor a non-negative integer, or ``n_replications`` is
+        not an integer of at least 2.
+
+    Examples
+    --------
+    >>> import flexpyequate as fe
+    >>> fe.Bootstrap(rng=1, n_replications=500)
+    Bootstrap(rng=1, n_replications=500)
+    """
+
+    rng: np.random.Generator | int
+    n_replications: int = 1000
+
+    def __post_init__(self) -> None:
+        """Check the generator and the number of replications."""
+        _as_generator(self.rng)
+        _check_replications(self.n_replications)
+
+    def _generator(self) -> np.random.Generator:
+        """Return ``rng`` itself, or a new generator seeded with the integer ``rng``."""
+        return _as_generator(self.rng)
+
+
+def _as_generator(rng: object) -> np.random.Generator:
+    """Return ``rng`` itself, or a new generator seeded with the integer ``rng``."""
+    if isinstance(rng, np.random.Generator):
+        return rng
+    if isinstance(rng, (int, np.integer)) and not isinstance(rng, bool) and rng >= 0:
+        return np.random.default_rng(int(rng))
+    raise SpecificationError(
+        "The bootstrap needs rng: a numpy.random.Generator or a non-negative integer seed "
+        f"(standard_error=Bootstrap(rng=...)), got {rng!r}."
+    )
+
+
+def _check_replications(n_replications: object) -> None:
+    if not (
+        isinstance(n_replications, (int, np.integer))
+        and not isinstance(n_replications, bool)
+        and n_replications >= 2
+    ):
+        raise SpecificationError(
+            f"n_replications must be an integer of at least 2, got {n_replications!r}."
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,13 +287,14 @@ class CircleArc:
         The simplified arc (the line through the end points plus an arc; the form that
         Livingston & Kim, 2009, propose, R ``equate``'s ``simple = TRUE``) or the symmetric arc
         (the circle through the three points; Kim & Livingston, 2010).
-    midpoint : str or NominalWeights, optional
+    midpoint : str or NominalWeights or LevineObserved, optional
         With an anchor test (required there, not allowed otherwise): the method that equates the
-        mean of form X, ``"nominal_weights"``, ``"tucker"``, ``"levine_observed"`` (needs
-        ``anchor`` of :func:`flexpyequate.equate`), ``"braun_holland"``, ``"chained_mean"`` or
-        ``"chained_linear"``, or a :class:`NominalWeights` object with the numbers of items.
-        ``"nominal_weights"`` is short for ``NominalWeights()``. Livingston & Kim (2009)
-        propose ``"chained_linear"``.
+        mean of form X, ``"nominal_weights"``, ``"tucker"``, ``"braun_holland"``,
+        ``"chained_mean"`` or ``"chained_linear"``, a :class:`NominalWeights` object with the
+        numbers of items, or a :class:`LevineObserved` object with the kind of anchor.
+        ``"nominal_weights"`` is short for ``NominalWeights()``. (The string
+        ``"levine_observed"`` with ``anchor`` of :func:`flexpyequate.equate` is deprecated.)
+        Livingston & Kim (2009) propose ``"chained_linear"``.
     low_point, high_point : tuple of float, optional
         The end points as pairs (form-X score, form-Y score). By default the lowest possible
         scores and the highest possible scores of the two forms (as R ``equate``). Livingston &
@@ -163,7 +319,7 @@ class CircleArc:
     """
 
     arc: ArcForm = "simplified"
-    midpoint: MidpointMethod | NominalWeights | None = None
+    midpoint: MidpointMethod | NominalWeights | LevineObserved | None = None
     low_point: tuple[float, float] | None = None
     high_point: tuple[float, float] | None = None
 
@@ -175,12 +331,13 @@ class CircleArc:
             )
         if not (
             self.midpoint is None
-            or isinstance(self.midpoint, NominalWeights)
+            or isinstance(self.midpoint, (NominalWeights, LevineObserved))
             or (isinstance(self.midpoint, str) and self.midpoint in get_args(MidpointMethod))
         ):
             raise SpecificationError(
                 f"Unknown midpoint {self.midpoint!r}; choose one of "
-                f"{', '.join(get_args(MidpointMethod))}, or a NominalWeights object."
+                f"{', '.join(get_args(MidpointMethod))}, or a NominalWeights or LevineObserved "
+                "object."
             )
         for name in ("low_point", "high_point"):
             value = getattr(self, name)
@@ -198,19 +355,141 @@ class CircleArc:
 
 
 @dataclass(frozen=True)
+class TuckerDetails:
+    r"""What the Tucker method used.
+
+    Attributes
+    ----------
+    synthetic_weight : float
+        Weight :math:`w_1` of the population that took form X in the synthetic population.
+    gamma : tuple of float
+        The regression slopes :math:`(\gamma_1, \gamma_2)`.
+    synthetic_moments : pandas.DataFrame or None
+        Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and
+        ``y``, columns ``mean`` and ``sd``); ``None`` when the method only supplies the middle
+        point of a circle arc. Not part of the comparison of two details objects.
+    """
+
+    synthetic_weight: float
+    gamma: tuple[float, float]
+    synthetic_moments: pd.DataFrame | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class LevineObservedDetails:
+    r"""What the Levine observed-score method used.
+
+    Attributes
+    ----------
+    anchor : str
+        ``"internal"`` or ``"external"``.
+    synthetic_weight : float
+        Weight :math:`w_1` of the population that took form X in the synthetic population.
+    gamma : tuple of float
+        :math:`(\gamma_1, \gamma_2)` under the classical congeneric model.
+    synthetic_moments : pandas.DataFrame or None
+        Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and
+        ``y``, columns ``mean`` and ``sd``); ``None`` when the method only supplies the middle
+        point of a circle arc. Not part of the comparison of two details objects.
+    """
+
+    anchor: Anchor
+    synthetic_weight: float
+    gamma: tuple[float, float]
+    synthetic_moments: pd.DataFrame | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class LevineTrueDetails:
+    r"""What the Levine true-score method used.
+
+    Attributes
+    ----------
+    anchor : str
+        ``"internal"`` or ``"external"``.
+    gamma : tuple of float
+        :math:`(\gamma_1, \gamma_2)` under the classical congeneric model.
+    """
+
+    anchor: Anchor
+    gamma: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class BraunHollandDetails:
+    """What the Braun-Holland method used.
+
+    Attributes
+    ----------
+    synthetic_weight : float
+        Weight :math:`w_1` of the population that took form X in the synthetic population.
+    synthetic_moments : pandas.DataFrame or None
+        Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and
+        ``y``, columns ``mean`` and ``sd``); ``None`` when the method only supplies the middle
+        point of a circle arc. Not part of the comparison of two details objects.
+    """
+
+    synthetic_weight: float
+    synthetic_moments: pd.DataFrame | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class FrequencyEstimationDetails:
+    """What frequency estimation (post-stratification) equipercentile equating used.
+
+    Attributes
+    ----------
+    synthetic_weight : float
+        Weight :math:`w_1` of the population that took form X in the synthetic population.
+    synthetic_moments : pandas.DataFrame
+        Mean and standard deviation of X and Y in the synthetic population (rows ``x`` and
+        ``y``, columns ``mean`` and ``sd``). Not part of the comparison of two details objects.
+    """
+
+    synthetic_weight: float
+    synthetic_moments: pd.DataFrame = field(compare=False)
+
+
+@dataclass(frozen=True)
+class ChainedEquipercentileDetails:
+    """What chained equipercentile equating used.
+
+    Attributes
+    ----------
+    anchor_distributions : tuple of ScoreDistribution
+        The anchor distributions in the population that took X and in the population that took
+        Y.
+    """
+
+    anchor_distributions: tuple[ScoreDistribution, ScoreDistribution]
+
+
+@dataclass(frozen=True)
 class NominalWeightsDetails:
-    """What nominal weights mean equating used.
+    r"""What nominal weights mean equating used.
 
     Attributes
     ----------
     n_items_x, n_items_y, n_items_anchor : float
         The numbers of items of form X, form Y and the anchor: as given, or the numbers of
         score steps of the three scales.
+    synthetic_weight : float
+        Weight :math:`w_1` of the population that took form X in the synthetic population.
+    gamma : tuple of float
+        :math:`(\gamma_1, \gamma_2) = (K_X / K_V, K_Y / K_V)`.
+    synthetic_moments : pandas.DataFrame or None
+        Means of X and Y in the synthetic population (rows ``x`` and ``y``, columns ``mean`` and
+        ``sd``; the method estimates no standard deviation, so ``sd`` is NaN); ``None`` when
+        the method only supplies the middle point of a circle arc. Not part of the comparison
+        of two details objects.
     """
 
     n_items_x: float
     n_items_y: float
     n_items_anchor: float
+    synthetic_weight: float
+    gamma: tuple[float, float]
+    synthetic_moments: pd.DataFrame | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -232,8 +511,10 @@ class CircleArcDetails:
         point lies on that line.
     radius : float or None
         Radius of that circle; ``None`` when the middle point lies on the line.
-    midpoint_details : NominalWeightsDetails or None
-        With the nominal weights middle point: the numbers of items that were used.
+    midpoint_details : NominalWeightsDetails, TuckerDetails, LevineObservedDetails, \
+BraunHollandDetails or None
+        What the method of the middle point used (its ``synthetic_moments`` is ``None``);
+        ``None`` without an anchor test and for the chained middle points.
     """
 
     arc: ArcForm
@@ -243,4 +524,6 @@ class CircleArcDetails:
     high_point: tuple[float, float]
     center: tuple[float, float] | None
     radius: float | None
-    midpoint_details: NominalWeightsDetails | None = None
+    midpoint_details: (
+        NominalWeightsDetails | TuckerDetails | LevineObservedDetails | BraunHollandDetails | None
+    ) = None

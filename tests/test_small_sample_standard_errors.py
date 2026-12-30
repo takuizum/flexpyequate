@@ -19,6 +19,7 @@ from hypothesis import strategies as st
 
 from flexpyequate import (
     BivariateScoreDistribution,
+    Bootstrap,
     CircleArc,
     CircleArcDetails,
     ScoreDistribution,
@@ -28,7 +29,7 @@ from flexpyequate._small_sample import ArcForm, circle_arc
 from flexpyequate.distributions import FloatArray
 from flexpyequate.errors import SparseDataWarning, SpecificationError
 
-from ._reference import with_method_object
+from ._reference import equate_flat, with_method_object
 
 ARCS: tuple[ArcForm, ...] = ("simplified", "symmetric")
 N_X, N_Y, N_SINGLE, N_1, N_2 = 300.0, 250.0, 200.0, 120.0, 150.0
@@ -97,7 +98,7 @@ def _multinomial_delta_se(
 
 def _see(*inputs: Any, **options: Any) -> FloatArray:
     options.setdefault("standard_error", "analytic")
-    result = equate(*inputs, **with_method_object(options))
+    result = equate_flat(*inputs, **with_method_object(options))
     assert result.see is not None
     return np.asarray(result.see)
 
@@ -247,7 +248,9 @@ def test_equivalent_groups_matches_the_delta_method_on_the_cells(
     options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
-        return np.asarray(equate(_form(tables[0], N_X), _form(tables[1], N_Y), **options).equated)
+        return np.asarray(
+            equate_flat(_form(tables[0], N_X), _form(tables[1], N_Y), **options).equated
+        )
 
     expected = _multinomial_delta_se([p_x, p_y], [N_X, N_Y], equated)
     see = _see(_form(p_x, N_X), _form(p_y, N_Y), **options)
@@ -261,7 +264,7 @@ def test_single_group_matches_the_delta_method_on_the_cells(form: ArcForm) -> No
     options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
-        return np.asarray(equate(_table(tables[0], N_SINGLE), **options).equated)
+        return np.asarray(equate_flat(_table(tables[0], N_SINGLE), **options).equated)
 
     expected = _multinomial_delta_se([joint], [N_SINGLE], equated)
     np.testing.assert_allclose(_see(_table(joint, N_SINGLE), **options), expected, atol=1e-6)
@@ -307,7 +310,9 @@ def test_anchor_test_matches_the_delta_method_on_the_cells(options: dict[str, An
     options = with_method_object(options)
 
     def equated(tables: list[FloatArray]) -> FloatArray:
-        return np.asarray(equate(_table(tables[0], N_1), _table(tables[1], N_2), **options).equated)
+        return np.asarray(
+            equate_flat(_table(tables[0], N_1), _table(tables[1], N_2), **options).equated
+        )
 
     expected = _multinomial_delta_se([first, second], [N_1, N_2], equated)
     see = _see(_table(first, N_1), _table(second, N_2), **options)
@@ -363,7 +368,7 @@ def test_nominal_weights_standard_error_matches_simulation() -> None:
     for sample in range(n_samples):
         x = _table(rng.multinomial(n_1, first.ravel()).reshape(first.shape).astype(float), 1.0)
         y = _table(rng.multinomial(n_2, second.ravel()).reshape(second.shape).astype(float), 1.0)
-        intercept = equate(x, y, **options).intercept
+        intercept = equate_flat(x, y, **options).intercept
         assert intercept is not None
         intercepts[sample] = intercept
     # The variance formula is exact here; the tolerance is five Monte Carlo standard errors.
@@ -417,7 +422,7 @@ def test_bootstrap_agrees_with_the_analytic_standard_error(options: dict[str, An
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
         bootstrap = _see(
-            x, y, standard_error="bootstrap", n_replications=n_replications, rng=99, **options
+            x, y, standard_error=Bootstrap(rng=99, n_replications=n_replications), **options
         )
     np.testing.assert_allclose(
         bootstrap, analytic, rtol=5 / np.sqrt(2 * n_replications) + 0.03, atol=1e-9

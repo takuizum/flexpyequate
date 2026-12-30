@@ -97,3 +97,5 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
+# The deprecated forms of the API are tested explicitly (pytest.warns); anywhere else they fail.
+filterwarnings = ["error::DeprecationWarning"]

@@ -17,6 +17,7 @@ import pytest
 
 from flexpyequate import (
     BivariateScoreDistribution,
+    Bootstrap,
     CircleArc,
     CircleArcDetails,
     EquatingResult,
@@ -27,7 +28,7 @@ from flexpyequate import (
 )
 from flexpyequate.errors import SparseDataWarning
 
-from ._reference import load_reference, with_method_object
+from ._reference import detail, equate_flat, load_reference, with_method_object
 
 REFERENCE = load_reference("e8_small_sample")
 EG = {case["name"]: case for case in REFERENCE["eg_cases"]}
@@ -70,6 +71,10 @@ def _joints(case: dict[str, Any]) -> tuple[BivariateScoreDistribution, Bivariate
     )
 
 
+def _n_items(details: NominalWeightsDetails) -> tuple[float, float, float]:
+    return details.n_items_x, details.n_items_y, details.n_items_anchor
+
+
 def _check_arc(
     result: EquatingResult, reference: dict[str, Any], keep: np.ndarray | slice = slice(None)
 ) -> None:
@@ -108,11 +113,15 @@ def test_nominal_weights(name: str, index: int, source: str) -> None:
     result = equate(xa, ya, method="nominal_weights", synthetic_weight=entry["weight"])
     assert result.slope == 1.0
     assert result.intercept == pytest.approx(reference["intercept"], abs=COEFFICIENT_TOL)
-    assert result.gamma == pytest.approx(reference["gamma"], abs=COEFFICIENT_TOL)
-    assert result.details == NominalWeightsDetails(*map(float, case["n_items"]))
-    assert result.synthetic_moments is not None
+    assert detail(result, "gamma") == pytest.approx(reference["gamma"], abs=COEFFICIENT_TOL)
+    assert isinstance(result.details, NominalWeightsDetails)
+    assert _n_items(result.details) == tuple(map(float, case["n_items"]))
+    assert detail(result, "synthetic_moments") is not None
     np.testing.assert_allclose(
-        result.synthetic_moments["mean"], reference["synthetic_mean"], rtol=0, atol=COEFFICIENT_TOL
+        detail(result, "synthetic_moments")["mean"],
+        reference["synthetic_mean"],
+        rtol=0,
+        atol=COEFFICIENT_TOL,
     )
     np.testing.assert_allclose(result.equated, reference["equated"], rtol=0, atol=COEFFICIENT_TOL)
     explicit = equate(
@@ -132,7 +141,9 @@ def test_nominal_weights_default_weight_is_proportional_to_sample_size() -> None
     case = NEAT["kb_neat"]
     xa, ya = _joints(case)
     result = equate(xa, ya, method="nominal_weights")
-    assert result.synthetic_weight == pytest.approx(case["weights"][0]["weight"], abs=1e-15)
+    assert detail(result, "synthetic_weight") == pytest.approx(
+        case["weights"][0]["weight"], abs=1e-15
+    )
     np.testing.assert_allclose(
         result.equated,
         case["weights"][0]["nominal_weights"]["equate"]["equated"],
@@ -161,7 +172,7 @@ def test_circle_arc_equivalent_groups(name: str, index: int, source: str) -> Non
             "low_point": tuple(entry["low_point"]),
             "high_point": tuple(entry["high_point"]),
         }
-    result = equate(x, y, method=CircleArc(arc=entry["arc"], **options))
+    result = equate_flat(x, y, method=CircleArc(arc=entry["arc"], **options))
     assert isinstance(result.details, CircleArcDetails)
     assert result.details.low_point == tuple(entry["low_point"])
     assert result.details.high_point == tuple(entry["high_point"])
@@ -220,7 +231,7 @@ def test_circle_arc_synthetic_midpoints(name: str, index: int, position: int, so
     xa, ya = _joints(case)
     # equate mixes counts in its Braun-Holland distributions: its effective weight (DESIGN.md §7).
     weight = entry["braun_holland_weight"] if method == "braun_holland" else entry["weight"]
-    result = equate(
+    result = equate_flat(
         xa,
         ya,
         method=CircleArc(arc=arc["arc"], midpoint=method),
@@ -246,7 +257,7 @@ def test_circle_arc_chained_midpoints(name: str, position: int, source: str) -> 
     arc = case["circle_arc_chained"][position]
     xa, ya = _joints(case)
     result = equate(xa, ya, method=CircleArc(arc=arc["arc"], midpoint=arc["midpoint_method"]))
-    assert result.synthetic_weight is None
+    assert detail(result, "synthetic_weight") is None
     _check_arc(result, arc[source])
 
 
@@ -279,7 +290,9 @@ def _check_synthetic(
             continue
         # equate's variances divide by N - 1, the independent implementation by N.
         ddof = 1 if source == "equate" else 0
-        result = equate(*distributions, method=method, ddof=ddof, identity_weight=weight, **options)
+        result = equate_flat(
+            *distributions, method=method, ddof=ddof, identity_weight=weight, **options
+        )
         assert result.identity_weight == weight
         if method.endswith("equipercentile"):
             margin = x_margin if x_margin is not None else distributions[0].x
@@ -321,11 +334,9 @@ def test_bootstrap_against_equate(entry: dict[str, Any]) -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
-        result = equate(
+        result = equate_flat(
             *distributions,
-            standard_error="bootstrap",
-            n_replications=N_REPLICATIONS,
-            rng=20261230,
+            standard_error=Bootstrap(rng=20261230, n_replications=N_REPLICATIONS),
             **options,
         )
     assert result.see is not None
