@@ -1212,8 +1212,9 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   occurs in bootstrap samples of small data sets, which is why the symmetric bootstrap
   reference uses `ACTmath`.
 - **`equate` has no standard error** for circle-arc equating, for the nominal weights method or
-  for composites (the `concordance` has no `se` column), so flexpyequate offers the bootstrap
-  only.
+  for composites (the `concordance` has no `se` column), so flexpyequate's analytic
+  standard errors of these are validated against theory (cases T1–T3) and its bootstrap
+  against `equate::bootstrap`.
 - **`equate::composite`** averages `equate` objects; its identity component is the line through
   the end points of the two scales. The references use forms with the same score scale, where
   that line is $x$.
