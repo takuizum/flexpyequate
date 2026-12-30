@@ -3,7 +3,7 @@
 English | [日本語](DESIGN.ja.md)
 
 > Status: draft v0.6 (2026-12-30). Milestones E1–E7 are implemented and validated against R
-> (§7); E8 (§4.10) is being added. Decisions are marked "Decision".
+> (§7), and so is E8 (§4.10). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -984,6 +984,18 @@ Measured in E7 (largest over all cases):
 | Cross-validation bandwidth | `kequate`; independent | 2.6e-7; 1.3e-6 |
 | Rule-of-thumb bandwidth (relative) | `kequate`; independent | 2.5e-13; 4.9e-15 |
 | End to end (EG, CE): equated scores; SEE (relative) | `kequate(DS = TRUE / CV = TRUE)` | 7.7e-7; 7.2e-7 |
+
+Measured in E8 (largest over all cases):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Nominal weights: intercept, $\gamma$, synthetic means, equated scores | `equate`; independent R implementation | 5.3e-14 |
+| Circle-arc: middle point | `equate`; independent R implementation | 5.3e-14 |
+| Circle-arc: equated scores | `equate`; independent R implementation | 1.8e-12; 1.9e-12 |
+| Circle-arc: center and radius (relative) | `equate`; independent R implementation | 5.8e-14 |
+| Synthetic function: equated scores (linear, circle-arc, Tucker, nominal weights) | `equate::composite`; independent R implementation | 5.7e-14; 6.4e-14 |
+| Synthetic function: equated scores (equipercentile, chained equipercentile) | `equate::composite` | 7.2e-8 |
+| Bootstrap SE (relative): worst score; mean over scores, worst case | `equate::bootstrap` | 0.034; 0.032 |
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
