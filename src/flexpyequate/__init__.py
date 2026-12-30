@@ -23,7 +23,13 @@ from flexpyequate.methods import (
     NominalWeightsDetails,
     TuckerDetails,
 )
-from flexpyequate.presmoothing import LoglinearResult, presmooth
+from flexpyequate.presmoothing import (
+    LoglinearResult,
+    PresmoothingSelection,
+    compare_presmoothing,
+    presmooth,
+    select_presmoothing,
+)
 
 try:
     __version__ = version("flexpyequate")
@@ -47,12 +53,15 @@ __all__ = [
     "LoglinearResult",
     "NominalWeights",
     "NominalWeightsDetails",
+    "PresmoothingSelection",
     "ScoreDistribution",
     "TuckerDetails",
     "__version__",
+    "compare_presmoothing",
     "equate",
     "errors",
     "kernel_equate",
     "penalty_bandwidth",
     "presmooth",
+    "select_presmoothing",
 ]

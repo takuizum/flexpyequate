@@ -2,9 +2,9 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.8 (2026-12-30). Milestones E1–E7 are implemented and validated against R
-> (§7), and so is E8 (§4.10); the analytic standard errors of E8, for which R has no reference,
-> are validated against theory (§7). Decisions are marked "Decision".
+> Status: draft v0.9 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> (§7), and so are E8 (§4.10) and E9 (§4.11); the analytic standard errors of E8, for which R
+> has no reference, are validated against theory (§7). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -870,6 +870,82 @@ matter of scope, not for want of an R reference. A
 frequency-estimation middle point is not a separate option: its synthetic means are those of
 `"braun_holland"`.
 
+### 4.11 Choice of the log-linear model and fit diagnostics (E9)
+
+Additions to §4.4. Observed frequencies $n_j$, fitted frequencies $m_j$, $N = \sum_j n_j$
+examinees, $K$ cells, $p$ parameters (the terms and the intercept), Poisson log-likelihood
+$\ell = \sum_j [n_j \log m_j - m_j - \log n_j!]$.
+
+**Indicator terms.** A term $\beta_S\, 1\{x_j \in S\}$ for a set $S$ of possible scores is added
+to the model of one score (Holland & Thayer, 2000: scores that are over- or under-represented,
+for example the score 0 or the multiples of a number). The likelihood equations then also give
+$\sum_{j \in S} m_j = \sum_{j \in S} n_j$; for a single score $S = \{x_s\}$ the fitted frequency
+equals the observed one, $m_s = n_s$. The moments of §4.4 stay preserved.
+
+**Decision**: `presmooth(x, indicators=[0, (5, 10, 15)])`: each element is one term, either a
+score or a tuple of scores that share the term. Refused with `SpecificationError`: a score that
+is not a possible score; a score in two terms; a set whose observed total is zero (the
+maximum-likelihood estimate does not exist: $\beta_S \to -\infty$); terms that are linearly
+dependent on the polynomial ones. Indicator terms are for one score only; for a joint
+distribution (indicators of cells) they are not covered.
+
+**Freeman–Tukey residuals.** $\mathrm{FT}_j = \sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}$,
+approximately standard normal under the model (Holland & Thayer, 2000); the sum of their
+squares is the Freeman–Tukey chi-square of §4.4. `LoglinearResult.freeman_tukey_residuals` has
+the shape of the frequencies.
+
+**Information criteria.**
+
+$$\mathrm{AIC} = -2\ell + 2p \quad\text{(Akaike, 1974)}, \qquad
+\mathrm{BIC} = -2\ell + p \log N \quad\text{(Schwarz, 1978)}.$$
+
+**Decision (provisional; not confirmed by the owner)**: the sample size in the BIC is the number
+of examinees $N$, the usual definition for a multinomial sample. R's `BIC()` on the Poisson
+`glm`, and with it `equate`, uses the number of cells $K$ (§7, known differences). The BIC is
+compared with R by rebuilding it from R's log-likelihood and number of parameters. The sample
+size is taken in one place in the code (`_bic_sample_size`), so the definition can be changed.
+With the multinomial likelihood (given $N$) $\ell$ changes by a constant and $p$ by one for
+every model, so the differences between models, and the choice, are the same.
+
+**Comparison of models.** `compare_presmoothing(models)` takes fitted models of the same observed
+distribution and returns one row per model: $p$, the residual degrees of freedom $K - p$,
+$G^2$, Pearson and Freeman–Tukey chi-squares, AIC, BIC, and the likelihood-ratio test against
+the model before it,
+
+$$\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
+P_k = \Pr\bigl(\chi^2_{\Delta\mathrm{df}_k} > \Delta G^2_k\bigr).$$
+
+The test is filled in only when model $k - 1$ is nested in model $k$ (the columns of its design
+matrix lie in the span of those of model $k$, checked numerically) and $\Delta\mathrm{df}_k > 0$;
+otherwise the three columns are NaN.
+
+**Choice of a model.** `select_presmoothing(models, criterion=...)`:
+
+- `"aic"`, `"bic"`: the model with the smallest value; the first one on ties.
+- `"likelihood_ratio"`: the models must be nested in the order given. The last model that is
+  significantly better than the one before it, $\max\{k : P_k < \alpha\}$, and the first model
+  if there is none: the smallest model after which no step is significant
+  (the rule of `equate`). $\alpha$ is `significance_level`, the level of each single test
+  (default 0.05).
+
+The models are fitted by the caller (`[presmooth(x, degree=d) for d in range(1, 9)]`), so any
+sequence can be compared: degrees, cross terms, indicator terms. The function does not refit.
+
+**Conditional moments.** For a joint distribution with probabilities $p_{jk}$,
+`BivariateScoreDistribution.conditional_moments(given="y")` gives for every score $y_k$ the
+conditional distribution $p_{j|k} = p_{jk} / \sum_{j'} p_{j'k}$ of X: its total frequency, mean
+$\mu_k = \sum_j p_{j|k} x_j$, variance $\sigma_k^2 = \sum_j p_{j|k} (x_j - \mu_k)^2$, skewness
+$\sum_j p_{j|k} (x_j - \mu_k)^3 / \sigma_k^3$ and kurtosis $\sum_j p_{j|k} (x_j - \mu_k)^4 /
+\sigma_k^4$ (the definitions of §4.1; 3 for a normal distribution); `given="x"` the same for Y
+given every $x_j$. A bivariate model is checked by comparing the conditional moments of the
+fitted distribution with those of the observed one (von Davier, Holland & Thayer, 2004).
+A conditioning score with zero frequency gives NaN, and so do skewness and kurtosis when the
+conditional variance is zero.
+
+Not covered: the other columns of `equate`'s table (CAIC, Cressie–Read, Goodman) as criteria;
+automatic generation of sequences of bivariate models (`equate`'s `stepup` for two scores);
+indicator terms for cells of a joint distribution; `SNSequate::gof`.
+
 ## 5. Public API sketch
 
 ```python
@@ -890,6 +966,14 @@ result.transform(x_new)  # equate arbitrary (also non-integer) scores
 smooth_x = fe.presmooth(x, degree=6)  # LoglinearResult
 smooth_xy = fe.presmooth(xy, degree=(4, 4), cross_terms=[(1, 1)])
 smooth_x.distribution  # ScoreDistribution with the fitted frequencies
+# Choice of the model and diagnostics (E9, §4.11)
+models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
+fe.compare_presmoothing(models)  # DataFrame: one row per model
+chosen = fe.select_presmoothing(models, criterion="aic")  # or "bic", "likelihood_ratio"
+chosen.index, chosen.model, chosen.comparison
+fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])  # indicator terms
+smooth_x.freeman_tukey_residuals
+smooth_xy.distribution.conditional_moments(given="y")  # compare with smooth_xy.observed
 smooth_x.fit_statistics  # Series: likelihood_ratio, pearson, freeman_tukey, aic, ...
 smooth_x.c_matrix  # C with Cov(r_hat) = C C' / N
 
@@ -1092,6 +1176,13 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
 - `seed()` is renamed `standard_error_of_difference()`: `seed` reads as the seed of a random
   number generator. The column `seed` of the returned table keeps its name (the abbreviation
   SEED of the literature).
+- Presmoothing (§4.11): `presmooth(..., indicators=[score | (score, ...), ...])`,
+  `compare_presmoothing(models) -> DataFrame`, `select_presmoothing(models, *,
+  criterion="aic" | "bic" | "likelihood_ratio", significance_level=0.05) ->
+  PresmoothingSelection(index, model, criterion, significance_level, comparison)` (a frozen
+  dataclass), `LoglinearResult.freeman_tukey_residuals`, `fit_statistics["bic"]`,
+  `BivariateScoreDistribution.conditional_moments(*, given="x" | "y") -> DataFrame`. R's names
+  (`scorefun`, `stepup`, `compare`, `choose`, `choosemethod`, `chip`) are not used.
 
 ## 6. Layout
 
@@ -1100,14 +1191,15 @@ pyproject.toml          hatchling + hatch-vcs (version from the repository tag)
 README.md, README.ja.md
 docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
-  distributions.py    ScoreDistribution, BivariateScoreDistribution
+  distributions.py    ScoreDistribution, BivariateScoreDistribution (conditional_moments())
   equating.py         equate(), EquatingResult
   methods.py          method objects (CircleArc, NominalWeights, LevineObserved, LevineTrue),
                       Bootstrap, and the details classes
   _neat.py            formulas for non-equivalent groups with an anchor test
   _small_sample.py    circle-arc and nominal weights formulas
   _standard_errors.py delta-method standard errors of the traditional methods
-  presmoothing.py     presmooth(), LoglinearResult
+  presmoothing.py     presmooth(), LoglinearResult, compare_presmoothing(),
+                      select_presmoothing(), PresmoothingSelection
   kernel.py           kernel_equate(), KernelEquatingResult
   errors.py
 tests/                unit tests, R comparison tests, reference/*.json
@@ -1138,6 +1230,7 @@ Rscript validation/r/equate_e6_reference.R
 Rscript validation/r/equate_e7_standard_errors_reference.R  # ~10 min (equate::bootstrap)
 Rscript validation/r/equate_e7_kernel_reference.R           # reads the E3 and E6 files
 Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bootstrap)
+Rscript validation/r/equate_e9_reference.R
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -1167,6 +1260,11 @@ those must be generated first.
 | T2 | Analytic standard error of circle-arc equating, simplified and symmetric: EG, SG, and NEAT with the six middle-point methods | No R reference. Derivative of the arc against finite differences, at the middle point ($g = (-e'(x_M), 1)$), at the end points (zero) and in the limit of a middle point on the line; closed form for EG; the delta method written out with numerical derivatives over all cell probabilities; $\mathrm{SE} \propto N^{-1/2}$; simulation from known populations (3000 samples); bootstrap | Theory | E8 |
 | T3 | Analytic standard error with `identity_weight` (0, 0.25, 0.9, 1) for every method that has one | No R reference. Exact identity $\mathrm{SE} = (1 - w_I)\,\mathrm{SE}_0$; the delta method on the cells; bootstrap | Theory | E8 |
 | T4 | Circle-arc equating: the numerical example of Livingston & Kim (2009, pp. 334–336), end points (5, 5) and (20, 20), middle point (12, 14); scores outside the end points (custom end points inside the score range) | No R reference for these. Literature: transformed points (5, 0), (12, 2), (20, 0), center (12.5, −13), radius $\sqrt{225.25}$. Outside the end points: the lines of §4.10 written out in R (`independent`) and by hand in unit tests; `equate` agrees only where the scale ends lie on $\ell$ | Theory | E8 |
+| Q17 | Comparison and choice of univariate log-linear models, degrees 1–8 (`ACTmath` X and Y) and 1–6 (simulated, $N = 150$): $G^2$, AIC, BIC, sequential likelihood-ratio tests, the model chosen by AIC, BIC and the likelihood-ratio rule (levels 0.05, 0.001 and `equate`'s default) | `stats::glm` with a strict tolerance (`deviance`, `logLik`, `AIC`); `equate::presmoothing(compare = TRUE)` and `(choose = TRUE, choosemethod = "aic" / "chi", chip = )`; differences of deviances and `pchisq` written out in R. BIC: rebuilt from R's log-likelihood and number of parameters with $\log N$ (R's own BIC uses $\log K$ and is checked to differ by exactly $p(\log K - \log N)$) | R | E9 |
+| Q18 | Indicator terms: two single scores (`ACTmath` X); the score 0, and the score 0 with a term shared by the multiples of 5 (simulated with rounding to multiples of 5) | `stats::glm` with indicator columns; `equate::presmoothing(scorefun = )` | R | E9 |
+| Q19 | Freeman–Tukey residuals of all models of Q17 and Q20 | `kequate::FTres` | R | E9 |
+| Q20 | Bivariate models of `KBneat` form X with its anchor (five nested models): comparison table, choice, conditional mean, variance, skewness and kurtosis of each score given the other, observed and fitted | `stats::glm`; `kequate::cdist`; by hand as in Q17 | R | E9 |
+| T5 | Indicator terms: fitted equals observed frequency at a single score, totals over a shared set, preserved moments; refusal of a set with zero frequency. BIC $-$ AIC $= p(\log N - 2)$. Choice of the model: data simulated from a known log-linear population of degree 3 ($N = 200000$), BIC and the likelihood-ratio rule choose degree 3. Conditional moments: closed forms for a product distribution (equal to the marginal moments) and a hand-computed table | No R reference needed; unit tests | Theory | E9 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1273,6 +1371,20 @@ Measured in E8 (largest over all cases):
 | Theory: nominal weights SE (relative) | simulation, 4000 samples (Monte Carlo SE 1.1%) | 0.031 (0.002 with 40000 samples) |
 | Theory: circle-arc SE, EG, simplified; symmetric (relative, worst score) | simulation, 3000 samples | 0.012; 0.021 |
 | Theory: SE (relative): worst score; mean over scores, worst case | bootstrap, 1500 replications | 0.027; 0.019 |
+
+Measured in E9 (largest over all cases):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Fitted frequencies (relative): univariate; with indicator terms; bivariate (cells above 1e-12) | `glm` (`epsilon = 1e-13`) | 1.9e-10; 1.4e-10; 3.5e-10 |
+| Fitted frequencies with indicator terms (relative) | `equate::presmoothing(scorefun = )` | 5.8e-10 |
+| $G^2$, Pearson and Freeman–Tukey chi-squares, AIC (relative) | `glm` | 1.1e-11 |
+| BIC with the number of examinees (relative) | rebuilt in R from `logLik` | 6.2e-15 |
+| $\Delta G^2$; p-values (relative) | differences of deviances and `pchisq` in R | 3.1e-12; 2.6e-13 |
+| $G^2$, AIC, Freeman–Tukey chi-square; p-values above 1e-12 (relative) | `equate::presmoothing(compare = TRUE)` | 5.0e-10; 2.4e-11 |
+| Chosen model: AIC, likelihood-ratio rule (three levels), BIC | `equate` (`choose = TRUE`); by hand in R | identical in all cases |
+| Freeman–Tukey residuals | `kequate::FTres` | 1.4e-10 |
+| Conditional mean, variance, skewness, kurtosis (relative above 1): observed; fitted | `kequate::cdist` | 1.3e-13; 1.4e-11 |
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
@@ -1402,13 +1514,33 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   for composites (the `concordance` has no `se` column), so flexpyequate's analytic
   standard errors of these are validated against theory (cases T1–T3) and its bootstrap
   against `equate::bootstrap`.
+- **`equate`'s BIC uses the number of cells.** `equate`'s table takes `BIC()` of the Poisson
+  `glm`, $-2\ell + p \log K$ with $K$ the number of cells (41 for `ACTmath`). flexpyequate uses
+  the number of examinees, $-2\ell + p \log N$ (§4.11; provisional). The two can choose
+  different models: for `ACTmath` form X, degrees 1–8, `equate` chooses degree 6 and
+  flexpyequate degree 4.
+- **`equate`'s likelihood-ratio rule has a different default level**: $1 - 0.95^{1/(M - 1)}$ for
+  $M$ models (0.0073 for eight). flexpyequate's `significance_level` is the level of each test
+  and defaults to 0.05; `equate` is reproduced by passing its level.
+- **The columns CAIC, CR and GM of `equate`'s table** are not provided, and neither is a
+  choice by them.
+- **`glm` replaces fitted frequencies below the machine epsilon (2.2e-16) by the machine
+  epsilon** ("fitted rates numerically 0 occurred"). In four of the five bivariate models of
+  `KBneat`, 12 to 15 of the 481 cells are affected; flexpyequate returns the fitted values themselves
+  (down to 1e-21). The comparison of the fitted frequencies has an absolute tolerance of
+  1e-15 for this reason.
+- **An indicator term for a set with zero observed frequency** makes `glm` return fitted
+  frequencies near zero with a warning ("fitted rates numerically 0 occurred"); the
+  maximum-likelihood estimate does not exist. flexpyequate raises `SpecificationError`.
+- **`kequate::cdist`** computes the conditional variance as $E[X^2] - \mu^2$, flexpyequate as
+  $E[(X - \mu)^2]$; the two differ by rounding error only.
 - **`equate::composite`** averages `equate` objects; its identity component is the line through
   the end points of the two scales. The references use forms with the same score scale, where
   that line is $x$.
 
 ## 8. Planned milestones (E9–E13)
 
-Not implemented. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+E9 is implemented (§4.11); the others are not. Each milestone gets its own section in §4 (formulas, sources, decisions) before
 any code (§1). The column "Reference" is the result of a survey of the installed packages
 (R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5); the survey of E9–E13 was cut
 short, and "not checked" means exactly that.
@@ -1491,6 +1623,10 @@ References.
   Livingston, 2010.)
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343. (Checked, 2026-12-30.)
+- Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
+  Automatic Control, 19*(6), 716–723. (Not consulted; the definition of the AIC.)
+- Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
+  461–464. (Not consulted; the definition of the BIC.)
 - Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
   *Psychometrika, 74*(2), 211–232. https://doi.org/10.1007/s11336-008-9096-6
 - González, J., Barrientos, A. F., & Quintana, F. A. (2015). Bayesian nonparametric estimation
