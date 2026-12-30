@@ -2,7 +2,7 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.7（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）も同じ。
+> 状態: ドラフト v0.8（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）も同じ。
 > E8 の解析的な標準誤差は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
 ## 1. 目的と対象外
@@ -227,7 +227,7 @@ $J_r$・$J_t$ はセル確率をアンカー方向・合計得点方向に足し
 
 **SEED**（E6）: 同じデータから推定した 2 つの等化関数の差の標準誤差は $\lVert v_1(x) - v_2(x) \rVert$。
 $v(x) = J_{e}(x) J_{DF} C$ は、ノルムが SEE になるベクトル（5 章）。`KernelEquatingResult` はこのベクトルを
-保持し（`see_vectors`）、`seed(other)` がその差をとる。カーネルと線形（`linear=True`。`kequate` と同じく
+保持し（`see_vectors`）、`standard_error_of_difference(other)` がその差をとる。カーネルと線形（`linear=True`。`kequate` と同じく
 標準偏差の 1000 倍のバンド幅）、2 通りのバンド幅、連鎖と事後層化の比較などに使う。
 
 **決定**: 同時分布を 2 つ渡す場合はデザインを指定させる（`design="counterbalanced"`・`"chained"`・
@@ -240,7 +240,7 @@ $v(x) = J_{e}(x) J_{DF} C$ は、ノルムが SEE になるベクトル（5 章�
 除外はしない）。そこではデザイン関数のヤコビ行列が定義できず、カーネル法は事前平滑化を前提にしている
 ためである。
 
-**決定**: `seed()` が確認するのは確認できることだけ（デザインの系統、X の得点、`see_vectors` の列数が
+**決定**: `standard_error_of_difference()` が確認するのは確認できることだけ（デザインの系統、X の得点、`see_vectors` の列数が
 同じこと）。列は各 C 行列の QR 分解に依存するので、2 つの結果は同じ事前平滑化の結果から作る必要がある。
 これは文書に書くだけで、強制はしない。
 
@@ -494,7 +494,7 @@ $F_h$ が平らになる。分位点は台の中に収め、等化後得点で Y
 
 **決定**: 一様カーネルでは `linear=True` を受け付けない。台が有界なので、バンド幅を大きくしても線形
 関数にならない。ロジスティックカーネルでは線形になる。`kequate` は線形関数と SEED を常にガウス
-カーネルで計算する。こちらでは `result.seed(kernel_equate(..., linear=True))` がそれにあたる。
+カーネルで計算する。こちらでは `result.standard_error_of_difference(kernel_equate(..., linear=True))` がそれにあたる。
 
 **決定**: 一様カーネルのペナルティは、カーネルの端が取りうる得点を通過するところで不連続に変わる。
 他のカーネルと同じ探索（格子、続いて区間を限った局所探索）を使い、見つかった最良の点を返す。
@@ -683,7 +683,7 @@ $h^2/(2|y_M^*|)$ の 2 数の引き算を避けられる。
 
 **決定**: アンカーテストがあるとき `midpoint` に既定値はない。手法によって中間点が違うので、何を
 選んだかが呼び出しに見えるようにする。Livingston & Kim (2009) の提案は `"chained_linear"` である。アンカーテストがないとき、中間点は平均の
-組なので `midpoint` は受け付けない。`midpoint="levine_observed"` には `equate()` の `anchor` が必要。`midpoint="levine_observed"` には `anchor` が必要で、
+組なので `midpoint` は受け付けない。Levine 法の中間点にはアンカーの種類が要る: `midpoint=LevineObserved(anchor=...)`（§5.1）。
 `synthetic_weight` は §4.6 と同じように効く。`ddof` はどの中間点にも影響しない（分散は 1 つの母集団
 の中の比としてだけ現れる）。
 
@@ -809,15 +809,18 @@ cb = fe.kernel_equate(smooth_12, smooth_21, design="counterbalanced")
 pse = fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", synthetic_weight=0.5)
 ce = fe.kernel_equate(smooth_xa, smooth_ya, design="chained")
 ce.anchor_bandwidths, ce.chain_percent_relative_error
-pse.seed(fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", linear=True))
-ce.seed(pse)  # DataFrame: score, difference, seed
+linear = fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", linear=True)
+pse.standard_error_of_difference(linear)
+ce.standard_error_of_difference(pse)  # DataFrame: score, difference, seed
 
 # 非等価群: X 版とアンカー、Y 版とアンカー
 xa = fe.BivariateScoreDistribution.from_scores(x_scores, x_anchor, x_range=(0, 36), y_range=(0, 12))
 ya = fe.BivariateScoreDistribution.from_scores(y_scores, y_anchor, x_range=(0, 36), y_range=(0, 12))
 tucker = fe.equate(xa, ya, method="tucker")  # w1 = N1 / (N1 + N2)
-levine = fe.equate(xa, ya, method="levine_observed", anchor="internal", synthetic_weight=1.0)
-tucker.gamma, tucker.synthetic_moments, tucker.synthetic_weight
+levine = fe.equate(
+    xa, ya, method=fe.LevineObserved(anchor="internal"), synthetic_weight=1.0, design="nonequivalent_groups"
+)
+tucker.details.gamma, tucker.details.synthetic_moments, tucker.details.synthetic_weight
 fe.equate(xa, ya, method="frequency_estimation")
 fe.equate(xa, ya, method="chained_equipercentile")
 
@@ -828,9 +831,7 @@ boot = fe.equate(
     xa,
     ya,
     method="chained_equipercentile",
-    standard_error="bootstrap",
-    n_replications=1000,
-    rng=20261125,
+    standard_error=fe.Bootstrap(rng=20261125, n_replications=1000),
 )
 boot.see, boot.bootstrap_mean, boot.n_replications
 
@@ -853,7 +854,7 @@ arc.details.center, arc.details.radius
 fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 fe.equate(xa, ya, method=fe.CircleArc(midpoint=items))  # 名目重みによる中間点
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # 恒等関数との合成
-fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
+fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
 ```
 
 - **決定**（オーナー、2026-12-30）: オプションを持つ手法は frozen dataclass で指定し、オプションのない
@@ -862,16 +863,16 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   keyword-only で、データなしで検査できることは作る時点で検査する（`SpecificationError`）。データに
   依存することは `equate()` で検査する。理由: 手法に関係ない引数を渡せないようにし、手法を足しても
   `equate()` のシグネチャを増やさないため。複数の手法にまたがる引数（`ddof`、`synthetic_weight`、
-  `anchor`、`identity_weight`、標準誤差まわりの引数）は `equate()` に残す。**E1〜E7 の引数（`anchor`、
-  `n_replications`、`rng`）と結果フィールドを同じ形に移すかは未決定。**
+  `anchor`、`identity_weight`、標準誤差まわりの引数）は `equate()` に残す。E1〜E7 の引数（`anchor`、
+  `n_replications`、`rng`）と結果フィールドは 0.2.0 で同じ形に移す（§5.1）。
 - `EquatingResult.method` は常に手法名（文字列）。`method_options` は渡された指定（`CircleArc`、
   `NominalWeights`。2 つの短縮形の文字列では、それが表すオブジェクト。オプションのない手法では
   `None`）で、既定値を解決した後の値ではない。`details` は、手法が既定値をデータから解決したあとに
   使った値を、手法ごとの frozen dataclass で持つ: `CircleArcDetails(arc, midpoint_method, low_point,
   midpoint, high_point, center, radius, midpoint_details)` と `NominalWeightsDetails(n_items_x,
   n_items_y, n_items_anchor)`。ほかの手法では `None`。`midpoint_details` は、名目重みによる中間点の
-  `NominalWeightsDetails`。E1〜E7 の結果フィールド（`gamma`、`synthetic_moments`、`anchor` など）と
-  `identity_weight` は結果の本体に残す。
+  `NominalWeightsDetails`。`identity_weight` は結果の本体に残す。E1〜E7 の結果フィールド
+  （`gamma`、`synthetic_moments`、`anchor` など）は `details` に移す（§5.1）。
 - データより後ろの引数はすべて keyword-only。選択肢は小文字 snake_case の `Literal` 文字列:
   `method="identity" | "mean" | "linear" | "equipercentile"`（EG・SG）と
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
@@ -883,8 +884,8 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   `SpecificationError`（引数が矛盾）、`ConvergenceWarning`、`SparseDataWarning`。
 - 名前は Python の名前にする。役に立つところでは R の名前を docstring に書く（`ddof=1` ↔ R `equate` の
   分散、`penalty_weight` ↔ `kequate` の `KPEN`）。
-- `equate()` の `standard_error="analytic" | "analytic_normal" | "bootstrap"`（`n_replications` と
-  `rng` を伴う）。`kernel_equate()` の `kernel="gaussian" | "logistic" | "uniform"` と
+- `equate()` の `standard_error="analytic" | "analytic_normal" | Bootstrap(rng=..., n_replications=...)`
+  （§5.1）。`kernel_equate()` の `kernel="gaussian" | "logistic" | "uniform"` と
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"`
   （§4.8、§4.9）。
 - 小標本向けのオプション（§4.10）: `CircleArc(arc="simplified" | "symmetric",
@@ -892,6 +893,86 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`、
   `NominalWeights(n_items_x, n_items_y, n_items_anchor)`、`equate()` の `identity_weight`。R の名前
   （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
+
+### 5.1 E1〜E7 の手法オブジェクトと標準誤差オブジェクト（0.2.0）
+
+**決定**（オーナー、2026-12-30）: v0.1.0 の引数と結果フィールドのうち 1 つの手法に属するものを、非推奨の期間を
+置いて、上の決定と同じ形に移す。0.2.0 のシグネチャ:
+
+```python
+fe.equate(
+    x, y=None, *,
+    method: EquatingMethod | CircleArc | NominalWeights | LevineObserved | LevineTrue
+        = "equipercentile",
+    design: Design | None = None,      # "equivalent_groups" | "single_group" | "nonequivalent_groups"
+    ddof: int = 0,
+    synthetic_weight: float | None = None,
+    standard_error: Literal["analytic", "analytic_normal"] | Bootstrap | None = None,
+    identity_weight: float | None = None,
+    # 0.2.0 で非推奨、0.3.0 で削除:
+    anchor=None, n_replications=None, rng=None,   # standard_error="bootstrap" も
+) -> EquatingResult
+
+fe.LevineObserved(*, anchor)                 # anchor は "internal" | "external"。必須
+fe.LevineTrue(*, anchor)
+fe.Bootstrap(*, rng, n_replications=1000)    # rng は numpy.random.Generator | int。必須
+fe.CircleArc(*, arc="simplified", midpoint=None, low_point=None, high_point=None)
+    # midpoint は 6 つの文字列 | NominalWeights | LevineObserved
+fe.NominalWeights(*, n_items_x=None, n_items_y=None, n_items_anchor=None)
+
+# result.details。手法ごとの frozen dataclass（ここにない手法では None）
+fe.TuckerDetails(synthetic_weight, gamma, synthetic_moments)
+fe.LevineObservedDetails(anchor, synthetic_weight, gamma, synthetic_moments)
+fe.LevineTrueDetails(anchor, gamma)
+fe.BraunHollandDetails(synthetic_weight, synthetic_moments)
+fe.FrequencyEstimationDetails(synthetic_weight, synthetic_moments)
+fe.ChainedEquipercentileDetails(anchor_distributions)
+fe.NominalWeightsDetails(n_items_x, n_items_y, n_items_anchor, synthetic_weight, gamma,
+                         synthetic_moments)
+fe.CircleArcDetails(arc, midpoint_method, low_point, midpoint, high_point, center, radius,
+                    midpoint_details)
+
+KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非推奨
+```
+
+| v0.1.0 | 0.2.0 |
+|---|---|
+| `method="levine_observed", anchor="internal"` | `method=LevineObserved(anchor="internal")` |
+| `method="levine_true", anchor="external"` | `method=LevineTrue(anchor="external")` |
+| `CircleArc(midpoint="levine_observed")` と `anchor=`（未公開） | `CircleArc(midpoint=LevineObserved(anchor=...))` |
+| `standard_error="bootstrap", n_replications=B, rng=seed` | `standard_error=Bootstrap(rng=seed, n_replications=B)` |
+| `result.synthetic_weight`、`result.anchor`、`result.gamma`、`result.synthetic_moments`、`result.anchor_distributions` | `result.details` の同じ名前 |
+| `kernel_result.seed(other)` | `kernel_result.standard_error_of_difference(other)` |
+
+- **移す引数。** `anchor` は 2 つの Levine 法だけのものなので、`LevineObserved` と `LevineTrue` のオプションに
+  する。既定値はない（§4.6）ので、オブジェクトに既定の形はなく、文字列 `"levine_observed"` と `"levine_true"` は
+  何の短縮形でもない。0.2.0 では非推奨の `anchor=` と一緒のときだけ動き、0.3.0 ではオブジェクトの名前を示す
+  メッセージで拒否する。`n_replications` と `rng` はブートストラップだけのものなので、標準誤差の指定
+  `Bootstrap` にする。`rng` は必須（§4.8）なので `"bootstrap"` も何の短縮形でもなく、0.3.0 で
+  `standard_error` の選択肢から外す。オプションのない手法は文字列のまま（`"tucker"`、`"analytic"` など）。
+  `ddof`、`synthetic_weight`、`identity_weight` は複数の手法にまたがるので `equate()` に残す。
+- **`design`。** `equate()` に `kernel_equate()` と同じ `design` を足し、決め方をそろえる: 入力からデザインが
+  決まるときは入力に従い、渡された `design` は入力と一致しなければならない（一致しなければ
+  `SpecificationError`）。`equate()` では入力が必ずデザインを決めるので、この引数はデザインを明示して検査する
+  だけである。名前は `EquatingResult.design` の名前。`kernel_equate()` は 2 つの同時分布に対する独自の名前
+  （`"counterbalanced"`、`"chained"`、`"post_stratification"`。デザインと手法を合わせたもの）を保つ。2 つの
+  名前の集合を統一するかは未決定。
+- **移す結果フィールド。** 一部の等化手法だけが埋めるフィールド: `synthetic_weight`、`anchor`、`gamma`、
+  `synthetic_moments`、`anchor_distributions`。同じ名前で `details` に移し、手法ごとのクラスがその手法の持つ
+  フィールドだけを持つ。手法が円弧の中間点だけを与えるとき（`CircleArcDetails.midpoint_details`）は
+  `synthetic_moments` が `None`。`synthetic_moments` は details どうしの比較に含めない（`DataFrame` は 1 つの
+  真偽値にならない）。Levine 法の `method_options` は、非推奨の形で呼んだときもそのオブジェクト。
+- **残すもの。** `slope`、`intercept`、`ddof`、`identity_weight` と、標準誤差のフィールド（`see`、
+  `standard_error`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
+  属し、`details` は等化手法を記述するものなので動かさない。専用のオブジェクトに移すかは未決定。結果の
+  `standard_error` は文字列のまま（`Bootstrap` なら `"bootstrap"`）。
+- **非推奨。** 0.2.0 では、旧い引数、文字列 `"bootstrap"`、旧い結果フィールド、`seed()` は従来どおり動き、
+  置き換え先を示す `DeprecationWarning` を出す。旧い形と新しい形を同時に渡す（`LevineObserved(...)` と
+  `anchor=`、`Bootstrap(...)` と `rng=` または `n_replications=`）と `SpecificationError`。0.3.0 で削除する。
+  マイナーバージョン 1 つで足りるとした理由: ライブラリは 0.x でリリースはまだ 1 回であり、置き換えはどれも
+  呼び出しの機械的な書き換えで済む。
+- `seed()` を `standard_error_of_difference()` に改名する。`seed` は乱数のシードと読めるため。返す表の列
+  `seed` は名前を保つ（文献の略語 SEED）。
 
 ## 6. 構成
 
@@ -902,7 +983,8 @@ docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
-  methods.py          CircleArc、NominalWeights とその details（オプションを持つ手法）
+  methods.py          手法オブジェクト（CircleArc、NominalWeights、LevineObserved、LevineTrue）、
+                      Bootstrap、details のクラス
   _neat.py            アンカーテストつき非等価群の式
   _small_sample.py    円弧等化と名目重みの式
   _standard_errors.py 従来手法のデルタ法による標準誤差
@@ -1178,6 +1260,26 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   （ケース T1〜T3）、ブートストラップは `equate::bootstrap` と比べる。
 - **`equate::composite`** は `equate` オブジェクトを平均する。恒等関数の成分は 2 つの尺度の端点を
   通る直線である。参照値には得点尺度が同じ版を使っており、そこではその直線は $x$ になる。
+
+## 8. 今後のマイルストーン（E9〜E13）
+
+未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
+インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5）で調べた結果である。
+E9〜E13 の調査は途中で打ち切っており、「未確認」はそのままの意味である。
+
+**決定**（オーナー、2026-12-30）: マイルストーンは番号順、E9 → E10 → E11 → E12 → E13 で進める。
+
+| | 内容 | 照合先 |
+|---|---|---|
+| E9 | 事前平滑化: 対数線形モデルの次数の選択（段階的な比較、AIC、BIC）、特定の得点への指示変数、Freeman–Tukey 残差、2 変量モデルの適合診断（条件つき積率） | `equate::presmoothing`（`stepup`、`compare`、`choose`、`scorefun`）、`kequate::FTres`、`kequate::cdist`: 実行して確認。`SNSequate::gof`: 未確認。`equate` の BIC は受験者数でなくセル数を使う |
+| E10 | 評価: 従来手法の SEED、ブートストラップの偏りと RMSE、母集団不変性（RMSD、REMSD）、等化関数の連鎖と加重平均 | `equate::bootstrap(crit=)`、`equate::composite`、`kequate::genseed`、`SNSequate::SEED`: 実行して確認。カーネル等化以外の SEED と不変性の指標は R に照合先がない（理論値または人工データ、§1） |
+| E11 | カーネル等化: 共変量つき非等価群、Epanechnikov カーネルと適応カーネル | `kequate("NEC", ...)`（入力は集計した度数）、`SNSequate::ker.eq` の `kert="epan"` と `"adap"`: 実行して確認 |
+| E12 | 3 次スプラインによる事後平滑化。4 母数ベータ二項（強真値）モデルによる事前平滑化 | 3 次スプライン: R に照合先なし。ベータ二項: `SNSequate::BB.smooth`、CRAN の `betafunctions`（両者の確率は 6e-4 ずれる） |
+| E13 | ベイズ・ノンパラメトリック等化 | CRAN の `SNSequate::BNP.eq` は中身のないスタブ。実装は GitHub 版だけにある（ビルドしていない）。Karabatsos & Walker (2009) と Varas et al. (2020) は CRAN に実装が見つからない |
+
+**決定**（オーナー、2026-12-30）: E13 では Varas, González & Quintana (2020) のモデルと Karabatsos & Walker
+(2009) のモデルを先に扱う。共変量つきの González, Barrientos & Quintana (2015) のモデルは後回しにし、
+受験者単位の入力の渡し方の決定もそれまで先送りする（このライブラリの入力はいまのところ得点分布）。
 
 ## 参考文献
 

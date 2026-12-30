@@ -2,7 +2,7 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.7 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> Status: draft v0.8 (2026-12-30). Milestones E1–E7 are implemented and validated against R
 > (§7), and so is E8 (§4.10); the analytic standard errors of E8, for which R has no reference,
 > are validated against theory (§7). Decisions are marked "Decision".
 
@@ -252,7 +252,7 @@ percent relative error is reported for each link (X to A in P, A to Y in Q).
 **SEED** (E6): the standard error of the difference between two equating functions estimated
 from the same data is $\lVert v_1(x) - v_2(x) \rVert$, where $v(x) = J_{e}(x) J_{DF} C$ is the
 vector whose norm is the SEE (ch. 5). `KernelEquatingResult` keeps these vectors
-(`see_vectors`) and `seed(other)` takes the difference: kernel against linear (`linear=True`,
+(`see_vectors`) and `standard_error_of_difference(other)` takes the difference: kernel against linear (`linear=True`,
 bandwidths of 1000 standard deviations as in `kequate`), two sets of bandwidths, or chained
 against post-stratification equating.
 
@@ -267,7 +267,7 @@ Equivalent groups and single group are inferred.
 population only, instead of dropping it as §4.6 does: the Jacobian of the design function is not
 defined there, and the kernel method presupposes presmoothing.
 
-**Decision**: `seed()` checks only what it can (same design family, X scores and number of
+**Decision**: `standard_error_of_difference()` checks only what it can (same design family, X scores and number of
 columns of `see_vectors`). The columns depend on the QR factorization behind each C-matrix, so
 both results must come from the same presmoothing results; this is documented, not enforced.
 
@@ -552,7 +552,7 @@ is `nan` (the delta method does not apply). A bandwidth of at least one incremen
 **Decision**: `linear=True` is refused with the uniform kernel: its support is bounded, so a
 large bandwidth does not give the linear function. With the logistic kernel it does. `kequate`
 always computes its linear function and SEED with the Gaussian kernel, which here is
-`result.seed(kernel_equate(..., linear=True))`.
+`result.standard_error_of_difference(kernel_equate(..., linear=True))`.
 
 **Decision**: the penalty of the uniform kernel jumps where the edge of a kernel passes a
 possible score. The same search as for the other kernels is used (grid, then a bounded local
@@ -765,8 +765,8 @@ $r^{*2} - y_c^{*2} = h^2$, and it avoids subtracting two numbers of size $h^2/(2
 **Decision**: with an anchor test there is no default `midpoint`; the methods give different
 middle points and the choice should be visible in the call. The proposal of Livingston & Kim
 (2009) is `"chained_linear"`. Without an anchor test the middle point is the pair of means and
-a `midpoint` is refused. The `anchor` argument of `equate()` is required for
-`midpoint="levine_observed"` and `synthetic_weight` applies as in §4.6. `ddof` has no effect on
+a `midpoint` is refused. A Levine middle point needs the kind of anchor:
+`midpoint=LevineObserved(anchor=...)` (§5.1), and `synthetic_weight` applies as in §4.6. `ddof` has no effect on
 any middle point (the variances enter as ratios within one population only).
 
 **Synthetic function** (Kim, von Davier & Haberman, 2008; the composite function of Albano,
@@ -906,15 +906,18 @@ cb = fe.kernel_equate(smooth_12, smooth_21, design="counterbalanced")
 pse = fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", synthetic_weight=0.5)
 ce = fe.kernel_equate(smooth_xa, smooth_ya, design="chained")
 ce.anchor_bandwidths, ce.chain_percent_relative_error
-pse.seed(fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", linear=True))
-ce.seed(pse)  # DataFrame: score, difference, seed
+linear = fe.kernel_equate(smooth_xa, smooth_ya, design="post_stratification", linear=True)
+pse.standard_error_of_difference(linear)
+ce.standard_error_of_difference(pse)  # DataFrame: score, difference, seed
 
 # Non-equivalent groups: form X with the anchor, form Y with the anchor.
 xa = fe.BivariateScoreDistribution.from_scores(x_scores, x_anchor, x_range=(0, 36), y_range=(0, 12))
 ya = fe.BivariateScoreDistribution.from_scores(y_scores, y_anchor, x_range=(0, 36), y_range=(0, 12))
 tucker = fe.equate(xa, ya, method="tucker")  # w1 = N1 / (N1 + N2)
-levine = fe.equate(xa, ya, method="levine_observed", anchor="internal", synthetic_weight=1.0)
-tucker.gamma, tucker.synthetic_moments, tucker.synthetic_weight
+levine = fe.equate(
+    xa, ya, method=fe.LevineObserved(anchor="internal"), synthetic_weight=1.0, design="nonequivalent_groups"
+)
+tucker.details.gamma, tucker.details.synthetic_moments, tucker.details.synthetic_weight
 fe.equate(xa, ya, method="frequency_estimation")
 fe.equate(xa, ya, method="chained_equipercentile")
 
@@ -925,9 +928,7 @@ boot = fe.equate(
     xa,
     ya,
     method="chained_equipercentile",
-    standard_error="bootstrap",
-    n_replications=1000,
-    rng=20261125,
+    standard_error=fe.Bootstrap(rng=20261125, n_replications=1000),
 )
 boot.see, boot.bootstrap_mean, boot.n_replications
 
@@ -950,7 +951,7 @@ arc.details.center, arc.details.radius
 fe.equate(xa, ya, method=fe.CircleArc(midpoint="chained_linear"))
 fe.equate(xa, ya, method=fe.CircleArc(midpoint=items))  # nominal weights middle point
 fe.equate(xa, ya, method="tucker", identity_weight=0.5)  # synthetic function
-fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
+fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
 ```
 
 - **Decision** (owner, 2026-12-30): a method that takes options is specified by a frozen
@@ -961,8 +962,8 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   The reasons: an option cannot be passed to a method it does not belong to, and adding a
   method does not add arguments to `equate()`. Arguments that several methods share
   (`ddof`, `synthetic_weight`, `anchor`, `identity_weight`, the standard-error arguments) stay
-  on `equate()`. **Whether the arguments of E1–E7 (`anchor`, `n_replications`, `rng`) and the
-  result fields of E1–E7 move to the same form is undecided.**
+  on `equate()`. The arguments of E1–E7 (`anchor`, `n_replications`, `rng`) and the result
+  fields of E1–E7 move to the same form in 0.2.0: §5.1.
 - `EquatingResult.method` is always the name of the method (a string). `method_options` is the
   specification that was passed (`CircleArc`, `NominalWeights`; for the two short strings the
   object they stand for; `None` for methods without options), not the resolved values.
@@ -970,8 +971,8 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   dataclass per method: `CircleArcDetails(arc, midpoint_method, low_point, midpoint,
   high_point, center, radius, midpoint_details)` and `NominalWeightsDetails(n_items_x,
   n_items_y, n_items_anchor)`; `None` for the other methods. `midpoint_details` is the
-  `NominalWeightsDetails` of a nominal weights middle point. The result fields of E1–E7
-  (`gamma`, `synthetic_moments`, `anchor`, ...) and `identity_weight` stay on the result.
+  `NominalWeightsDetails` of a nominal weights middle point. `identity_weight` stays on the result; the
+  result fields of E1–E7 (`gamma`, `synthetic_moments`, `anchor`, ...) move to `details` (§5.1).
 - All arguments after the data are keyword-only. Options are `Literal` strings in lower
   snake_case: `method="identity" | "mean" | "linear" | "equipercentile"` (EG, SG) and
   `"tucker" | "levine_observed" | "levine_true" | "braun_holland" | "chained_linear" |
@@ -984,8 +985,8 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   `SparseDataWarning`.
 - Names are Python names; the R name is given in the docstring where it helps (`ddof=1` ↔ R
   `equate`'s variance, `penalty_weight` ↔ `kequate`'s `KPEN`).
-- `standard_error="analytic" | "analytic_normal" | "bootstrap"` (with `n_replications` and
-  `rng`) for `equate()`; `kernel="gaussian" | "logistic" | "uniform"` and
+- `standard_error="analytic" | "analytic_normal" | Bootstrap(rng=..., n_replications=...)` for
+  `equate()` (§5.1); `kernel="gaussian" | "logistic" | "uniform"` and
   `bandwidth_method="penalty" | "rule_of_thumb" | "double_smoothing" | "cross_validation"` for
   `kernel_equate()` (§4.8, §4.9).
 - Small-sample options (§4.10): `CircleArc(arc="simplified" | "symmetric",
@@ -993,6 +994,96 @@ fe.equate(x, y, method="circle_arc", standard_error="bootstrap", rng=1)
   "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`,
   `NominalWeights(n_items_x, n_items_y, n_items_anchor)`, and `identity_weight` of `equate()`.
   R's names (`simple`, `chainmidp`, `lowp`, `highp`, `wc`) are not used.
+
+### 5.1 Method and standard-error objects for E1–E7 (0.2.0)
+
+**Decision** (owner, 2026-12-30): the arguments and result fields of v0.1.0 that belong to one
+method move to the form of the previous decision, with a deprecation period. The signatures of
+0.2.0:
+
+```python
+fe.equate(
+    x, y=None, *,
+    method: EquatingMethod | CircleArc | NominalWeights | LevineObserved | LevineTrue
+        = "equipercentile",
+    design: Design | None = None,      # "equivalent_groups" | "single_group" | "nonequivalent_groups"
+    ddof: int = 0,
+    synthetic_weight: float | None = None,
+    standard_error: Literal["analytic", "analytic_normal"] | Bootstrap | None = None,
+    identity_weight: float | None = None,
+    # deprecated in 0.2.0, removed in 0.3.0:
+    anchor=None, n_replications=None, rng=None,   # and standard_error="bootstrap"
+) -> EquatingResult
+
+fe.LevineObserved(*, anchor)                 # anchor: "internal" | "external", required
+fe.LevineTrue(*, anchor)
+fe.Bootstrap(*, rng, n_replications=1000)    # rng: numpy.random.Generator | int, required
+fe.CircleArc(*, arc="simplified", midpoint=None, low_point=None, high_point=None)
+    # midpoint: one of the six strings | NominalWeights | LevineObserved
+fe.NominalWeights(*, n_items_x=None, n_items_y=None, n_items_anchor=None)
+
+# result.details, one frozen dataclass per method (None for the methods not listed)
+fe.TuckerDetails(synthetic_weight, gamma, synthetic_moments)
+fe.LevineObservedDetails(anchor, synthetic_weight, gamma, synthetic_moments)
+fe.LevineTrueDetails(anchor, gamma)
+fe.BraunHollandDetails(synthetic_weight, synthetic_moments)
+fe.FrequencyEstimationDetails(synthetic_weight, synthetic_moments)
+fe.ChainedEquipercentileDetails(anchor_distributions)
+fe.NominalWeightsDetails(n_items_x, n_items_y, n_items_anchor, synthetic_weight, gamma,
+                         synthetic_moments)
+fe.CircleArcDetails(arc, midpoint_method, low_point, midpoint, high_point, center, radius,
+                    midpoint_details)
+
+KernelEquatingResult.standard_error_of_difference(other)   # seed(other) deprecated
+```
+
+| v0.1.0 | 0.2.0 |
+|---|---|
+| `method="levine_observed", anchor="internal"` | `method=LevineObserved(anchor="internal")` |
+| `method="levine_true", anchor="external"` | `method=LevineTrue(anchor="external")` |
+| `CircleArc(midpoint="levine_observed")` with `anchor=` (never released) | `CircleArc(midpoint=LevineObserved(anchor=...))` |
+| `standard_error="bootstrap", n_replications=B, rng=seed` | `standard_error=Bootstrap(rng=seed, n_replications=B)` |
+| `result.synthetic_weight`, `result.anchor`, `result.gamma`, `result.synthetic_moments`, `result.anchor_distributions` | the same names on `result.details` |
+| `kernel_result.seed(other)` | `kernel_result.standard_error_of_difference(other)` |
+
+- **Which arguments move.** `anchor` belongs to the two Levine methods only, so it becomes an
+  option of `LevineObserved` and `LevineTrue`. It has no default (§4.6), hence the objects have
+  no default form and the strings `"levine_observed"` and `"levine_true"` are not short for
+  anything: in 0.2.0 they work only with the deprecated `anchor=`, and in 0.3.0 they are
+  refused with a message that names the objects. `n_replications` and `rng` belong to the
+  bootstrap only, so they become `Bootstrap`, a specification of the standard error; `rng` is
+  required (§4.8), so `"bootstrap"` is not short for anything either and leaves the choices of
+  `standard_error` in 0.3.0. Methods without options stay strings (`"tucker"`,
+  `"analytic"`, ...). `ddof`, `synthetic_weight` and `identity_weight` are shared by several
+  methods and stay on `equate()`.
+- **`design`.** `equate()` takes `design` as `kernel_equate()` does, with the same rule: the
+  design follows from the inputs when they determine it, and a `design` that is given must
+  agree with them (`SpecificationError` otherwise). For `equate()` the inputs always determine
+  the design, so the argument only states and checks it. The names are those of
+  `EquatingResult.design`. `kernel_equate()` keeps its own names for two joint distributions
+  (`"counterbalanced"`, `"chained"`, `"post_stratification"`), which are designs together with
+  a method; unifying the two sets of names is not decided.
+- **Which result fields move.** The fields that only some equating methods fill:
+  `synthetic_weight`, `anchor`, `gamma`, `synthetic_moments`, `anchor_distributions`. They go to
+  `details` under the same names, in one class per method that holds exactly the fields the
+  method has. `synthetic_moments` is `None` where a method supplies only the middle point of a
+  circle arc (`CircleArcDetails.midpoint_details`), and it is left out of the comparison of two
+  details objects (a `DataFrame` has no single truth value). `method_options` of a Levine
+  method is its object, also when the deprecated form was used.
+- **What stays.** `slope`, `intercept`, `ddof`, `identity_weight`, and the fields of the
+  standard error (`see`, `standard_error`, `n_replications`, `bootstrap_mean`): the last two
+  belong to the bootstrap, not to an equating method, and `details` describes the equating
+  method. Whether they move to an object of their own is not decided. `standard_error` of the
+  result stays a string (`"bootstrap"` for `Bootstrap`).
+- **Deprecation.** In 0.2.0 the old arguments, the string `"bootstrap"`, the old result fields
+  and `seed()` work as before and issue a `DeprecationWarning` that names the replacement.
+  Giving the old and the new form together (`LevineObserved(...)` with `anchor=`,
+  `Bootstrap(...)` with `rng=` or `n_replications=`) is a `SpecificationError`. They are
+  removed in 0.3.0. One minor version is enough because the library is at 0.x with one
+  release so far, and every replacement is a mechanical rewrite of the call.
+- `seed()` is renamed `standard_error_of_difference()`: `seed` reads as the seed of a random
+  number generator. The column `seed` of the returned table keeps its name (the abbreviation
+  SEED of the literature).
 
 ## 6. Layout
 
@@ -1003,7 +1094,8 @@ docs/DESIGN.md, DESIGN.ja.md
 src/flexpyequate/
   distributions.py    ScoreDistribution, BivariateScoreDistribution
   equating.py         equate(), EquatingResult
-  methods.py          CircleArc, NominalWeights and their details (methods with options)
+  methods.py          method objects (CircleArc, NominalWeights, LevineObserved, LevineTrue),
+                      Bootstrap, and the details classes
   _neat.py            formulas for non-equivalent groups with an anchor test
   _small_sample.py    circle-arc and nominal weights formulas
   _standard_errors.py delta-method standard errors of the traditional methods
@@ -1305,6 +1397,29 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 - **`equate::composite`** averages `equate` objects; its identity component is the line through
   the end points of the two scales. The references use forms with the same score scale, where
   that line is $x$.
+
+## 8. Planned milestones (E9–E13)
+
+Not implemented. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+any code (§1). The column "Reference" is the result of a survey of the installed packages
+(R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5); the survey of E9–E13 was cut
+short, and "not checked" means exactly that.
+
+**Decision** (owner, 2026-12-30): the milestones are done in the order of their numbers, E9 →
+E10 → E11 → E12 → E13.
+
+| | Content | Reference |
+|---|---|---|
+| E9 | Presmoothing: choice of the degree of the log-linear model (stepwise comparison, AIC, BIC), indicator terms for particular scores, Freeman–Tukey residuals, fit diagnostics for bivariate models (conditional moments) | `equate::presmoothing` (`stepup`, `compare`, `choose`, `scorefun`), `kequate::FTres`, `kequate::cdist`: run. `SNSequate::gof`: not checked. `equate`'s BIC uses the number of cells, not of examinees |
+| E10 | Evaluation: SEED of the traditional methods, bias and RMSE of the bootstrap, population invariance (RMSD, REMSD), chains and weighted averages of equating functions | `equate::bootstrap(crit=)`, `equate::composite`, `kequate::genseed`, `SNSequate::SEED`: run. SEED of methods other than kernel equating and the invariance indices: no reference in R (theory or synthetic data, §1) |
+| E11 | Kernel equating: non-equivalent groups with covariates, Epanechnikov and adaptive kernels | `kequate("NEC", ...)` (input: aggregated frequencies), `SNSequate::ker.eq` with `kert="epan"` and `"adap"`: run |
+| E12 | Cubic-spline postsmoothing; presmoothing with the four-parameter beta binomial (strong true score) model | Cubic spline: no reference in R. Beta binomial: `SNSequate::BB.smooth`, CRAN `betafunctions` (the two differ by 6e-4 in the probabilities) |
+| E13 | Bayesian nonparametric equating | `SNSequate::BNP.eq` on CRAN is an empty stub; the implementation exists only in the GitHub version (not built). Karabatsos & Walker (2009) and Varas et al. (2020): no implementation found on CRAN |
+
+**Decision** (owner, 2026-12-30): in E13 the model of Varas, González & Quintana (2020) and the
+model of Karabatsos & Walker (2009) come first. The model with covariates of González,
+Barrientos & Quintana (2015) is postponed, and with it the decision on how examinee-level input
+is passed (the library takes score distributions so far).
 
 ## References
 
