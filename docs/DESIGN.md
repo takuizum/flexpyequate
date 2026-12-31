@@ -979,7 +979,7 @@ holds with the factor $(B - 1)/B$.
 **Decision**: `Bootstrap(rng=..., criterion=...)`; `criterion` is one value for every possible
 score of form X (the `equated` scores of another method, or the true function in a
 simulation). The result has `bootstrap_bias` and `bootstrap_rmse` next to `bootstrap_mean`.
-**Provisional (not confirmed by the owner)**: without a criterion the criterion is the function
+**Decision** (owner, 2026-12-31): without a criterion the criterion is the function
 estimated from the whole sample, so that `bootstrap_bias` is the bootstrap estimate of bias,
 $\bar e(x) - \hat e(x)$ (Efron & Tibshirani, 1993; text not consulted), and the two fields are
 always filled in. `equate` returns no bias without `crit`. `equate`'s summaries over the scores
@@ -1044,8 +1044,9 @@ $N = 2000$ per form, 20000 samples) the standard deviation of the equated scores
 the expression above (for example 0.0668 against 0.0668) and is smaller than Lord's formula
 (0.0723). The standard error of `equate(method="equipercentile", standard_error="analytic")`
 stays Lord's formula, which is also what R `equate` returns (§7, Q9); the SEED of equipercentile
-equating against the identity is therefore a little smaller than that standard error. Whether
-the standard error of equating should change is a decision for the owner.
+equating against the identity is therefore a little smaller than that standard error.
+**Decision** (owner, 2026-12-31): the standard error of equating stays Lord's formula for now;
+whether it changes to the delta method is decided in issue #15.
 
 **Decision**: `standard_error_of_difference(x, y, methods=(m1, m2), standard_error="analytic" |
 "analytic_normal" | Bootstrap(...))` takes the data and the two methods and returns the table
@@ -1076,8 +1077,8 @@ and for two subpopulations $\sqrt{w_1 w_2}\,\bigl|(\mu_{YP_1} - \mu_{YP_2})/\sig
 
 **Decision**: `population_invariance(total, subgroups, weights=None, ddof=0)`: `total` and
 `subgroups` are results of `equate()` or `kernel_equate()` with the same possible scores of
-form X; $E_P$ uses `total.x` and $\sigma_{YP}$ is `total.y.sd(ddof=ddof)`. **Provisional (not
-confirmed by the owner)**: the default weights are proportional to the numbers of examinees of
+form X; $E_P$ uses `total.x` and $\sigma_{YP}$ is `total.y.sd(ddof=ddof)`. **Decision** (owner,
+2026-12-31): the default weights are proportional to the numbers of examinees of
 form X in the subgroups (Dorans & Holland define $w_j$ as the proportion of $P$ in $P_j$).
 Only equivalent groups and a single group, where `x` and `y` of the result are the
 distributions in $P$. For an anchor test the choice of the population and of $\sigma_{YP}$ is

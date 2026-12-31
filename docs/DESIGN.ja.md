@@ -866,7 +866,7 @@ $(B - 1)/B$ がつく。
 
 **決定**: `Bootstrap(rng=..., criterion=...)`。`criterion` は X 版のとりうる得点ごとに 1 つの値
 （別の手法の `equated`、またはシミュレーションでの真の関数）。結果には `bootstrap_mean` に加えて
-`bootstrap_bias` と `bootstrap_rmse` が入る。**仮（オーナー未確定）**: 規準を指定しないときは、
+`bootstrap_bias` と `bootstrap_rmse` が入る。**決定**（オーナー、2026-12-31）: 規準を指定しないときは、
 標本全体から推定した関数を規準にする。このとき `bootstrap_bias` はブートストラップによる偏りの
 推定値 $\bar e(x) - \hat e(x)$（Efron & Tibshirani, 1993。本文は未確認）で、2 つのフィールドは
 常に入る。`equate` は `crit` がないと偏りを返さない。`equate` の得点全体の要約（`summary()`:
@@ -926,7 +926,8 @@ $r_{j^*}/4$ だけ大きい。既知の母集団（7 つの得点、各版 $N = 
 では、等化後得点の標準偏差は上の式と合い（たとえば 0.0668 に対して 0.0668）、Lord の式（0.0723）より
 小さい。`equate(method="equipercentile", standard_error="analytic")` の標準誤差は Lord の式のままで、
 R `equate` が返すのもこれである（§7、Q9）。そのため、等パーセンタイル等化と恒等関数の SEED は、
-その標準誤差より少し小さい。等化の標準誤差のほうを変えるかどうかは、オーナーが決める。
+その標準誤差より少し小さい。**決定**（オーナー、2026-12-31）: 等化の標準誤差は、いまは Lord の式のままにする。
+デルタ法に変えるかどうかは、issue #15 で決める。
 
 **決定**: `standard_error_of_difference(x, y, methods=(m1, m2), standard_error="analytic" |
 "analytic_normal" | Bootstrap(...))` は、データと 2 つの手法を受け取り、
@@ -955,7 +956,7 @@ $$\mathrm{RMSD}(x) = \mathrm{REMSD} = \sqrt{\sum_j w_j \Bigl[\frac{\mu_{YP_j} - 
 
 **決定**: `population_invariance(total, subgroups, weights=None, ddof=0)`。`total` と `subgroups` は
 `equate()` または `kernel_equate()` の結果で、X 版のとりうる得点が同じもの。$E_P$ には `total.x` を
-使い、$\sigma_{YP}$ は `total.y.sd(ddof=ddof)`。**仮（オーナー未確定）**: 重みの既定は、部分集団の
+使い、$\sigma_{YP}$ は `total.y.sd(ddof=ddof)`。**決定**（オーナー、2026-12-31）: 重みの既定は、部分集団の
 X 版の受検者数に比例する値（Dorans & Holland は $w_j$ を $P$ に占める $P_j$ の割合と定義する）。
 等価群と単一群だけに対応する（結果の `x` と `y` が $P$ での分布になる）。アンカーテストでは、母集団と
 $\sigma_{YP}$ の選び方を von Davier, Holland & Thayer (2004b) が扱っているが、未確認なので
