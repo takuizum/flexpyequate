@@ -26,7 +26,7 @@ from flexpyequate.distributions import (
     _freeze,
 )
 from flexpyequate.errors import SpecificationError
-from flexpyequate.presmoothing import LoglinearResult, loglinear_c_matrix, saturated_c_matrix
+from flexpyequate.presmoothing import LoglinearResult, _loglinear_c_matrix, _saturated_c_matrix
 
 __all__ = [
     "BandwidthMethod",
@@ -787,11 +787,11 @@ def _unpack(
                 "the distribution of one score."
             )
         probabilities = distribution.probabilities
-        c_matrix = loglinear_c_matrix(probabilities, source.design_matrix)
+        c_matrix = _loglinear_c_matrix(probabilities, source.design_matrix)
     elif isinstance(source, ScoreDistribution):
         distribution = source
         probabilities = distribution.probabilities
-        c_matrix = saturated_c_matrix(probabilities)
+        c_matrix = _saturated_c_matrix(probabilities)
     else:
         raise SpecificationError(
             f"{name} must be a ScoreDistribution or a LoglinearResult from presmooth()."
@@ -828,12 +828,12 @@ def _unpack_joint(source: object, name: str) -> _Joint:
                 "distribution of two scores."
             )
         flat = np.ravel(distribution.probabilities)
-        c_matrix = loglinear_c_matrix(flat, source.design_matrix)
+        c_matrix = _loglinear_c_matrix(flat, source.design_matrix)
         presmoothed = True
     elif isinstance(source, BivariateScoreDistribution):
         distribution = source
         flat = np.ravel(distribution.probabilities)
-        c_matrix = saturated_c_matrix(flat)
+        c_matrix = _saturated_c_matrix(flat)
         presmoothed = False
     else:
         raise SpecificationError(

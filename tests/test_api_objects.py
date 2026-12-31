@@ -239,7 +239,7 @@ def test_deprecated_bootstrap_arguments() -> None:
             x, y, method="linear", standard_error="bootstrap", n_replications=40, rng=5
         )
     _same(deprecated, current)
-    assert deprecated.standard_error == current.standard_error == "bootstrap"
+    assert deprecated.standard_error_method == current.standard_error_method == "bootstrap"
     assert deprecated.n_replications == current.n_replications == 40
     assert deprecated.bootstrap_mean is not None and current.bootstrap_mean is not None
     np.testing.assert_array_equal(deprecated.bootstrap_mean, current.bootstrap_mean)
@@ -316,3 +316,24 @@ def test_deprecated_seed_method() -> None:
         deprecated = kernel.seed(linear)
     assert list(current.columns) == ["score", "difference", "seed"]
     np.testing.assert_array_equal(deprecated.to_numpy(), current.to_numpy())
+
+
+def test_name_of_the_standard_error_method_is_a_field_and_the_old_name_is_deprecated() -> None:
+    x, y = _forms()
+    methods: tuple[tuple[Any, str], ...] = (
+        ("analytic", "analytic"),
+        ("analytic_normal", "analytic_normal"),
+        (Bootstrap(rng=3, n_replications=20), "bootstrap"),
+    )
+    for standard_error, name in methods:
+        result = equate(x, y, method="linear", standard_error=standard_error)
+        assert result.standard_error_method == name
+        with pytest.warns(DeprecationWarning, match="standard_error_method"):
+            assert result.standard_error == name
+    plain = equate(x, y, method="linear")
+    assert plain.standard_error_method is None and plain.see is None
+    with pytest.warns(DeprecationWarning, match="0.3.0"):
+        assert plain.standard_error is None
+    # The old name is no longer a field: it cannot be set when a result is copied.
+    with pytest.raises(TypeError):
+        dataclasses.replace(plain, standard_error="analytic")  # type: ignore[call-arg]

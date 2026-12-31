@@ -1747,10 +1747,10 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   `synthetic_moments` が `None`。`synthetic_moments` は details どうしの比較に含めない（`DataFrame` は 1 つの
   真偽値にならない）。Levine 法の `method_options` は、非推奨の形で呼んだときもそのオブジェクト。
 - **残すもの。** `slope`、`intercept`、`ddof`、`identity_weight` と、標準誤差のフィールド（`see`、
-  `standard_error`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
+  `standard_error_method`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
   属し、`details` は等化手法を記述する。**決定**（オーナー、2026-12-30）: `n_replications` と
-  `bootstrap_mean` は動かさない（手法ではなく標準誤差に属するため）。結果の
-  `standard_error` は文字列のまま（`Bootstrap` なら `"bootstrap"`）。
+  `bootstrap_mean` は動かさない（手法ではなく標準誤差に属するため）。結果に入る計算方法の
+  名前は文字列のまま（`Bootstrap` なら `"bootstrap"`）。そのフィールドは `standard_error_method`（下）。
 - **非推奨。** 0.2.0 では、旧い引数、文字列 `"bootstrap"`、旧い結果フィールド、`seed()` は従来どおり動き、
   置き換え先を示す `DeprecationWarning` を出す。旧い形と新しい形を同時に渡す（`LevineObserved(...)` と
   `anchor=`、`Bootstrap(...)` と `rng=` または `n_replications=`）と `SpecificationError`。0.3.0 で削除する（この時期はオーナーが確定、2026-12-30）。
@@ -1758,6 +1758,27 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   呼び出しの機械的な書き換えで済む。
 - `seed()` を `standard_error_of_difference()` に改名する。`seed` は乱数のシードと読めるため。返す表の列
   `seed` は名前を保つ（文献の略語 SEED）。
+- **標準誤差の計算方法の名前。** **決定**（オーナー、2026-12-31）: `standard_error` の 2 つの意味を、下の A の形で分ける。
+  `equate()` と
+  `standard_error_of_difference()` の `standard_error` は標準誤差の計算方法を選ぶ引数で、値は `see` に入る。
+  一方、フィールド `EquatingResult.standard_error` には計算方法の名前（`"analytic"`、`"analytic_normal"`、
+  `"bootstrap"`）が入っていて、読む人はそこに値があると思う。A（決定）: 結果に、その名前を持つ
+  フィールド `standard_error_method` を足す。`EquatingResult.standard_error` は、0.2.0 では同じ文字列を
+  `DeprecationWarning` つきで返すプロパティにし、ほかの非推奨のフィールドと同じく 0.3.0 で削除する。0.2.0 で
+  値は変えないので、これを読んでいるコードはそのまま動く。0.3.0 でもこの名前を値のために使い直さない（値は
+  `see` にある）ので、名前の意味が黙って変わる版はない。引数 `standard_error=` とフィールド `see` は変えない。
+  B（採らない）: 同じことを `see_method` という名前で行う。`see` と対になる名前である。このフィールドは
+  引数 `standard_error` の値を報告するものなので、A にした。A の帰結（受け入れ済み）:
+  `dataclasses.replace(result, standard_error=...)` は使えなくなる（フィールドの名前でなくなる）。結果は
+  `equate()` が作るもので、手で作る使い方は文書にない。ほかの結果にこのフィールドはない。
+  `KernelEquatingResult` には `see` とメソッド `standard_error_of_difference()` があり、合成の結果とベイズの
+  結果にはどちらもない。
+- **内部の関数。** **決定**（オーナー、2026-12-31）: 公開のモジュールでアンダースコアなしに定義されているが、
+  エクスポートも文書化もされていない 4 つの関数に、アンダースコアを付ける。`percentile_rank_proportion` と
+  `percentile_from_proportion`（`distributions.py`）、`loglinear_c_matrix` と `saturated_c_matrix`
+  （`presmoothing.py`）。どの `__all__` にも、v0.1.0 のどの文書（README、この文書）にもないので、
+  非推奨の期間は置かない（オーナーが了承。直接 import していたコードは `ImportError` になる）。非公開のモジュール（`_neat`、`_small_sample`、`_standard_errors`）の中の
+  アンダースコアなしの名前は変えない。モジュール名が内部用であることを示している。
 
 ## 6. 構成
 

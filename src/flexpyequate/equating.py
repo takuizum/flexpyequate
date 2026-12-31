@@ -53,8 +53,8 @@ from flexpyequate.distributions import (
     FloatArray,
     ScoreDistribution,
     _freeze,
-    percentile_from_proportion,
-    percentile_rank_proportion,
+    _percentile_from_proportion,
+    _percentile_rank_proportion,
 )
 from flexpyequate.errors import ScoreDistributionError, SparseDataWarning, SpecificationError
 from flexpyequate.methods import (
@@ -182,8 +182,9 @@ class EquatingResult:
     see : numpy.ndarray or None
         Standard error of equating at each possible score of form X, if ``standard_error`` was
         asked for; ``None`` otherwise.
-    standard_error : str or None
-        How ``see`` was obtained: ``"analytic"``, ``"analytic_normal"`` or ``"bootstrap"``.
+    standard_error_method : str or None
+        How ``see`` was obtained: ``"analytic"``, ``"analytic_normal"`` or ``"bootstrap"``;
+        ``None`` without standard errors.
     n_replications : int or None
         Bootstrap: the number of bootstrap samples that ``see`` is based on (samples that could
         not be equated are left out).
@@ -221,7 +222,9 @@ class EquatingResult:
     ``synthetic_weight``, ``anchor``, ``gamma``, ``synthetic_moments`` and
     ``anchor_distributions`` were fields of the result in version 0.1. They are now fields of
     ``details``; reading them from the result still works, issues a ``DeprecationWarning``, and
-    will be removed in version 0.3.
+    will be removed in version 0.3. The field ``standard_error`` of version 0.1, which held the
+    name of the method and not the values, is ``standard_error_method``; the old name is
+    deprecated in the same way.
     """
 
     method: EquatingMethod
@@ -234,7 +237,7 @@ class EquatingResult:
     intercept: float | None
     ddof: int
     see: FloatArray | None = None
-    standard_error: StandardError | None = None
+    standard_error_method: StandardError | None = None
     n_replications: int | None = None
     bootstrap_mean: FloatArray | None = None
     bootstrap_bias: FloatArray | None = None
@@ -242,6 +245,18 @@ class EquatingResult:
     identity_weight: float | None = None
     method_options: MethodOptions | None = None
     details: MethodDetails | None = None
+
+    @property
+    def standard_error(self) -> StandardError | None:
+        """Deprecated: use ``standard_error_method`` (the values are in ``see``)."""
+        warnings.warn(
+            "EquatingResult.standard_error is deprecated and will be removed in flexpyequate "
+            f"{_REMOVED_IN}; use result.standard_error_method for the name of the method (the "
+            "standard errors themselves are in result.see).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.standard_error_method
 
     @property
     def synthetic_weight(self) -> float | None:
@@ -383,8 +398,8 @@ def _equipercentile(x: ScoreDistribution, y: ScoreDistribution, values: FloatArr
 
     Kolen & Brennan (2014), ch. 2.
     """
-    rank = percentile_rank_proportion(x.scores, x.cumulative, values)
-    return percentile_from_proportion(y.scores, y.cumulative, rank)
+    rank = _percentile_rank_proportion(x.scores, x.cumulative, values)
+    return _percentile_from_proportion(y.scores, y.cumulative, rank)
 
 
 def _chained_equipercentile(
@@ -1191,14 +1206,14 @@ def equate(
         return replace(
             point,
             see=_freeze(see),
-            standard_error=kind,
+            standard_error_method=kind,
             n_replications=int(replicates.shape[0]),
             bootstrap_mean=_freeze(mean),
             bootstrap_bias=_freeze(bias),
             bootstrap_rmse=_freeze(rmse),
         )
     see = _analytic_see(x, y, point, method, ddof, options.anchor, normal=kind == "analytic_normal")
-    return replace(point, see=_freeze(see), standard_error=kind)
+    return replace(point, see=_freeze(see), standard_error_method=kind)
 
 
 def standard_error_of_difference(
@@ -1501,7 +1516,7 @@ def _cell_gradient(
     if method != "equipercentile" or point.identity_weight is not None:
         return None
     increment = float(y.scores[1] - y.scores[0])
-    rank = percentile_rank_proportion(x.scores, x.cumulative, x.scores)
+    rank = _percentile_rank_proportion(x.scores, x.cumulative, x.scores)
     extended = np.concatenate(([0.0], y.cumulative))
     first_above = np.searchsorted(y.cumulative, rank, side="right")
     inside = (rank > 0) & (first_above < y.scores.size)

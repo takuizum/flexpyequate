@@ -197,7 +197,7 @@ def test_linear_equivalent_groups_is_the_braun_holland_formula(ddof: int) -> Non
     )
     assert result.see is not None
     np.testing.assert_allclose(result.see, np.sqrt(variance), rtol=1e-12)
-    assert result.standard_error == "analytic"
+    assert result.standard_error_method == "analytic"
     assert list(result.table.columns) == ["score", "equated", "see"]
 
 
@@ -353,7 +353,7 @@ def test_bootstrap_is_reproducible() -> None:
     assert first.see is not None and second.see is not None and other.see is not None
     np.testing.assert_array_equal(first.see, second.see)
     assert not np.array_equal(first.see, other.see)
-    assert first.n_replications == 50 and first.standard_error == "bootstrap"
+    assert first.n_replications == 50 and first.standard_error_method == "bootstrap"
     np.testing.assert_array_equal(first.equated, equate(x, y).equated)
 
 

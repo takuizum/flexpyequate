@@ -97,7 +97,7 @@ def _freeze(array: FloatArray) -> FloatArray:
     return array
 
 
-def percentile_rank_proportion(
+def _percentile_rank_proportion(
     scores: FloatArray, cumulative: FloatArray, values: FloatArray
 ) -> FloatArray:
     r"""Percentile-rank function as a proportion in :math:`[0, 1]`.
@@ -126,7 +126,7 @@ def percentile_rank_proportion(
     return np.asarray(np.clip(rank, 0.0, 1.0), dtype=np.float64)
 
 
-def percentile_from_proportion(
+def _percentile_from_proportion(
     scores: FloatArray, cumulative: FloatArray, proportions: FloatArray
 ) -> FloatArray:
     r"""Inverse of the percentile-rank function for proportions in :math:`[0, 1]`.
@@ -362,7 +362,7 @@ class ScoreDistribution:
             Percentile ranks, same shape as ``values``.
         """
         points = np.asarray(values, dtype=np.float64)
-        return 100.0 * percentile_rank_proportion(self.scores, self.cumulative, points)
+        return 100.0 * _percentile_rank_proportion(self.scores, self.cumulative, points)
 
     def percentile(self, ranks: ArrayLike) -> FloatArray:
         r"""Score at given percentile ranks (0-100): the inverse of :meth:`percentile_rank`.
@@ -395,7 +395,7 @@ class ScoreDistribution:
         proportions = np.asarray(ranks, dtype=np.float64) / 100.0
         if np.any(~np.isfinite(proportions)) or np.any((proportions < 0) | (proportions > 1)):
             raise ScoreDistributionError("Percentile ranks must lie between 0 and 100.")
-        return percentile_from_proportion(self.scores, self.cumulative, proportions)
+        return _percentile_from_proportion(self.scores, self.cumulative, proportions)
 
     def to_frame(self) -> pd.DataFrame:
         """Return the distribution as a table, one row per possible score.

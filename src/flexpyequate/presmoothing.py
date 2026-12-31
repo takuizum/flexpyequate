@@ -183,7 +183,7 @@ class LoglinearResult:
             not unique.
         """
         probabilities = np.ravel(self.distribution.probabilities)
-        return loglinear_c_matrix(probabilities, self.design_matrix)
+        return _loglinear_c_matrix(probabilities, self.design_matrix)
 
     def __repr__(self) -> str:
         """Return a one-line summary."""
@@ -204,7 +204,7 @@ def _sample_size(result: LoglinearResult) -> float:
     return float(result.observed.n)
 
 
-def loglinear_c_matrix(probabilities: FloatArray, design_matrix: FloatArray) -> FloatArray:
+def _loglinear_c_matrix(probabilities: FloatArray, design_matrix: FloatArray) -> FloatArray:
     r"""C-matrix :math:`D_{\sqrt r} Q` with :math:`(D_{\sqrt r} - \sqrt r\, r^\top) B = QR`."""
     root = np.sqrt(probabilities)
     projected = root[:, None] * design_matrix - np.outer(root, probabilities @ design_matrix)
@@ -212,7 +212,7 @@ def loglinear_c_matrix(probabilities: FloatArray, design_matrix: FloatArray) -> 
     return np.asarray(root[:, None] * q_factor, dtype=np.float64)
 
 
-def saturated_c_matrix(probabilities: FloatArray) -> FloatArray:
+def _saturated_c_matrix(probabilities: FloatArray) -> FloatArray:
     r"""C-matrix without presmoothing: :math:`D_{\sqrt r} - r \sqrt r^\top`.
 
     :math:`C C^\top = D_r - r r^\top`, the multinomial covariance of the sample proportions times

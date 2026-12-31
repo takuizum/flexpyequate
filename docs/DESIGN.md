@@ -1964,11 +1964,12 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   details objects (a `DataFrame` has no single truth value). `method_options` of a Levine
   method is its object, also when the deprecated form was used.
 - **What stays.** `slope`, `intercept`, `ddof`, `identity_weight`, and the fields of the
-  standard error (`see`, `standard_error`, `n_replications`, `bootstrap_mean`): the last two
+  standard error (`see`, `standard_error_method`, `n_replications`, `bootstrap_mean`): the last two
   belong to the bootstrap, not to an equating method, and `details` describes the equating
   method. **Decision** (owner, 2026-12-30): `n_replications` and `bootstrap_mean` do not move,
-  because they belong to the standard error, not to the method. `standard_error` of the
-  result stays a string (`"bootstrap"` for `Bootstrap`).
+  because they belong to the standard error, not to the method. The name of the method in the
+  result stays a string (`"bootstrap"` for `Bootstrap`); its field is `standard_error_method`
+  (below).
 - **Deprecation.** In 0.2.0 the old arguments, the string `"bootstrap"`, the old result fields
   and `seed()` work as before and issue a `DeprecationWarning` that names the replacement.
   Giving the old and the new form together (`LevineObserved(...)` with `anchor=`,
@@ -1978,6 +1979,32 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
 - `seed()` is renamed `standard_error_of_difference()`: `seed` reads as the seed of a random
   number generator. The column `seed` of the returned table keeps its name (the abbreviation
   SEED of the literature).
+- **Name of the method of the standard error.** **Decision** (owner, 2026-12-31): the two
+  meanings of `standard_error` are separated, in the form A below. `standard_error` of `equate()` and of
+  `standard_error_of_difference()` is the argument that chooses how the standard error is
+  computed, and the values are in `see`; the field `EquatingResult.standard_error` held the
+  name of the method (`"analytic"`, `"analytic_normal"`, `"bootstrap"`), where a reader
+  expects the values. Form A (decided): the result gets the field
+  `standard_error_method` with that name; `EquatingResult.standard_error` becomes a property
+  that returns the same string with a `DeprecationWarning` in 0.2.0 and is removed in 0.3.0,
+  like the other deprecated fields. Its value does not change in 0.2.0, so that code that
+  reads it keeps working; the name is not reused for the values in 0.3.0 either (`see` holds
+  them), so that no version changes the meaning of the name silently. The argument
+  `standard_error=` and the field `see` do not change. Form B (not taken): the same
+  with the name `see_method`, which pairs with `see`; A was chosen because the field
+  reports the value of the argument `standard_error`. Accepted consequence of A:
+  `dataclasses.replace(result, standard_error=...)` no longer works (the name is not a field);
+  results are built by `equate()`, and building one by hand is not a documented use. The
+  other results have no such field: `KernelEquatingResult` has `see` and the method
+  `standard_error_of_difference()`, the composite and the Bayesian results have neither.
+- **Internal functions.** **Decision** (owner, 2026-12-31): four functions that were defined
+  without a leading underscore in public modules but are not exported and not documented get
+  one: `percentile_rank_proportion` and `percentile_from_proportion` (`distributions.py`),
+  `loglinear_c_matrix` and `saturated_c_matrix` (`presmoothing.py`). They are in no `__all__`
+  and in no document of v0.1.0 (README, this document), so there is no deprecation period
+  (accepted by the owner: code that imported them directly gets an `ImportError`). Names
+  without an underscore inside the private modules (`_neat`, `_small_sample`,
+  `_standard_errors`) stay: the module name marks them as internal.
 - Presmoothing (§4.11): `presmooth(..., indicators=[score | (score, ...), ...])`,
   `compare_presmoothing(models) -> DataFrame`, `select_presmoothing(models, *,
   criterion="aic" | "bic" | "caic" | "likelihood_ratio", significance_level=0.05) ->

@@ -416,7 +416,7 @@ boot = fe.equate(
 )
 boot.see  # ブートストラップ標準誤差
 # 'bootstrap' と、標準誤差のもとになった標本の数
-boot.standard_error, boot.n_replications
+boot.standard_error_method, boot.n_replications
 boot.bootstrap_mean - boot.equated  # 等化関数の偏りの推定値
 
 chained_boot = fe.equate(
