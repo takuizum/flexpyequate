@@ -45,7 +45,9 @@ class BetaBinomialResult:
     n_moments_fitted : int
         4 if the fitted distribution has the first four moments of the observed one; 3 if the
         four-moment solution does not exist or is not valid, and the lower limit was chosen to
-        bring the kurtosis of the true score as close as possible to its estimate.
+        bring the kurtosis of the true score as close as possible to its estimate. Where the
+        four-moment solution has its lower limit exactly at 0 or its upper limit exactly at 1,
+        rounding decides between 4 and 3; the fitted distribution is the same in both cases.
     true_score_moments : pandas.Series
         ``mean``, ``variance``, ``skewness`` and ``kurtosis`` of the proportion-correct true
         score, estimated from the observed moments (not those of the fitted true-score
@@ -187,9 +189,10 @@ def _four_moments(
     with np.errstate(divide="ignore", invalid="ignore"):
         numerator = np.float64(6.0) * (kurtosis - skewness**2 - 1)
         total = numerator / (6 + 3 * skewness**2 - 2 * kurtosis)
-        inside = 1 - 24 * (total + 1) / (
-            (total + 2) * (total + 3) * kurtosis - 3 * (total - 6) * (total + 1)
-        )
+        # Equal to 1 - 24 (r + 1) / [(r + 2)(r + 3) kurtosis - 3 (r - 6)(r + 1)] of equation 13,
+        # without the cancellation at zero skewness (DESIGN, section 4.14).
+        weighted = (total + 2) ** 2 * skewness**2
+        inside = weighted / (16 * (total + 1) + weighted)
         if not (np.isfinite(inside) and inside >= 0):
             return None
         larger = float(total / 2 * (1 + np.sqrt(inside)))
@@ -339,7 +342,9 @@ def presmooth_beta_binomial(
         u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}},
 
     the larger root being :math:`\beta` when :math:`\gamma_3 > 0`. The fitted distribution then
-    has the mean, variance, skewness and kurtosis of the observed one.
+    has the mean, variance, skewness and kurtosis of the observed one. The expression under the
+    square root is computed as :math:`(r + 2)^2 \gamma_3^2 / [16 (r + 1) + (r + 2)^2
+    \gamma_3^2]`, the same function without the cancellation at :math:`\gamma_3 = 0`.
 
     If this solution does not exist or is not valid (:math:`l < 0`, :math:`u > 1`), three
     moments are fitted (eqs. 14-24): for a lower limit :math:`l`, the upper limit and the shape

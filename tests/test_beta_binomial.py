@@ -20,6 +20,7 @@ from flexpyequate import (
 from flexpyequate.beta_binomial import (
     _beta_kurtosis,
     _fitted_probabilities,
+    _four_moments,
     _is_valid,
     _lord_k,
     _other_limit,
@@ -136,6 +137,89 @@ def test_true_score_moments_are_recovered_from_the_factorial_moments(lord_k: flo
 
 
 # --- recovery of the parameters ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("alpha", "beta", "lower", "upper"),
+    [(3.0, 2.0, 0.25, 0.9), (2.0, 4.0, 0.1, 0.8), (1.5, 1.2, 0.2, 0.95), (0.7, 5.0, 0.05, 0.6)],
+)
+def test_four_moment_solution_equals_the_printed_form(
+    alpha: float, beta: float, lower: float, upper: float
+) -> None:
+    # Issue 17: the expression under the square root of equation 13 is computed in a form
+    # without cancellation; here it is compared with the printed one.
+    true_score = beta_distribution(alpha, beta, loc=lower, scale=upper - lower)
+    mean, variance, skewness, excess = (float(value) for value in true_score.stats(moments="mvsk"))
+    kurtosis = excess + 3
+    total = 6 * (kurtosis - skewness**2 - 1) / (6 + 3 * skewness**2 - 2 * kurtosis)
+    printed = 1 - 24 * (total + 1) / (
+        (total + 2) * (total + 3) * kurtosis - 3 * (total - 6) * (total + 1)
+    )
+    solution = _four_moments(mean, variance, skewness, kurtosis)
+    assert solution is not None
+    assert ((solution[1] - solution[0]) / (solution[0] + solution[1])) ** 2 == pytest.approx(
+        printed, rel=1e-9
+    )
+    np.testing.assert_allclose(solution, [alpha, beta, lower, upper], rtol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("shape", "lower", "upper", "n_items", "lord_k"),
+    [
+        (2.0, 0.3, 0.7, 20, 1.0),
+        (2.0, 0.3, 0.7, 20, 0.0),
+        (1.0, 0.1, 0.9, 30, 0.0),
+        (5.0, 0.2, 0.8, 60, 2.0),
+        (20.0, 0.1, 0.9, 30, 0.0),
+    ],
+)
+def test_symmetric_distribution_is_fitted_with_four_moments_under_rounding(
+    shape: float, lower: float, upper: float, n_items: int, lord_k: float
+) -> None:
+    # Issue 17: with zero skewness the expression under the square root is exactly 0 in theory,
+    # and rounding made it negative on some machines, so that three moments were fitted. Noise of
+    # a few units in the last place stands for the differences between machines.
+    probabilities = _fitted_probabilities(shape, shape, lower, upper, n_items, lord_k)
+    rng = np.random.default_rng(17)
+    for _ in range(200):
+        noisy = probabilities * (1 + rng.uniform(-1, 1, probabilities.size) * 1e-15)
+        population = ScoreDistribution.from_frequencies(
+            scores=range(n_items + 1), frequencies=noisy * 1e6
+        )
+        fit = presmooth_beta_binomial(population, lord_k=lord_k)
+        assert fit.n_moments_fitted == 4
+        np.testing.assert_allclose(
+            fit.distribution.probabilities, population.probabilities, atol=1e-9
+        )
+
+
+def test_four_moment_solution_at_zero_skewness_is_symmetric() -> None:
+    solution = _four_moments(0.5, 0.01, 0.0, 2.5)
+    assert solution is not None
+    alpha, beta, lower, upper = solution
+    assert alpha == beta == pytest.approx(4.5)  # kurtosis 3 (r + 1) / (r + 3) with r = 9
+    assert 0.5 - lower == pytest.approx(upper - 0.5)
+
+
+@pytest.mark.parametrize(("lower", "upper"), [(0.0, 0.8), (0.2, 1.0), (0.0, 1.0)])
+def test_fit_is_continuous_where_a_limit_is_at_its_border(lower: float, upper: float) -> None:
+    # A limit exactly at 0 or 1 is at the border of the valid four-moment solutions: rounding
+    # decides whether four or three moments are fitted, and the fitted distribution is the same.
+    probabilities = _fitted_probabilities(2.0, 3.0, lower, upper, 30, 0.0)
+    rng = np.random.default_rng(18)
+    counts = set()
+    for _ in range(50):
+        noisy = probabilities * (1 + rng.uniform(-1, 1, probabilities.size) * 1e-15)
+        population = ScoreDistribution.from_frequencies(scores=range(31), frequencies=noisy * 1e6)
+        fit = presmooth_beta_binomial(population)
+        counts.add(fit.n_moments_fitted)
+        np.testing.assert_allclose(
+            fit.distribution.probabilities, population.probabilities, atol=1e-7
+        )
+        np.testing.assert_allclose(
+            [fit.alpha, fit.beta, fit.lower, fit.upper], [2.0, 3.0, lower, upper], atol=1e-4
+        )
+    assert counts <= {3, 4}
 
 
 @pytest.mark.parametrize(

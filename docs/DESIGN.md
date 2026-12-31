@@ -1272,6 +1272,31 @@ l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \
 u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}} .
 $$
 
+**Decision** (implementation; issue #17). The expression under the square root is computed as
+
+$$
+\frac{(r + 2)^2 \gamma_3^2}{16 (r + 1) + (r + 2)^2 \gamma_3^2},
+$$
+
+which is the same rational function of $\gamma_3^2$ and $\gamma_4$ as the printed one.
+[inference] For a beta distribution $\gamma_3^2 = 4 (\beta - \alpha)^2 (r + 1) / [(r + 2)^2
+\alpha \beta]$ with $r = \alpha + \beta$, and the printed expression equals
+$1 - 4 \alpha \beta / r^2 = (\beta - \alpha)^2 / r^2$; eliminating $\alpha \beta$ gives the form
+above. The identity was checked in exact rational arithmetic at 20,000 points, and a test
+compares the two forms. The reason is rounding: for a symmetric true-score distribution
+($\gamma_3 = 0$, $\alpha = \beta$) the printed expression is exactly 0 in theory and is
+computed as 1 minus a number next to 1, which gave values between $-9 \times 10^{-16}$ and
+$7 \times 10^{-16}$; with a negative value the solution was taken not to exist, so that the same
+data were fitted with four moments on one machine and with three on another. The form above has
+no cancellation and is not negative for $r > -1$, so no tolerance is needed. The other
+conditions ($l \ge 0$, $u \le 1$, $\alpha > 0$, $\beta > 0$) are kept exact, without a
+tolerance: at such a border the three-moment solution with $l = 0$ or $u = 1$ is a candidate
+and the fitted distribution changes continuously, only `n_moments_fitted` changes.
+**Decision** (owner, 2026-12-31): this is left as it is. For a distribution whose four-moment
+solution has $l = 0$ or $u = 1$ exactly, `n_moments_fitted` can be 4 on one machine and 3 on
+another, with the same fitted distribution (difference of the probabilities below $10^{-7}$,
+tested); stopping it would need a tolerance. The docstring and the reference say so.
+
 **Three moments** (eqs. 14–24). The solution above does not exist when the roots are not real,
 and is invalid when $l < 0$, $u > 1$, $\alpha \le 0$ or $\beta \le 0$. Then the first three
 moments are fitted for a given $l$:
