@@ -111,8 +111,11 @@ kernel.bandwidth_x, kernel.bandwidth_y  # 0.5083, 0.4859
 
 - [ユーザーガイド](https://takuizum.github.io/flexpyequate/ja/guide/) — 得点分布、デザインと手法、標準誤差、事前平滑化、カーネル等化、結果の読み方
 - [機能一覧](https://takuizum.github.io/flexpyequate/ja/features/) — flexpyequate でできることを分野ごとに
+- [理論](https://takuizum.github.io/flexpyequate/ja/theory/) — 各手法とその標準誤差の定義と式の要約
 - [API リファレンス](https://takuizum.github.io/flexpyequate/ja/reference/) — 公開しているクラスと関数、その引数
 - [精度と検証](https://takuizum.github.io/flexpyequate/ja/accuracy/) — R との照合の方法、許容誤差、R パッケージとの既知の違い
+- [R ユーザーのために](https://takuizum.github.io/flexpyequate/ja/r-users/) — `equate`・`kequate`・`SNSequate`・`betafunctions` の関数・引数と
+  flexpyequate の対応
 
 ## 引用
 

@@ -117,9 +117,13 @@ depends on neither.
 - [User guide](https://takuizum.github.io/flexpyequate/guide/) — score distributions, each design and method, standard errors,
   presmoothing, kernel equating, and how to read the results
 - [Features](https://takuizum.github.io/flexpyequate/features/) — everything flexpyequate can do, by topic
+- [Theory](https://takuizum.github.io/flexpyequate/theory/) — the definitions and formulas of the methods and of their standard
+  errors, in brief
 - [API reference](https://takuizum.github.io/flexpyequate/reference/) — public classes and functions and their arguments
 - [Accuracy and validation](https://takuizum.github.io/flexpyequate/accuracy/) — how results are checked against R, tolerances,
   known differences from the R packages
+- [For R users](https://takuizum.github.io/flexpyequate/r-users/) — functions and arguments of `equate`, `kequate`, `SNSequate` and
+  `betafunctions` and their flexpyequate counterparts
 
 Every document is also available in Japanese ([日本語サイト](https://takuizum.github.io/flexpyequate/ja/)).
 
