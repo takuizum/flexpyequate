@@ -41,7 +41,10 @@ exclude_docs: |
 nav:
   - Home: index.md
   - User guide: guide.md
+  - Features: features.md
   - API reference: reference.md
+  - Accuracy and validation: accuracy.md
+  - Citing flexpyequate: citation.md
 
 plugins:
   - search
@@ -63,7 +66,10 @@ plugins:
           nav_translations:
             Home: ホーム
             User guide: ユーザーガイド
+            Features: 機能一覧
             API reference: API リファレンス
+            Accuracy and validation: 精度と検証
+            Citing flexpyequate: 引用
 
 markdown_extensions:
   - admonition
