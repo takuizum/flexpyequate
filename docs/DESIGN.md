@@ -2,9 +2,9 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.12 (2026-12-31). Milestones E1–E7 are implemented and validated against R
-> (§7), and so are E8 (§4.10), E9 (§4.11), E10 (§4.12), the design with covariates of E11 (§4.13) and the beta binomial model of E12 (§4.14); the analytic standard errors of E8 and
-> the analytic SEED of E10, for which R has no reference, are validated against theory (§7). Decisions are marked "Decision".
+> Status: draft v0.13 (2026-12-31). Milestones E1–E7 are implemented and validated against R
+> (§7), and so are E8 (§4.10), E9 (§4.11), E10 (§4.12), the design with covariates of E11 (§4.13) and the beta binomial model of E12 (§4.14); the analytic standard errors of E8,
+> the analytic SEED of E10 and the two Bayesian nonparametric models of E13 (§4.15, §4.16), for which R has no reference, are validated against theory and synthetic data (§7). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
 
@@ -1615,7 +1615,7 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
 - **Decision** (implementation): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
   `n_chains=3` by default (the article's simulation: 60,000, 30,000, 25 and 3; its settings for
   the application and its starting values are [not stated]). The default is smaller so that an
-  ordinary call takes seconds, not minutes; the result reports, for every score, the
+  ordinary call takes tens of seconds, not minutes (measured in §7); the result reports, for every score, the
   potential scale reduction factor $\hat R$ (split chains) and the effective sample size of
   $\varphi(\delta^*_h)$ (Gelman et al., 2013, section 11.4–11.5: formulas from the book as
   commonly stated, text not consulted), and a `ConvergenceWarning` is issued when $\hat R > 1.1$.
@@ -1977,6 +1977,8 @@ those must be generated first.
 | T8 | Averages and chains | Slope and intercept of averages and chains of linear functions; the average with the identity equals `identity_weight`; a chain with the identity; `transform()` between possible scores | Theory | E10 |
 | T9 | Kernel equating with covariates | The same numbers as `"post_stratification"` on the same tables; covariates independent of the score give the observed margins for every $w$; $w = 1$ and $w = 0$ by hand; SEE without presmoothing against a numerical delta method on the cells; `additional_terms` that repeat the polynomial columns reproduce the polynomial fit; a model with an indicator for every covariate combination reproduces the observed covariate margin |
 | T10 | Four-parameter beta binomial model | The fitted probabilities equal the integral of the model (adaptive quadrature with the end-point singularities as weights) and, for limits 0 and 1, the beta binomial distribution; the true-score moments of a model distribution are recovered from its factorial moments ($k = 0$ and $k > 0$); the parameters of a model distribution are recovered, also on the boundary; four (or three) moments of the observed distribution are kept; the three-moment solution minimises the distance of the kurtoses; Lord's $k$ is 0 at KR-21 and consistent with the true-score variance of Hanson's equation 4 |
+| T11 | Equating with independent Dirichlet processes (§4.15) | The integral over $u$ equals adaptive quadrature and simulation, and is 1/2 for equal distributions, also for distributions concentrated at 0 or 1; the posterior distribution function equals a simulation of the posterior (Dirichlet distribution on a fine partition); the jump at an observed score is the point mass of the article, and the point masses sum to 1 only as $m \to 0$; mean and quantiles are consistent with the distribution function; large precisions give linear, mean and equipercentile equating of `equate()` with an error proportional to $n / m$; small precisions give the Bayesian bootstrap (simulated) |
+| T12 | Latent model (§4.16) | The conditional distributions of steps 3–8 equal the numerically normalised densities, and the forms printed for steps 4 and 8 do not; joint-distribution test of the whole sampler (Geweke, 2004): with data redrawn from the model at every sweep the parameters keep their prior means and variances; latent values stay in the interval of their score; the inverse of the mixture distribution function; $\hat R$ and the effective sample size for independent and autoregressive series; recovery of the category probabilities and of the latent equating function from simulated data (normal and bimodal latent distributions); the same data for both forms give the identity with midpoints and a coin toss with left ends; the same seed gives the same result |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -2146,6 +2148,25 @@ Tolerances of the E12 tests: 1e-10 (relative) for the estimates against `betafun
 (relative) and 1e-7 against `SNSequate` (the multiplier 1e3 leaves $N / (N - 1)$ within 3e-7 of
 1); 1e-14 for the probabilities, 2e-6 where `betafunctions` itself is inaccurate; 1e-12
 (relative) for Lord's $k$.
+
+Measured in E13 (no reference in R; theory and synthetic data):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| IDP: $\Pr(B_Y \ge B_X)$, seven parameter sets (T11) | adaptive quadrature | below 1e-7 |
+| IDP: posterior mean against `equate()`, precisions $10^5$ and $10^6$ (11 scores, $n \approx 300$) | linear, mean, equipercentile | below 2e-3 at $10^6$; ratio of the two errors 10 within 25% |
+| IDP: posterior mean against `equate()`, precision $10^{10}$ (21 scores, $n \approx 800$) | linear; equipercentile | 1.3e-7; 9.9e-8 |
+| IDP: posterior distribution function | simulation of the posterior, 40,000 draws | within 0.012 |
+| Latent model: prior means of $M$, $\beta$, $\lambda$, $\log\tau$, $\log s_2$, $\Pr(V_1 < 1/2)$ in the joint-distribution test, 60,000 sweeps | prior | all within 4 standard errors (batch means) |
+| Latent model: category probabilities, 9 categories, $n = 1500$, normal and bimodal latent distributions | true probabilities | 0.007 and 0.019 (1.8 standard errors of a proportion each) |
+| Latent model: latent equating function at the inner scores | true function | within 1.5 SEE; discrete equated scores equal to equation 19 with the true function at all 9 scores |
+| Latent model: same data for both forms, left ends | 1/2 | share of draws above the border 0.45–0.55 |
+
+The recovery runs use 2 chains of 2,400 iterations (burn-in 1,200, thinning 3); there the
+smallest effective sample size was 13 (largest $\hat R$ 1.09) with the bimodal distribution,
+so runs of that length are too short for that case, and the diagnostics say so. With the
+defaults, 21 scores and $n = 1450$ per form (unimodal), a call took 27 s, the largest
+$\hat R$ was 1.02 and the smallest effective sample size 243 of 1,800 draws.
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
@@ -2336,7 +2357,7 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
 
 ## 8. Planned milestones (E9–E13)
 
-E9 (§4.11) and E10 (§4.12) are implemented, and of E11 the design with covariates (§4.13); the two kernels of E11 are not (the sources could not be obtained, §4.13). Of E12 the beta binomial model is implemented (§4.14); cubic-spline postsmoothing is not (the sources could not be obtained, §4.14). E13 is not implemented. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+E9 (§4.11) and E10 (§4.12) are implemented, and of E11 the design with covariates (§4.13); the two kernels of E11 are not (the sources could not be obtained, §4.13). Of E12 the beta binomial model is implemented (§4.14); cubic-spline postsmoothing is not (the sources could not be obtained, §4.14). E13 is implemented (§4.15, §4.16; the model with covariates is postponed, below). Each milestone gets its own section in §4 (formulas, sources, decisions) before
 any code (§1). The column "Reference" is the result of a survey of the installed packages
 (R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5; `betafunctions` for E12); the survey of E9–E13 was cut
 short, and "not checked" means exactly that.
@@ -2466,7 +2487,19 @@ References.
   for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
   45*(6), 639–666. https://doi.org/10.3102/1076998620907381
   (The three articles of E13, §8: bibliographic data checked by the owner against Paperpile and
-  Crossref, 2026-12-30; the texts were not consulted yet.)
+  Crossref, 2026-12-30. Karabatsos & Walker (2009) and Varas et al. (2020) with its online
+  appendix were read on the owner's side, which supplied the formulas of §4.15 and §4.16;
+  González et al. (2015) was not consulted.)
+- Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
+  *Journal of the American Statistical Association, 96*(453), 161–173. (Not consulted; cited by
+  Varas et al., 2020, for the sampler.)
+- Geweke, J. (2004). Getting it right: Joint distribution tests of posterior simulators.
+  *Journal of the American Statistical Association, 99*(467), 799–804. (Not consulted; the idea
+  of the test of T12. Bibliographic data from memory.)
+- Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013).
+  *Bayesian data analysis* (3rd ed.). CRC Press. (Not consulted; $\hat R$ and the effective
+  sample size of §4.16 are written from the commonly stated form and checked against theory,
+  T12.)
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
   covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
   doi:10.1177/0146621614567939 (read as the PubMed Central full text, PMC5978600; equation

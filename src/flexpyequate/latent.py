@@ -584,7 +584,7 @@ def latent_equate(
     ----------
     Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent
     approach for score distributions in test equating. *Journal of Educational and Behavioral
-    Statistics, 45*(6), 707-738.
+    Statistics, 45*(6), 639-666.
 
     Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
     *Journal of the American Statistical Association, 96*(453), 161-173.
