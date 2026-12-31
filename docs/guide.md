@@ -586,6 +586,55 @@ A degree that the number of possible scores cannot support raises `Specification
 fit does not converge within `max_iterations` (default 100), a `ConvergenceWarning` is issued and
 `converged` is `False`.
 
+### The four-parameter beta binomial model
+
+`presmooth_beta_binomial()` smooths a number-correct score with a strong true-score model
+(Lord, 1965; Hanson, 1991). The proportion-correct true score $\tau$ has a beta distribution
+with shape parameters $\alpha$, $\beta$ on an interval $(l, u)$ inside $[0, 1]$, and the score
+on $K$ items given $\tau$ is binomial:
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\,
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)}\, d\tau .
+$$
+
+The four parameters are estimated by the method of moments, so that the fitted distribution has
+the mean, variance, skewness and kurtosis of the observed one. The possible scores must be
+$0, 1, \dots, K$.
+
+```python
+beta_x = fe.presmooth_beta_binomial(x)
+beta_y = fe.presmooth_beta_binomial(y)
+beta_x.alpha, beta_x.beta  # shape parameters of the true-score distribution
+beta_x.lower, beta_x.upper  # limits of the proportion-correct true score
+beta_x.n_moments_fitted  # 4, or 3 when four moments cannot be fitted
+beta_x.true_score_moments  # mean, variance, skewness, kurtosis of the true score
+beta_x.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
+
+beta_equipercentile = fe.equate(beta_x.distribution, beta_y.distribution, method="equipercentile")
+```
+
+When the four moments give no valid solution ($l < 0$ or $u > 1$, for example), three moments
+are fitted and $l$ is chosen so that the kurtosis comes as close as possible;
+`n_moments_fitted` is then 3. If there is no valid solution at all, `SpecificationError` is
+raised.
+
+The conditional distribution can be Lord's two-term approximation to the compound binomial
+instead of the binomial. Give Lord's $k$ as `lord_k`, or a reliability of the score, from which
+$k$ is computed. A reliability equal to KR-21 gives $k = 0$, a higher one $k > 0$; a lower one
+is refused. With a large $k$ the approximation gives negative probabilities for some scores,
+which is refused as well.
+
+```python
+fe.presmooth_beta_binomial(x, lord_k=1.0)
+fe.presmooth_beta_binomial(x, reliability=0.9).lord_k
+```
+
+The result is a `BetaBinomialResult`, not a `LoglinearResult`: pass its `distribution` to
+`equate()`. `kernel_equate()`, `compare_presmoothing()` and `select_presmoothing()` take
+log-linear fits only. The model is not fitted by maximum likelihood, so `fit_statistics` has no
+degrees of freedom and no information criteria.
+
 ## 9. Kernel equating
 
 `kernel_equate()` implements the kernel method of von Davier, Holland & Thayer (2004). Each
@@ -1014,8 +1063,8 @@ print(caught[0].category.__name__)
 
 ## 12. Differences from the R packages
 
-flexpyequate is checked against R `equate`, `kequate` and `SNSequate`, but it follows the
-published formulas where the packages differ from them. To reproduce the R results:
+flexpyequate is checked against R `equate`, `kequate`, `SNSequate` and `betafunctions`, but it
+follows the published formulas where the packages differ from them. To reproduce the R results:
 
 - **Variances.** R `equate` divides variances by $N - 1$; flexpyequate uses the population form of
   Kolen & Brennan by default. Pass `ddof=1` to reproduce `equate`'s linear equating.
@@ -1061,6 +1110,11 @@ published formulas where the packages differ from them. To reproduce the R resul
 - **Covariates.** `kequate("NEC", ...)` has no weight for the synthetic population and uses
   $w = 1/2$. flexpyequate's default is $N_P / (N_P + N_Q)$, as for post-stratification; pass
   `synthetic_weight=0.5` to reproduce `kequate`.
+- **Beta binomial model.** `SNSequate::BB.smooth(nparm = 4)` computes the variance with the
+  divisor $N - 1$, `presmooth_beta_binomial()` with $N$, so the parameters differ slightly (2e-4
+  with 4000 examinees). `betafunctions::HB.beta.tp.fit` returns the four-moment solution even
+  when a limit is outside $[0, 1]$; flexpyequate then fits three moments, as `BB.smooth` does.
+  `betafunctions::Lords.k` also uses the divisor $N - 1$.
 
 ## References
 
@@ -1072,6 +1126,9 @@ published formulas where the packages differ from them. To reproduce the R resul
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
@@ -1085,6 +1142,8 @@ published formulas where the packages differ from them. To reproduce the R resul
   Measurement, 57*(3), 458–479.
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,

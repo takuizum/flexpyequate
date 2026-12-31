@@ -560,6 +560,50 @@ xa_fit.distribution.conditional_moments(given="y").head()
 とりうる得点の数に対して高すぎる次数を指定すると `SpecificationError` になる。`max_iterations`（既定
 100）回で収束しなかったときは `ConvergenceWarning` が出て、`converged` が `False` になる。
 
+### 4 母数ベータ二項モデル
+
+`presmooth_beta_binomial()` は、正答数得点を強真値モデルで平滑化する（Lord, 1965; Hanson, 1991）。
+正答率の真の得点 $\tau$ は、$[0, 1]$ のなかの区間 $(l, u)$ の上で形状母数 $\alpha$、$\beta$ のベータ分布に
+従い、$\tau$ を与えたときの $K$ 項目の得点は二項分布に従う。
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\,
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)}\, d\tau .
+$$
+
+4 つの母数はモーメント法で推定するので、当てはめた分布の平均、分散、歪度、尖度は観測分布のものに等しい。
+とりうる得点は $0, 1, \dots, K$ でなければならない。
+
+```python
+beta_x = fe.presmooth_beta_binomial(x)
+beta_y = fe.presmooth_beta_binomial(y)
+beta_x.alpha, beta_x.beta  # 真の得点分布の形状母数
+beta_x.lower, beta_x.upper  # 正答率の真の得点の下限と上限
+beta_x.n_moments_fitted  # 4。4 つのモーメントを合わせられないときは 3
+beta_x.true_score_moments  # 真の得点の平均、分散、歪度、尖度
+beta_x.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
+
+beta_equipercentile = fe.equate(beta_x.distribution, beta_y.distribution, method="equipercentile")
+```
+
+4 つのモーメントから有効な解が得られないとき（$l < 0$ や $u > 1$ など）は、3 つのモーメントを合わせ、
+尖度ができるだけ近くなるように $l$ を選ぶ。このとき `n_moments_fitted` は 3 になる。有効な解がまったく
+なければ `SpecificationError` を送出する。
+
+条件つき分布は、二項分布の代わりに、複合二項分布に対する Lord の 2 項近似にできる。Lord の $k$ を
+`lord_k` で与えるか、得点の信頼性を与える（そこから $k$ を計算する）。KR-21 に等しい信頼性では $k = 0$、
+それより高ければ $k > 0$ になる。それより低い信頼性は受けつけない。$k$ が大きいと、近似は一部の得点に
+負の確率を与える。これも受けつけない。
+
+```python
+fe.presmooth_beta_binomial(x, lord_k=1.0)
+fe.presmooth_beta_binomial(x, reliability=0.9).lord_k
+```
+
+結果は `BetaBinomialResult` で、`LoglinearResult` ではない。その `distribution` を `equate()` に渡す。
+`kernel_equate()`、`compare_presmoothing()`、`select_presmoothing()` は対数線形モデルの当てはめだけを
+受けつける。このモデルは最尤法で当てはめないので、`fit_statistics` に自由度と情報量規準はない。
+
 ## 9. カーネル等化
 
 `kernel_equate()` は von Davier, Holland & Thayer (2004) のカーネル法である。離散分布をバンド幅 $h$ の
@@ -966,7 +1010,7 @@ print(caught[0].category.__name__)
 
 ## 12. R パッケージとの違い
 
-flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが、これらのパッケージが公刊された式と
+flexpyequate は R `equate`・`kequate`・`SNSequate`・`betafunctions` と照合しているが、これらのパッケージが公刊された式と
 異なるところでは、公刊された式に従う。R の結果を再現するには次のようにする。
 
 - **分散。** R `equate` は分散を $N - 1$ で割る。flexpyequate の既定は Kolen & Brennan の母集団形である。
@@ -1009,6 +1053,11 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
 - **共変量。** `kequate("NEC", ...)` には合成母集団の重みの引数がなく、$w = 1/2$ を使う。flexpyequate の
   既定は事後層化と同じ $N_P / (N_P + N_Q)$ である。`synthetic_weight=0.5` を指定すると `kequate` を
   再現する。
+- **ベータ二項モデル。** `SNSequate::BB.smooth(nparm = 4)` は分散を除数 $N - 1$ で計算し、
+  `presmooth_beta_binomial()` は $N$ で計算するので、母数がわずかにずれる（受験者 4000 人で 2e-4）。
+  `betafunctions::HB.beta.tp.fit` は、上下限が $[0, 1]$ の外に出ても 4 モーメントの解を返す。
+  flexpyequate はそのとき、`BB.smooth` と同じく 3 つのモーメントを合わせる。`betafunctions::Lords.k` も
+  除数 $N - 1$ を使う。
 
 ## 参考文献
 
@@ -1020,6 +1069,9 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
@@ -1033,6 +1085,8 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   Measurement, 57*(3), 458–479.
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,

@@ -12,7 +12,7 @@ flexpyequate の公開 API（`from flexpyequate import ...` で使えるもの�
 - 得点分布: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
 - 等化: [`equate`](#equate), [`EquatingResult`](#equatingresult), 手法のオブジェクト（[`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)）, [`Bootstrap`](#bootstrap), [手法が使った値](#details-of-the-methods)
 - 等化関数の評価: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
-- 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
+- 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection), [`presmooth_beta_binomial`](#presmooth_beta_binomial), [`BetaBinomialResult`](#betabinomialresult)
 - カーネル等化: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - 例外と警告: [`flexpyequate.errors`](#flexpyequateerrors)
 - バージョン: [`__version__`](#__version__)
@@ -884,6 +884,107 @@ R で受検者数を使って組み立てた値による選択（`equate` 自身
 
 ---
 
+### `presmooth_beta_binomial`
+
+```python
+presmooth_beta_binomial(distribution, *, lord_k=0.0, reliability=None)
+```
+
+正答数得点の分布を 4 母数ベータ二項モデルで事前平滑化する（Lord, 1965; Hanson, 1991）。$K$ 個の 2 値項目の
+得点について
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\,
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)}\, d\tau,
+$$
+
+$$
+\Pr(X = i \mid \tau, k) = p(i \mid K, \tau) - k \tau (1 - \tau)
+\bigl[p(i \mid K - 2, \tau) - 2 p(i - 1 \mid K - 2, \tau) + p(i - 2 \mid K - 2, \tau)\bigr],
+$$
+
+とする。$\tau$ は正答率の真の得点、$p(\cdot \mid n, \tau)$ は二項分布の確率関数。$k = 0$ のとき条件つき
+分布は二項分布になる。
+
+母数はモーメント法で推定する（Hanson, 1991）。$\tau$ の原点まわりのモーメントは、観測得点の階乗モーメント
+$\mu_{[i]x} = E[X (X - 1) \cdots (X - i + 1)]$ から求まる。
+
+$$
+\mu'_{1\tau} = \frac{\mu_{[1]x}}{K}, \qquad
+\mu'_{i\tau} = \frac{\mu_{[i]x} / (K - 2)^{[i - 2]} + k\, i (i - 1)\, \mu'_{(i - 1)\tau}}
+{K (K - 1) + k\, i (i - 1)}, \qquad j^{[l]} = j (j - 1) \cdots (j - l + 1) .
+$$
+
+その分散 $\mu_{2\tau}$、歪度 $\gamma_3$、尖度 $\gamma_4$ から
+
+$$
+r = \frac{6 (\gamma_4 - \gamma_3^2 - 1)}{6 + 3 \gamma_3^2 - 2 \gamma_4}, \qquad
+\{\alpha, \beta\} = \frac{r}{2} \Bigl(1 \pm
+\sqrt{1 - \frac{24 (r + 1)}{(r + 2)(r + 3) \gamma_4 - 3 (r - 6)(r + 1)}}\Bigr),
+$$
+
+$$
+l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}}, \qquad
+u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}},
+$$
+
+となる。$\gamma_3 > 0$ なら大きいほうの根が $\beta$。このとき、当てはめた分布の平均、分散、歪度、尖度は
+観測分布のものに等しい。
+
+この解が存在しないか有効でないとき（$l < 0$、$u > 1$）は、3 つのモーメントを合わせる。下限 $l$ に対して、
+上限と形状母数が最初の 3 つのモーメントから決まり、当てはめた真の得点分布の尖度が $\gamma_4$ にできるだけ
+近くなるように $l$ を選ぶ。探索するのは、$l = 0$ の解、$u = 1$ の解、等間隔の 1001 個の $l$ で、最良の点の
+まわりをさらに細かく調べる。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `distribution` | `ScoreDistribution` | 正答数得点の分布。とりうる得点は $0, 1, \dots, K$（$K \ge 4$）でなければならない |
+| `lord_k` | float、既定 `0.0` | Lord の $k$。負でない値。0 のとき条件つき分布は二項分布 |
+| `reliability` | float、省略可 | 得点の信頼性 $\rho$。$(0, 1]$ の値。`lord_k` の代わりに与えると、下の式で $k$ を計算する |
+
+$$
+k = \frac{K \bigl[(K - 1) \rho\, \sigma_x^2 - K \sigma_x^2 + \mu_x (K - \mu_x)\bigr]}
+{2 \bigl[\mu_x (K - \mu_x) - \rho\, \sigma_x^2\bigr]} .
+$$
+
+$\mu_x$ と $\sigma_x^2$ は観測得点の平均と分散（Hanson, 1991。誤差分散を $\sigma_x^2 (1 - \rho)$ とした
+もの）。信頼性が KR-21 のとき $k$ は 0 になる。
+
+**戻り値**: [`BetaBinomialResult`](#betabinomialresult)。その `distribution` を [`equate`](#equate) に
+渡す。
+
+**例外**: 次のとき `SpecificationError`。とりうる得点が $0, \dots, K$（$K \ge 4$）でない。`lord_k` と
+`reliability` の両方を与えた、またはどちらかが範囲外。信頼性から負の $k$ が出る。真の得点の分散の推定値が
+正でない（観測分散がモデルの誤差分散を超えない）。有効な解がない。当てはめた確率が負になる（$k > 0$ の
+ときだけ起こりうる）。
+
+観測得点の確率は Gauss–Jacobi 求積で計算する。この積分では厳密である。モーメントには観測比率を使う
+（除数は $N$）。
+
+**照合先**: `betafunctions::HB.beta.tp.fit`、`dBetaBinom`、`dBetacBinom`、`Lords.k`。
+`SNSequate::BB.smooth(nparm = 4)`。
+
+### `BetaBinomialResult`
+
+当てはめた 4 母数ベータ二項モデル。[`presmooth_beta_binomial`](#presmooth_beta_binomial) が返す。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `distribution` | `ScoreDistribution` | 事前平滑化した分布。同じとりうる得点の上の、当てはめた度数。合計は観測の合計に等しい |
+| `observed` | `ScoreDistribution` | 平滑化した元の分布 |
+| `n_items` | int | 項目数 $K$。とりうる最高点 |
+| `alpha`、`beta` | float | 真の得点分布の形状母数 |
+| `lower`、`upper` | float | 正答率の真の得点の下限と上限。$0 \le l < u \le 1$ |
+| `lord_k` | float | 条件つき分布の Lord の $k$。0 は二項分布 |
+| `n_moments_fitted` | int | 当てはめた分布が観測分布の最初の 4 つのモーメントを持つとき 4。4 モーメントの解が存在しないか有効でないとき 3 |
+| `true_score_moments` | `pandas.Series` | 正答率の真の得点の `mean`、`variance`、`skewness`、`kurtosis`。観測モーメントから推定したもの |
+
+| プロパティ | 戻り値 | 説明 |
+|---|---|---|
+| `fit_statistics` | `pandas.Series` | `likelihood_ratio`、`pearson`、`freeman_tukey`。定義は [`LoglinearResult`](#loglinearresult) と同じ。最尤法ではなくモーメント法で当てはめるので、自由度と情報量規準はない |
+
+---
+
 ## カーネル等化
 
 ### `kernel_equate`
@@ -1108,6 +1209,9 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -1129,6 +1233,8 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   Measurement, 57*(3), 458–479.
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
