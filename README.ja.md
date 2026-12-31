@@ -219,7 +219,7 @@ idp = fe.dirichlet_process_equate(
 )
 idp.table  # score, equated（事後平均）, median, lower, upper
 latent = fe.latent_equate(x, y, rng=1)  # Gibbs サンプラー。x と y の得点の数は同じ
-latent.table  # score, equated, latent_equated, see, see_score, lower, upper, r_hat, ...
+latent.table  # score, equated, see, latent_equated, latent_see, latent_lower, latent_upper, ...
 ```
 
 ## R との一致についての注意

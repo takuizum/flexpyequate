@@ -453,16 +453,19 @@ class LatentEquatingResult:
     equated : numpy.ndarray
         For every score, the score of form Y whose interval holds most of the draws of the
         latent equated score (equation 19 of the article; ties go to the lower score).
+    see : numpy.ndarray
+        The standard errors of equating in units of the scores of form Y: ``latent_see`` times
+        the increment of the scores over the width :math:`20 / (C + 1)` of a category. Not in
+        the article.
     latent_scores : numpy.ndarray
         The positions :math:`\delta^*_h` of the scores on the latent scale.
     latent_equated : numpy.ndarray
-        The means of the draws of :math:`\varphi(\delta^*_h)`.
-    see : numpy.ndarray
-        The standard deviations of the draws (latent scale).
-    see_score : numpy.ndarray
-        ``see`` in units of the scores of form Y: ``see`` times the increment of the scores
-        over the width :math:`20 / (C + 1)` of a category. Not in the article.
-    lower, upper : numpy.ndarray
+        The means of the draws of :math:`\varphi(\delta^*_h)` (latent scale). ``equated`` is
+        not this value on the score scale: it is the category that holds most of the draws.
+    latent_see : numpy.ndarray
+        The standard deviations of the draws (latent scale): the standard error of equating of
+        the article.
+    latent_lower, latent_upper : numpy.ndarray
         The ends of the highest posterior density interval of :math:`\varphi(\delta^*_h)`
         (latent scale).
     r_hat, effective_sample_size : numpy.ndarray
@@ -486,17 +489,19 @@ class LatentEquatingResult:
     -----
     There is no ``transform()``: the model is defined for the possible scores (ordered
     categories), and the article gives a value between two scores no position on the latent
-    scale.
+    scale. A name without a prefix is in units of the scores, as in the other results; the
+    quantities on the latent scale have the prefix ``latent_``. There is no interval in units of
+    the scores.
     """
 
     scores: FloatArray
     equated: FloatArray
+    see: FloatArray = field(repr=False)
     latent_scores: FloatArray = field(repr=False)
     latent_equated: FloatArray = field(repr=False)
-    see: FloatArray = field(repr=False)
-    see_score: FloatArray = field(repr=False)
-    lower: FloatArray = field(repr=False)
-    upper: FloatArray = field(repr=False)
+    latent_see: FloatArray = field(repr=False)
+    latent_lower: FloatArray = field(repr=False)
+    latent_upper: FloatArray = field(repr=False)
     r_hat: FloatArray = field(repr=False)
     effective_sample_size: FloatArray = field(repr=False)
     draws: FloatArray = field(repr=False)
@@ -516,19 +521,20 @@ class LatentEquatingResult:
     def table(self) -> pd.DataFrame:
         """One row per score of form X.
 
-        Columns ``score``, ``equated``, ``latent_score``, ``latent_equated``, ``see``,
-        ``see_score``, ``lower``, ``upper``, ``r_hat`` and ``effective_sample_size``.
+        Columns ``score``, ``equated``, ``see``, ``latent_score``, ``latent_equated``,
+        ``latent_see``, ``latent_lower``, ``latent_upper``, ``r_hat`` and
+        ``effective_sample_size``.
         """
         return pd.DataFrame(
             {
                 "score": self.scores,
                 "equated": self.equated,
+                "see": self.see,
                 "latent_score": self.latent_scores,
                 "latent_equated": self.latent_equated,
-                "see": self.see,
-                "see_score": self.see_score,
-                "lower": self.lower,
-                "upper": self.upper,
+                "latent_see": self.latent_see,
+                "latent_lower": self.latent_lower,
+                "latent_upper": self.latent_upper,
                 "r_hat": self.r_hat,
                 "effective_sample_size": self.effective_sample_size,
             }
@@ -756,12 +762,12 @@ def latent_equate(
     return LatentEquatingResult(
         scores=_freeze(x.scores.copy()),
         equated=_freeze(equated.astype(np.float64)),
+        see=_freeze(see * y.increment / ((_UPPER - _LOWER) / n_scores)),
         latent_scores=_freeze(np.array(latent_scores, dtype=np.float64)),
         latent_equated=_freeze(np.mean(pooled, axis=0)),
-        see=_freeze(see),
-        see_score=_freeze(see * y.increment / ((_UPPER - _LOWER) / n_scores)),
-        lower=_freeze(lower),
-        upper=_freeze(upper),
+        latent_see=_freeze(see),
+        latent_lower=_freeze(lower),
+        latent_upper=_freeze(upper),
         r_hat=_freeze(r_hat),
         effective_sample_size=_freeze(_effective_sample_size(draws)),
         draws=_freeze(draws),

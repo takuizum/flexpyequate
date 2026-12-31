@@ -1383,7 +1383,7 @@ Returned by [`latent_equate`](#latent_equate).
 |---|---|---|
 | `scores` | `numpy.ndarray` | The possible scores of form X |
 | `equated` | `numpy.ndarray` | The equated scores (the column `equated` below) |
-| `latent_scores`, `latent_equated`, `see`, `see_score`, `lower`, `upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | The other columns of the table, as arrays (`latent_scores` is the column `latent_score`) |
+| `see`, `latent_scores`, `latent_equated`, `latent_see`, `latent_lower`, `latent_upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | The other columns of the table, as arrays (`latent_scores` is the column `latent_score`) |
 | `table` | `pandas.DataFrame` (property) | One row per score of form X; the columns are below |
 | `draws` | `numpy.ndarray` of shape (chains, draws, scores) | The draws of $\varphi(\delta^*_h)$ |
 | `x_probabilities`, `y_probabilities` | `numpy.ndarray` | Posterior means of the probabilities of the scores under the model |
@@ -1397,16 +1397,18 @@ Returned by [`latent_equate`](#latent_equate).
 |---|---|
 | `score` | Score of form X |
 | `equated` | Score of form Y whose interval holds most of the draws; ties go to the lower score |
+| `see` | Standard error of equating in units of the scores of form Y: `latent_see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale. Not in the article |
 | `latent_score` | Position $\delta^*_h$ of the score on the latent scale |
-| `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$ |
-| `see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale |
-| `see_score` | `see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale. Not in the article |
-| `lower`, `upper` | Highest posterior density interval: the shortest interval that holds the share `credible_level` of the draws |
+| `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$, on the latent scale. `equated` is not this value on the score scale: it is the category that holds most of the draws |
+| `latent_see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale: the standard error of equating of the article |
+| `latent_lower`, `latent_upper` | Highest posterior density interval, on the latent scale: the shortest interval that holds the share `credible_level` of the draws |
 | `r_hat` | Potential scale reduction factor of the draws, with every chain split in two (Gelman et al., 2013) |
 | `effective_sample_size` | Effective sample size of the draws (Gelman et al., 2013) |
 
-There is no `transform()`: the model is defined for the possible scores, and a value between two
-scores has no position on the latent scale.
+A column without a prefix is in units of the scores, as in the other results; the columns on the
+latent scale begin with `latent_`. There is no interval in units of the scores, and no
+`transform()`: the model is defined for the possible scores, and a value between two scores has
+no position on the latent scale.
 
 ### `LatentPrior`
 

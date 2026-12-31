@@ -339,9 +339,11 @@ def test_latent_equating_function_is_recovered(recovery: LatentEquatingResult) -
     )
     inside = slice(1, -1)  # the two end scores have little information
     error = (table["latent_equated"].to_numpy() - truth)[inside]
-    assert np.max(np.abs(error) / table["see"].to_numpy()[inside]) < 4.0
+    assert np.max(np.abs(error) / table["latent_see"].to_numpy()[inside]) < 4.0
     assert np.max(np.abs(error)) < 0.8
-    covered = (table["lower"].to_numpy() <= truth) & (truth <= table["upper"].to_numpy())
+    covered = (table["latent_lower"].to_numpy() <= truth) & (
+        truth <= table["latent_upper"].to_numpy()
+    )
     assert covered[inside].mean() >= 0.7
     # Equation 19 with the true function.
     expected = Y_BIMODAL.scores[np.searchsorted(_thresholds(N_CATEGORIES)[1:-1], truth)]
@@ -355,15 +357,19 @@ def test_the_table_is_consistent_with_the_draws(recovery: LatentEquatingResult) 
     assert draws.shape == (2, 400, N_CATEGORIES)
     pooled = draws.reshape(-1, N_CATEGORIES)
     np.testing.assert_allclose(table["latent_equated"], pooled.mean(axis=0))
-    np.testing.assert_allclose(table["see"], pooled.std(axis=0, ddof=1))
-    np.testing.assert_allclose(table["see_score"], table["see"] * 1.0 / (20 / N_CATEGORIES))
+    np.testing.assert_allclose(table["latent_see"], pooled.std(axis=0, ddof=1))
+    # In units of the scores (increment 1): one category is 20 / (C + 1) wide on the latent scale.
+    np.testing.assert_allclose(table["see"], table["latent_see"] * 1.0 / (20 / N_CATEGORIES))
     thresholds = _thresholds(N_CATEGORIES)
     np.testing.assert_allclose(table["latent_score"], (thresholds[:-1] + thresholds[1:]) / 2)
     inner = thresholds[1:-1]
     for h in range(N_CATEGORIES):
         counts = np.bincount(np.searchsorted(inner, pooled[:, h]), minlength=N_CATEGORIES)
         assert table["equated"][h] == Y_BIMODAL.scores[np.argmax(counts)]
-        share = np.mean((pooled[:, h] >= table["lower"][h]) & (pooled[:, h] <= table["upper"][h]))
+        inside = (pooled[:, h] >= table["latent_lower"][h]) & (
+            pooled[:, h] <= table["latent_upper"][h]
+        )
+        share = np.mean(inside)
         assert share == pytest.approx(0.95, abs=0.005)
     assert "max_r_hat" in repr(recovery)
     assert not draws.flags.writeable
@@ -394,7 +400,8 @@ def test_scores_of_form_y_on_another_scale(same_data: LatentEquatingResult) -> N
     result = _quiet(Y_BIMODAL, scaled, rng=8, **SETTINGS)
     np.testing.assert_allclose(result.draws, same_data.draws)
     np.testing.assert_allclose(result.table["equated"], 10 + 2.5 * same_data.table["equated"])
-    np.testing.assert_allclose(result.table["see_score"], 2.5 * same_data.table["see_score"])
+    np.testing.assert_allclose(result.table["see"], 2.5 * same_data.table["see"])
+    np.testing.assert_allclose(result.table["latent_see"], same_data.table["latent_see"])
 
 
 def test_the_same_seed_gives_the_same_result() -> None:
@@ -498,12 +505,12 @@ def test_result_has_scores_equated_and_a_table(recovery: LatentEquatingResult) -
     assert list(table.columns) == [
         "score",
         "equated",
+        "see",
         "latent_score",
         "latent_equated",
-        "see",
-        "see_score",
-        "lower",
-        "upper",
+        "latent_see",
+        "latent_lower",
+        "latent_upper",
         "r_hat",
         "effective_sample_size",
     ]
@@ -519,6 +526,8 @@ def test_result_has_scores_equated_and_a_table(recovery: LatentEquatingResult) -
     table.loc[0, "equated"] = -99.0  # the table is a copy
     assert recovery.equated[0] != -99.0
     assert not hasattr(recovery, "transform")
+    for old in ("see_score", "lower", "upper"):
+        assert not hasattr(recovery, old) and old not in table.columns
 
 
 def test_names_of_the_article_are_not_arguments_of_the_prior() -> None:

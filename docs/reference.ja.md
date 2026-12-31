@@ -1314,7 +1314,7 @@ $$
 |---|---|---|
 | `scores` | `numpy.ndarray` | フォーム X のとりうる得点 |
 | `equated` | `numpy.ndarray` | 等化後得点（下の表の列 `equated`） |
-| `latent_scores`, `latent_equated`, `see`, `see_score`, `lower`, `upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | 表のほかの列を配列にしたもの（`latent_scores` は列 `latent_score`） |
+| `see`, `latent_scores`, `latent_equated`, `latent_see`, `latent_lower`, `latent_upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | 表のほかの列を配列にしたもの（`latent_scores` は列 `latent_score`） |
 | `table` | `pandas.DataFrame`（プロパティ） | フォーム X の得点ごとに 1 行。列は下の表 |
 | `draws` | 形 (連鎖, 抽出, 得点) の `numpy.ndarray` | $\varphi(\delta^*_h)$ の抽出 |
 | `x_probabilities`, `y_probabilities` | `numpy.ndarray` | モデルのもとでの得点の確率の事後平均 |
@@ -1328,16 +1328,17 @@ $$
 |---|---|
 | `score` | フォーム X の得点 |
 | `equated` | 抽出がいちばん多く入る区間の、フォーム Y の得点。同数のときは小さいほうの得点 |
+| `see` | フォーム Y の得点の単位の、等化の標準誤差。`latent_see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの。論文にはない列 |
 | `latent_score` | 潜在尺度の上での得点の位置 $\delta^*_h$ |
-| `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均 |
-| `see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値 |
-| `see_score` | `see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの。論文にはない列 |
-| `lower`, `upper` | 最高事後密度区間: 抽出のうち `credible_level` の割合を含む最短の区間 |
+| `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均（潜在尺度）。`equated` はこれを得点の尺度に直したものではなく、抽出がいちばん多く入るカテゴリである |
+| `latent_see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値で、論文の等化の標準誤差 |
+| `latent_lower`, `latent_upper` | 最高事後密度区間（潜在尺度）: 抽出のうち `credible_level` の割合を含む最短の区間 |
 | `r_hat` | 抽出の $\hat R$。各連鎖を半分に分けて計算する（Gelman et al., 2013） |
 | `effective_sample_size` | 抽出の有効標本サイズ（Gelman et al., 2013） |
 
-`transform()` はない。モデルはとりうる得点について定義されていて、得点のあいだの値は潜在尺度の上に位置を
-持たない。
+接頭辞のない列は、ほかの結果と同じく得点の単位の値である。潜在尺度の列は `latent_` で始まる。得点の単位の
+区間はない。`transform()` もない。モデルはとりうる得点について定義されていて、得点のあいだの値は潜在尺度の
+上に位置を持たない。
 
 ### `LatentPrior`
 
