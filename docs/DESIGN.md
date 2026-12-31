@@ -1620,9 +1620,13 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
   lower category. The standard deviation has divisor $T - 1$. The HPD interval is the shortest
   interval that holds the given share of the draws. The equated scores need not be monotone in
   the score.
-- The SEE is on the latent scale, where one category is $20 / (C + 1)$ wide. **Decision**
-  (owner, 2026-12-31): the result also has `see_score`, the SEE times the increment of the
-  scores of Y over $20 / (C + 1)$. This column is an extension that is not in the article.
+- The SEE of the article is on the latent scale, where one category is $20 / (C + 1)$ wide.
+  **Decision** (owner, 2026-12-31; it replaces the earlier decision of the same day, which
+  added a column `see_score` beside a latent `see`): the result has `see`, the SEE in units of
+  the scores of Y (the latent SEE times the increment of the scores of Y over $20 / (C + 1)$),
+  as `see` of the other results, and `latent_see`, the SEE of the article. `see` is an
+  extension that is not in the article. The names of the quantities on the two scales are in
+  §4.17.
 - **Decision** (owner, 2026-12-31): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
   `n_chains=3` by default (the article's simulation: 60,000, 30,000, 25 and 3; its settings for
   the application and its starting values are [not stated]). The default is smaller so that an
@@ -1640,8 +1644,8 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
 result.scores, result.equated  # the possible scores of X and their equated scores (§4.17)
-result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
-# r_hat, effective_sample_size
+result.table  # score, equated, see, latent_score, latent_equated, latent_see, latent_lower,
+# latent_upper, r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # posterior means of the category probabilities
 ```
 
@@ -1656,8 +1660,9 @@ numbers of categories; designs other than equivalent groups; estimation of the t
 
 **Decision** (owner, 2026-12-31): two irregularities of the public API of §4.15 and §4.16 are
 removed before the first release that contains them, without a deprecation period (the two
-methods have not been released). What is decided is that they are removed; the names and the
-shape below are a **proposal** (implementation, listed for the owner).
+methods have not been released). The names and the shape below were proposed by the
+implementation and are **decided** (owner, 2026-12-31), with one change: the scale of `see`
+in `LatentEquatingResult` (below).
 
 **Names of the hyperparameters.** `LatentPrior` took the symbols of the article as argument
 names, and three pairs differed only in the case of a letter (`q0`/`Q0`, `w0`/`W0`, `c0`/`C0`),
@@ -1698,17 +1703,37 @@ same members where the model defines them:
   not defined and `SpecificationError` is raised. Every value costs one numerical integration
   (about 0.1 s).
 - `LatentEquatingResult`: fields `scores`, `equated` (equation 19) and one field per column of
-  the table (`latent_scores`, `latent_equated`, `see`, `see_score`, `lower`, `upper`, `r_hat`,
-  `effective_sample_size`); `table` is a property with the same columns as before. **No
-  `transform()`**: the model is defined for the ordered categories, a value between two possible
-  scores has no position on the latent scale in the article ([not stated]), and equation 19
-  returns a score of form Y, not a value between scores. An alternative, listed for the owner
-  and not implemented: a `transform()` that accepts only the possible scores of X and looks
-  `equated` up.
-- Unchanged, and listed for the owner: in `LatentEquatingResult` the fields `see`, `lower` and
-  `upper` are on the latent scale (the article's definition) and `see_score` is in units of the
-  scores, while `see` of the other results is in units of the scores.
-- Not changed here, a proposal only: `average_equatings()`, `compose_equatings()` and
+  the table; `table` is a property. **No `transform()`** (decided): the model is defined for
+  the ordered categories, a value between two possible scores has no position on the latent
+  scale in the article ([not stated]), and equation 19 returns a score of form Y, not a value
+  between scores. A `transform()` that accepts only the possible scores of X and looks
+  `equated` up was considered and is not added.
+- **Scales in `LatentEquatingResult`** (decision of the owner, 2026-12-31). A name without a
+  prefix is in units of the scores, as in the other results; a quantity on the latent scale
+  has the prefix `latent_`:
+
+  | Field (column of `table`) | Scale | Meaning |
+  |---|---|---|
+  | `scores` (`score`) | score | Possible scores of X |
+  | `equated` | score | Equation 19 |
+  | `see` | score | `latent_see` times the increment of the scores of Y over $20 / (C + 1)$; not in the article |
+  | `latent_scores` (`latent_score`) | latent | $\delta^*_h$ |
+  | `latent_equated` | latent | Mean of the draws of $\varphi(\delta^*_h)$ |
+  | `latent_see` | latent | Standard deviation of the draws: the SEE of the article |
+  | `latent_lower`, `latent_upper` | latent | HPD interval of $\varphi(\delta^*_h)$ |
+  | `r_hat`, `effective_sample_size` | none | Diagnostics of the draws; not in the article |
+
+  The earlier names `see` (latent), `see_score`, `lower` and `upper` are not kept (the method
+  has not been released). No interval in units of the scores is added. [inference] Two could
+  be written down, and neither is in the article: the interval of the scores of Y that
+  equation 19 assigns to the single draws, which is a set of discrete scores; and the latent interval passed through the linear map that
+  `see` uses, which presents an interval between scores although the model gives a value
+  between two scores no meaning. The article reports its intervals on the latent scale.
+  `equated` and `latent_equated` are not the same quantity on two scales: `equated` is the
+  category that holds most of the draws (equation 19), `latent_equated` the mean of the draws;
+  the names follow the rule of the prefix, and the difference is stated in the docstring and
+  the reference.
+- Not changed (decided; what follows is a possibility, not a plan): `average_equatings()`, `compose_equatings()` and
   `population_invariance()` accept `EquatingResult`, `KernelEquatingResult` and (the first two)
   `CompositeEquatingResult`. `DirichletProcessEquatingResult` could be accepted by all three,
   since they need only `scores`, `equated`, `transform()` and the two score distributions;
