@@ -15,9 +15,10 @@ blocks on this page run top to bottom as one script. For the arguments of each f
 7. [Standard errors of equating](#7-standard-errors-of-equating)
 8. [Log-linear presmoothing](#8-log-linear-presmoothing)
 9. [Kernel equating](#9-kernel-equating)
-10. [Evaluating equating functions](#10-evaluating-equating-functions)
-11. [Errors and warnings](#11-errors-and-warnings)
-12. [Differences from the R packages](#12-differences-from-the-r-packages)
+10. [Bayesian nonparametric equating](#10-bayesian-nonparametric-equating)
+11. [Evaluating equating functions](#11-evaluating-equating-functions)
+12. [Errors and warnings](#12-errors-and-warnings)
+13. [Differences from the R packages](#13-differences-from-the-r-packages)
 
 ## 1. Setup and data
 
@@ -897,7 +898,128 @@ The design has the options of the other designs (kernels, bandwidths, `linear=Tr
 population must occur in the other, which presmoothing provides; with many covariates the
 combinations become sparse, so use few, or merge levels.
 
-## 10. Evaluating equating functions
+## 10. Bayesian nonparametric equating
+
+Two functions equate equivalent groups with a Bayesian nonparametric model of the score
+distributions. Both return a posterior distribution of the equated score, not only a point
+estimate. Neither has a counterpart in the R packages on CRAN.
+
+### Independent Dirichlet processes
+
+`dirichlet_process_equate()` implements the IDP model of Karabatsos & Walker (2009). The
+distribution functions of the two forms have independent Dirichlet process priors,
+$F_X \sim \mathrm{DP}(m_X, G_{0X})$ and $F_Y \sim \mathrm{DP}(m_Y, G_{0Y})$. A base distribution
+$G_0$ is the prior guess of the distribution, and the precision $m$ says how many observations
+that guess is worth. Given a sample of size $n$ with empirical distribution function $\hat F$,
+
+$$
+F(t) \mid \text{data} \sim \mathrm{Beta}\bigl(m G_0(t) + n \hat F(t),\;
+m [1 - G_0(t)] + n [1 - \hat F(t)]\bigr),
+$$
+
+and the equating function is $e_Y(x) = F_Y^{-1}(F_X(x))$. The precisions and the base
+distributions have no defaults.
+
+```python
+idp = fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
+    base_x=fe.NormalBase.from_distribution(x),
+    base_y=fe.NormalBase.from_distribution(y),
+)
+idp.table  # score, equated (posterior mean), median, lower, upper
+idp.posterior_cdf(20.0, [18.0, 20.0, 22.0])  # Pr(equated score of 20 <= value | data)
+```
+
+`equated` is the posterior mean, the point estimate of the article. The posterior median and
+the equal-tailed credible interval (`credible_level`, default 0.95) are additions. No random
+numbers are drawn: the posterior distribution function of the equated score,
+$\Pr(e_Y(x) \le y \mid \text{data})$, is computed by numerical integration, and
+`posterior_cdf()` returns it. It has a jump at every observed score of form Y and is continuous
+in between, where the base distribution contributes.
+
+`NormalBase(mean, sd)` is a normal distribution. `UniformMixtureBase(scores, probabilities)`
+spreads each possible score uniformly over the interval of half an increment on either side;
+both have `from_distribution()`, which takes the moments or the relative frequencies of a
+`ScoreDistribution`. The choice matters when the precisions are large (Theorem 1 of the
+article): with normal base distributions the result tends to linear equating (mean equating if
+the two standard deviations are equal), with uniform mixtures to equipercentile equating. With
+precisions near 0 the result is the Bayesian bootstrap of the two samples.
+
+```python
+fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=100.0,
+    precision_y=100.0,
+    base_x=fe.UniformMixtureBase.from_distribution(smooth_x.distribution),
+    base_y=fe.UniformMixtureBase.from_distribution(smooth_y.distribution),
+    credible_level=0.9,
+).table
+```
+
+If no examinee and no prior probability lies at or below a possible score of form X (or above
+it), $F_X$ is 0 (or 1) there with certainty and the equated score is not defined;
+`SpecificationError` is raised. A uniform mixture taken from a sample with unobserved scores at
+an end does this; a presmoothed distribution, as above, or a normal base distribution does not.
+At the highest and the lowest score the result depends on the tails of the base distributions
+even when the precisions are small. With a normal base distribution the credible interval can
+extend beyond the range of the scores of form Y there; the result is not truncated to that range.
+
+### A latent mixture model
+
+`latent_equate()` implements the model of Varas, González & Quintana (2020). A score with
+$C + 1$ categories is an interval of a continuous latent variable $Z$ between fixed, equally
+spaced thresholds on $(-10, 10)$ (the two outer intervals extend to infinity), and $Z$ has a
+Dirichlet process mixture of normal distributions, truncated to $C + 1$ components. Each form
+is fitted with a Gibbs sampler. For every draw, the equipercentile function between the two
+latent distributions, $\varphi = F_{Z_Y}^{-1} \circ F_{Z_X}$, is evaluated at the position of
+each score of form X on the latent scale.
+
+```python
+with warnings.catch_warnings():
+    # A run this short only shows the call: keep the defaults, or more, for real use.
+    warnings.simplefilter("ignore", errors.ConvergenceWarning)
+    latent = fe.latent_equate(x, y, rng=1, n_iterations=300, n_burn_in=150, thinning=1, n_chains=2)
+
+latent.table[["score", "equated", "latent_equated", "see", "see_score", "lower", "upper"]]
+latent.table[["r_hat", "effective_sample_size"]]  # convergence diagnostics
+latent.x_probabilities  # fitted probabilities of the scores of form X
+latent.draws.shape  # (chains, draws per chain, scores)
+
+fe.LatentPrior(C0=10.0)  # other hyperparameters: latent_equate(..., prior=...)
+```
+
+| Column | Meaning |
+|---|---|
+| `equated` | The score of form Y whose interval holds most of the draws of $\varphi$; ties go to the lower score |
+| `latent_score`, `latent_equated` | Position of the score on the latent scale, and the mean of the draws of $\varphi$ there |
+| `see` | Standard deviation of the draws, on the latent scale |
+| `see_score` | `see` in units of the scores of form Y: one category is $20 / (C + 1)$ wide on the latent scale. Not in the article |
+| `lower`, `upper` | Highest posterior density interval of $\varphi$ (`credible_level`, default 0.95) |
+| `r_hat`, `effective_sample_size` | Potential scale reduction factor (split chains) and effective sample size of the draws. Not in the article |
+
+- The two forms must have the same number of possible scores, and the frequencies must be
+  integers.
+- `rng` is required; the same seed gives the same result.
+- The defaults are 3 chains of 6,000 iterations, the first 3,000 discarded and every fifth
+  kept. That is less than the article used in its simulation (60,000, 30,000 and every 25th),
+  so read `r_hat` and `effective_sample_size`; a `ConvergenceWarning` is issued when `r_hat`
+  is above 1.1 at some score. With 41 scores and 2,000 examinees per form the defaults take
+  about a minute.
+- `position="midpoint"` (default) places a score at the midpoint of its interval;
+  `position="left"` at the left end, which is the formula printed in the article. With the
+  left end and equal distributions the latent equated score falls on the border between two
+  scores, and `equated` is then decided almost by chance.
+- The equated scores need not increase with the score.
+- Three steps of the sampler use the conditional distributions of the model where the appendix
+  of the article prints other formulas (the variance of a component mean, the update of a
+  component precision, the update of the precision of the Dirichlet process).
+- `LatentPrior` holds the hyperparameters; its defaults are the values of the article (which
+  gives two values for `C0`, 2 and 10; the default is 2).
+## 11. Evaluating equating functions
 
 ### The difference between two methods
 
@@ -1016,7 +1138,7 @@ fe.compose_equatings([linear, fe.equate(y, z, method="mean")]).slope
 The weights of an average are non-negative and sum to 1. Standard errors of averages and chains
 are not provided.
 
-## 11. Errors and warnings
+## 12. Errors and warnings
 
 The exception and warning classes are in `flexpyequate.errors`.
 
@@ -1061,7 +1183,7 @@ print(caught[0].category.__name__)
 # SparseDataWarning
 ```
 
-## 12. Differences from the R packages
+## 13. Differences from the R packages
 
 flexpyequate is checked against R `equate`, `kequate`, `SNSequate` and `betafunctions`, but it
 follows the published formulas where the packages differ from them. To reproduce the R results:
@@ -1151,5 +1273,14 @@ follows the published formulas where the packages differ from them. To reproduce
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
+- Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
+  *Journal of the American Statistical Association, 96*(453), 161–173.
+- Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013).
+  *Bayesian data analysis* (3rd ed.). CRC Press.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
   covariates design. *Applied Psychological Measurement, 39*(5), 349–361.

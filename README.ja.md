@@ -35,6 +35,7 @@
 | 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error=Bootstrap(rng=..., n_replications=...)` はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
 | 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"` または `method=CircleArc(...)`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
 | 等化関数の評価 | `standard_error_of_difference(x, y, methods=(a, b))`: 同じデータでの 2 つの手法の差の標準誤差（モーメントに依存する手法と、等価群の等パーセンタイル等化ではデルタ法。Moses & Zhang, 2011。どの組でもブートストラップが使える）。`Bootstrap(criterion=...)`: ブートストラップの偏りと RMSE。`population_invariance()`: Dorans & Holland (2000) の RMSD と REMSD。`average_equatings()` と `compose_equatings()`: 等化関数の重みつき平均と連鎖 | R `equate`（ブートストラップ、平均、連鎖）。Dorans & Holland の式を R に書き下したもの。解析的な SEED は R に照合先がなく、セル確率についての数値的なデルタ法、シミュレーション、ブートストラップと照合 |
+| ベイズ・ノンパラメトリック等化 | `dirichlet_process_equate()`: 2 つの得点分布に独立なディリクレ過程の事前分布を置く（Karabatsos & Walker, 2009）。等化後得点の事後平均・事後中央値・信用区間を数値積分で計算する。基準分布は正規分布か、各得点をその区間に広げた分布。`latent_equate()`: Varas, González & Quintana (2020) の潜在変数モデル。得点の背後にディリクレ過程による正規混合を置き、Gibbs サンプラーで当てはめる。離散の等化後得点、標準誤差、収束診断 | CRAN の R に実装がない。理論値（サンプラーの条件つき分布と数値的な正規化、サンプラーの同時分布のテスト、事後分布とシミュレーション、線形等化・等パーセンタイル等化になる極限）と、人工データでの既知の分布の回復 |
 
 ## インストール
 
@@ -206,6 +207,19 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
 xc_fit = fe.presmooth(xc, degree=(4, 0), cross_terms=(), additional_terms=terms_x)
 yc_fit = fe.presmooth(yc, degree=(4, 0), cross_terms=(), additional_terms=terms_y)
 fe.kernel_equate(xc_fit, yc_fit, design="covariates")
+
+# ベイズ・ノンパラメトリック等化（等価群）
+idp = fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
+    base_x=fe.NormalBase.from_distribution(x),
+    base_y=fe.NormalBase.from_distribution(y),
+)
+idp.table  # score, equated（事後平均）, median, lower, upper
+latent = fe.latent_equate(x, y, rng=1)  # Gibbs サンプラー。x と y の得点の数は同じ
+latent.table  # score, equated, latent_equated, see, see_score, lower, upper, r_hat, ...
 ```
 
 ## R との一致についての注意
@@ -256,6 +270,12 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   真の得点の上下限が [0, 1] の外に出ても 4 モーメントの解を返します。flexpyequate はそのとき、
   `BB.smooth` と同じく 3 つのモーメントを合わせます（Hanson, 1991）。
 
+- ベイズ・ノンパラメトリックの 2 つのモデルは CRAN に対応する実装がないので（`SNSequate::BNP.eq` は中身のない
+  スタブ）、理論値と人工データだけで確かめている。論文とは次の点が違う。`dirichlet_process_equate()` は
+  等化後得点の事後分布を数値積分で求める。Karabatsos & Walker (2009) が示すのは標本抽出の手順で、事後分布の
+  連続部分が抜けている。`latent_equate()` は、サンプラーの 3 つのステップで、Varas, González & Quintana
+  (2020) の付録に印刷されている式ではなく、モデルの条件つき分布を使う。両端のしきい値は無限大とし、既定では
+  得点をその区間の中点に置く（`position="left"` で印刷どおりの式になる）。
 ## 参考文献
 
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
@@ -281,6 +301,11 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   779–803.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
   covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating

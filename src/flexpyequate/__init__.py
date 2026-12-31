@@ -6,6 +6,12 @@ from importlib.metadata import PackageNotFoundError, version
 
 from flexpyequate import errors
 from flexpyequate.beta_binomial import BetaBinomialResult, presmooth_beta_binomial
+from flexpyequate.dirichlet_process import (
+    DirichletProcessEquatingResult,
+    NormalBase,
+    UniformMixtureBase,
+    dirichlet_process_equate,
+)
 from flexpyequate.distributions import BivariateScoreDistribution, ScoreDistribution
 from flexpyequate.equating import EquatingResult, equate, standard_error_of_difference
 from flexpyequate.evaluation import (
@@ -16,6 +22,7 @@ from flexpyequate.evaluation import (
     population_invariance,
 )
 from flexpyequate.kernel import KernelEquatingResult, kernel_equate, penalty_bandwidth
+from flexpyequate.latent import LatentEquatingResult, LatentPrior, latent_equate
 from flexpyequate.methods import (
     Bootstrap,
     BraunHollandDetails,
@@ -53,9 +60,12 @@ __all__ = [
     "CircleArc",
     "CircleArcDetails",
     "CompositeEquatingResult",
+    "DirichletProcessEquatingResult",
     "EquatingResult",
     "FrequencyEstimationDetails",
     "KernelEquatingResult",
+    "LatentEquatingResult",
+    "LatentPrior",
     "LevineObserved",
     "LevineObservedDetails",
     "LevineTrue",
@@ -63,17 +73,21 @@ __all__ = [
     "LoglinearResult",
     "NominalWeights",
     "NominalWeightsDetails",
+    "NormalBase",
     "PopulationInvariance",
     "PresmoothingSelection",
     "ScoreDistribution",
     "TuckerDetails",
+    "UniformMixtureBase",
     "__version__",
     "average_equatings",
     "compare_presmoothing",
     "compose_equatings",
+    "dirichlet_process_equate",
     "equate",
     "errors",
     "kernel_equate",
+    "latent_equate",
     "penalty_bandwidth",
     "population_invariance",
     "presmooth",
