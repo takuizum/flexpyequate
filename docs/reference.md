@@ -1392,7 +1392,7 @@ Returned by [`latent_equate`](#latent_equate).
 | `latent_score` | Position $\delta^*_h$ of the score on the latent scale |
 | `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$ |
 | `see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale |
-| `see_score` | `see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale |
+| `see_score` | `see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale. Not in the article |
 | `lower`, `upper` | Highest posterior density interval: the shortest interval that holds the share `credible_level` of the draws |
 | `r_hat` | Potential scale reduction factor of the draws, with every chain split in two (Gelman et al., 2013) |
 | `effective_sample_size` | Effective sample size of the draws (Gelman et al., 2013) |

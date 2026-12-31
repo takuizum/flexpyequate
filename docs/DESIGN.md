@@ -1466,6 +1466,15 @@ $b_Y(y) = 0$, $H_x(y) = 1$. If $a_X(x) = 0$ or $b_X(x) = 0$ at a possible score 
 0 or 1 with probability 1 and the equating function is not defined there:
 `SpecificationError`.
 
+**Decision** (owner, 2026-12-31): three properties of this implementation are accepted as they
+are. (1) A score of X at which $F_X(x)$ is 0 or 1 with probability 1 is an error
+(`SpecificationError`), for example with `UniformMixtureBase.from_distribution()` of a sample
+whose lowest or highest possible score was not observed. (2) At the highest and the lowest
+score the result depends on the tails of the base distributions, and with a normal base the
+credible interval can extend beyond the range of the scores of Y; the result is not truncated
+to that range, and the guide says so. (3) The computing time (about 4 s for 41 scores, longer
+with large precisions; §7) is accepted.
+
 **Theorem 1** [paper]. With $m_X, m_Y \to \infty$ and the base distributions set to those that a
 method assumes, linear, mean and percentile-rank (equipercentile) equating are special cases:
 $G_{0X} = N(\mu_X, \sigma_X^2)$ and $G_{0Y} = N(\mu_Y, \sigma_Y^2)$ for linear equating, the same
@@ -1610,15 +1619,19 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
   interval that holds the given share of the draws. The equated scores need not be monotone in
   the score.
 - The SEE is on the latent scale, where one category is $20 / (C + 1)$ wide. **Decision**
-  (implementation, listed for the owner): the result also has `see_score`, the SEE times the
-  increment of the scores of Y over $20 / (C + 1)$.
-- **Decision** (implementation): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
+  (owner, 2026-12-31): the result also has `see_score`, the SEE times the increment of the
+  scores of Y over $20 / (C + 1)$. This column is an extension that is not in the article.
+- **Decision** (owner, 2026-12-31): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
   `n_chains=3` by default (the article's simulation: 60,000, 30,000, 25 and 3; its settings for
   the application and its starting values are [not stated]). The default is smaller so that an
   ordinary call takes tens of seconds, not minutes (measured in §7); the result reports, for every score, the
   potential scale reduction factor $\hat R$ (split chains) and the effective sample size of
   $\varphi(\delta^*_h)$ (Gelman et al., 2013, section 11.4–11.5: formulas from the book as
   commonly stated, text not consulted), and a `ConvergenceWarning` is issued when $\hat R > 1.1$.
+  **Decision** (owner, 2026-12-31): the two diagnostics stay although the text of the book was
+  not consulted; they are an extension that is not in the article, validated against values
+  known from theory (independent draws, an AR(1) series; T12), and a caller who gets the warning
+  raises the number of iterations.
   Starting values are drawn from the prior, with $Z$ at the midpoints of its intervals. Random
   numbers come from `rng`; chain $c$ of X and chain $c$ of Y are paired.
 

@@ -965,7 +965,8 @@ it), $F_X$ is 0 (or 1) there with certainty and the equated score is not defined
 `SpecificationError` is raised. A uniform mixture taken from a sample with unobserved scores at
 an end does this; a presmoothed distribution, as above, or a normal base distribution does not.
 At the highest and the lowest score the result depends on the tails of the base distributions
-even when the precisions are small.
+even when the precisions are small. With a normal base distribution the credible interval can
+extend beyond the range of the scores of form Y there; the result is not truncated to that range.
 
 ### A latent mixture model
 
@@ -996,9 +997,9 @@ fe.LatentPrior(C0=10.0)  # other hyperparameters: latent_equate(..., prior=...)
 | `equated` | The score of form Y whose interval holds most of the draws of $\varphi$; ties go to the lower score |
 | `latent_score`, `latent_equated` | Position of the score on the latent scale, and the mean of the draws of $\varphi$ there |
 | `see` | Standard deviation of the draws, on the latent scale |
-| `see_score` | `see` in units of the scores of form Y: one category is $20 / (C + 1)$ wide on the latent scale |
+| `see_score` | `see` in units of the scores of form Y: one category is $20 / (C + 1)$ wide on the latent scale. Not in the article |
 | `lower`, `upper` | Highest posterior density interval of $\varphi$ (`credible_level`, default 0.95) |
-| `r_hat`, `effective_sample_size` | Potential scale reduction factor (split chains) and effective sample size of the draws |
+| `r_hat`, `effective_sample_size` | Potential scale reduction factor (split chains) and effective sample size of the draws. Not in the article |
 
 - The two forms must have the same number of possible scores, and the frequencies must be
   integers.

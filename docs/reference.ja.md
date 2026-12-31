@@ -1323,7 +1323,7 @@ $$
 | `latent_score` | 潜在尺度の上での得点の位置 $\delta^*_h$ |
 | `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均 |
 | `see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値 |
-| `see_score` | `see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの |
+| `see_score` | `see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの。論文にはない列 |
 | `lower`, `upper` | 最高事後密度区間: 抽出のうち `credible_level` の割合を含む最短の区間 |
 | `r_hat` | 抽出の $\hat R$。各連鎖を半分に分けて計算する（Gelman et al., 2013） |
 | `effective_sample_size` | 抽出の有効標本サイズ（Gelman et al., 2013） |
