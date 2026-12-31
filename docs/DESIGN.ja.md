@@ -2,8 +2,8 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.11（2026-12-31）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）、
-> E9（§4.11）、E10（§4.12）も同じ。
+> 状態: ドラフト v0.12（2026-12-31）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）、
+> E9（§4.11）、E10（§4.12）、E11 の共変量つきのデザイン（§4.13）、E12 のベータ二項モデル（§4.14）も同じ。
 > E8 の解析的な標準誤差と E10 の解析的な SEED は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
 ## 1. 目的と対象外
@@ -1152,7 +1152,7 @@ $$
 探索してより良い解を探す。格子は指定されていない。
 
 **決定**（実装上の決め）: 探索は、$[0, \mu'_{1\tau})$ の等間隔の 1001 個の $l$ を評価して有効な解を持つ
-ものを残し、最良の点をその両隣のあいだの有界な 1 次元最小化で改良する。その値、$l = 0$ の解、$u = 1$ の解
+ものを残し、最良の点の両隣のあいだを 201 個の値の格子で 4 回細かくする。それらの値、$l = 0$ の解、$u = 1$ の解
 のうち最良のもの（尖度の差の 2 乗が最小。同点ならこの順）を返す。有効な解がなければ
 `SpecificationError`。
 
@@ -1195,7 +1195,13 @@ fit.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
 `SNSequate::BB.smooth(nparm = 2)` が当てはめるが、§8 の計画にない。分類の一貫性の指標（Hanson, 1991 の
 後半）。信頼性の推定。2 変量の強真値モデル。
 
-3 次スプラインによる事後平滑化（§8）はこの節に含めない。
+3 次スプラインによる事後平滑化（§8）は実装していない。原典が入手でき次第、追加する。手法は Kolen (1984。
+Kolen & Brennan, 2014 の 3.3 節にもある）のもので、Reinsch (1967) の平滑化スプラインを使う。この 3 つは
+どれも入手できなかった。読めたもの、すなわち Hanson, Zeng & Colton (1994, ACT Research Report 94-4,
+3〜4 ページ) と Wang & Kolen (1994, ACT Research Report 94-2) は、手順を言葉で述べるだけで（X から Y への
+平滑化スプライン、同じ母数での Y から X へのスプライン、前者と後者の逆関数の平均、両端での線形補間）、
+式は 1 つも与えていない。標準誤差を使う制約、得点の範囲、補間の端点が分からない。*Equating Recipes*
+（Brennan et al., 2009）はダウンロードを拒否された。
 
 ## 5. 公開 API のスケッチ
 
@@ -1475,6 +1481,7 @@ Rscript validation/r/equate_e8_reference.R                  # 約 1 分（equate
 Rscript validation/r/equate_e9_reference.R
 Rscript validation/r/equate_e10_reference.R                 # 約 2 分（equate::bootstrap）
 Rscript validation/r/equate_e11_reference.R                 # 約 1.5 分
+Rscript validation/r/equate_e12_reference.R                 # CRAN の betafunctions が要る
 ```
 
 E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E6 の参照ファイルからデータを読む。それらを
@@ -1515,10 +1522,12 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | Q24 | 第 3 の版を通る連鎖（長さの違う 3 つのシミュレーションの版）: 線形どうし、等パーセンタイルどうし、線形と等パーセンタイル、3 つのリンクの連鎖 | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
 | Q25 | 母集団不変性: 部分集団が 2 つと 3 つのときの RMSD と REMSD。平均・線形・等パーセンタイル等化（シミュレーション、EG）、既定の重みと指定した重み | §4.12 の式を、`equate` の等化結果の上で R に書き下したもの | R | E10 |
 | Q26 | 共変量つきのカーネル等化: 共変量 2 つ（順序つき 1 つ、名義 1 つ。組み合わせ 12 個）、因子の項と交互作用を含む対数線形モデル。当てはめた確率、$r$ と $s$、等化後得点、SEE、線形の関数と SEED、PRE、ペナルティのバンド幅。重み 3 つ、Gauss・ロジスティック・一様カーネル（シミュレーション） | `glm`（Poisson）、`kequate("NEC", ...)`、デザイン関数と数値的なデルタ法を R に書き下したもの |
+| Q27 | 4 母数ベータ二項モデルによる事前平滑化: 4 つのモーメントからの推定値（Lord の $k = 0$ と $k > 0$）、4 モーメントの解が有効でないときの 3 モーメントの解、当てはめた確率、信頼性から求める Lord の $k$（`ACTmath` のフォーム X と Y、30 項目のシミュレーションデータ） | `betafunctions::HB.beta.tp.fit`、`dBetaBinom`、`dBetacBinom`、`Lords.k`。度数を 1e3 倍した `SNSequate::BB.smooth(nparm = 4)` |
 | T6 | 伝統的な手法の解析的な SEED: EG・SG・アンカーテストでのモーメントの手法のすべての組（分布によらない版と正規理論版）、等パーセンタイルと identity・mean・linear・円弧（EG） | R に照合先なし。$\mathrm{SEED}(m, m) = 0$。モーメントの手法では $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$。線形と平均等化の閉じた式。モーメント版とセル版の一致。§4.12 の等パーセンタイル等化の分散の閉じた式。全セル確率についての数値微分で書いたデルタ法。既知の母集団からのシミュレーション。ブートストラップの SEED | 理論値 | E10 |
 | T7 | 母集団不変性: 平行な線形の場合 | Dorans & Holland (2000, 定理 2) の閉じた式（部分母集団が複数のときと 2 つのとき）。部分集団の関数が全体の関数に等しいとき 0。手計算の例 | 理論値 | E10 |
 | T8 | 平均と連鎖 | 線形関数の平均と連鎖の傾きと切片。恒等関数との平均が `identity_weight` に等しいこと。恒等関数との連鎖。とりうる得点の間での `transform()` | 理論値 | E10 |
 | T9 | 共変量つきのカーネル等化 | 同じ表に対する `"post_stratification"` と同じ値。共変量が得点と独立なら、どの $w$ でも観測された周辺分布になる。$w = 1$ と $w = 0$ の手計算。事前平滑化なしの SEE と、セルについての数値的なデルタ法。多項式の列をそのまま与えた `additional_terms` が多項式の当てはめを再現する。共変量の組み合わせごとに指示変数を入れたモデルが、観測された共変量の周辺分布を再現する |
+| T10 | 4 母数ベータ二項モデル | 当てはめた確率が、モデルの積分（端点の特異性を重みにした適応求積）と、上下限が 0 と 1 のときのベータ二項分布に一致する。モデルの分布の階乗モーメントから真の得点のモーメントを再現する（$k = 0$ と $k > 0$）。モデルの分布の母数を再現する（境界上も）。観測分布の 4 つ（または 3 つ）のモーメントを保つ。3 モーメントの解が尖度の差を最小にする。Lord の $k$ が KR-21 で 0 になり、Hanson の式 4 の真の得点の分散と整合する |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1672,6 +1681,21 @@ E11 での実測値（全ケースでの最大。共変量 2 つ、組み合わ�
 
 E11 のテストの許容誤差は Q8 と同じ。
 
+E12 の実測値（全ケースの最大値）:
+
+| 量 | 照合先 | 実測 |
+|---|---|---|
+| 4 つのモーメントからの $\alpha$、$\beta$、$l$、$u$（相対）、$k = 0$ と $k > 0$ | `betafunctions::HB.beta.tp.fit` | 1.4e-13 |
+| $\alpha$、$\beta$、$l$、$u$（相対）、4 モーメントの解と 3 モーメントの解。当てはめた確率 | 度数を 1e3 倍した `SNSequate::BB.smooth` | 3.7e-7、1.3e-8 |
+| 与えた母数での確率、形状母数が 1 より大きく 30 項目（$k = 0$ と $k = 2$） | `betafunctions::dBetaBinom`、`dBetacBinom` | 1.6e-16 |
+| 与えた母数での確率、形状母数が 1 未満、または 60 項目 | 同上（その確率の和は $1 - 2 \times 10^{-6}$、$1 - 10^{-7}$） | 1.1e-6、3.6e-8 |
+| 確率とモデルの積分（理論値、T10） | 適応求積 | 3.7e-16 |
+| 信頼性から求めた Lord の $k$（相対）、除数 $N - 1$ の分散を使った場合 | `betafunctions::Lords.k` | 6.7e-15 |
+
+E12 のテストの許容誤差: `betafunctions` に対する推定値は 1e-10（相対）。`SNSequate` に対しては 2e-6（相対）と
+1e-7（1e3 倍では $N / (N - 1)$ が 1 から 3e-7 以内にとどまる）。確率は 1e-14、`betafunctions` のほうが
+不正確なところでは 2e-6。Lord の $k$ は 1e-12（相対）。
+
 **ブートストラップの R との一致は統計的なもので、数値的なものではない。** R と NumPy の乱数生成器は
 異なるので、2 つのブートストラップ標準誤差は同じ量の 2 つのモンテカルロ推定値である。それぞれ
 $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2\%$。ブートストラップは 3 通りに検証
@@ -1816,11 +1840,21 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
 - **`kequate("NEC", ...)`** には合成母集団の重みの引数がない。その得点確率は $w = 1/2$ のものである
   （デザイン関数を $w$ について解いて確かめた）。flexpyequate の既定は事後層化と同じ
   $w = N_P / (N_P + N_Q)$ で、`synthetic_weight=0.5` を指定すると `kequate` を再現する。
+- **`SNSequate::BB.smooth(nparm = 4)`** は分散を除数 $N - 1$ で計算する（歪度と尖度はそのまま）。
+  flexpyequate は除数 $N$ を使う。`ACTmath` では母数が相対で 2e-4 ずれる。`nparm = 4` のとき引数 `rel` を
+  使わない（`rel = 0` と `rel = 0.8` で結果が同じ）。Q27 のシミュレーションデータは 4 モーメントの解が有効
+  だが、`SNSequate` は別の解（$l = 0.24$）を返し、その当てはめた分布の尖度は 2.574 である（観測分布は
+  2.546）。flexpyequate と `betafunctions` は 4 つのモーメントを再現する。このケースは `SNSequate` と
+  照合しない。
+- **`betafunctions::HB.beta.tp.fit`** は、`failsafe = TRUE` でなければ 4 モーメントの解を検査せずに返す
+  （`ACTmath` のフォーム X では上限が 1.014）。`failsafe = TRUE` では 2 母数モデルを当てはめる。
+  flexpyequate は 3 つのモーメントを合わせる（Hanson, 1991）。**`Lords.k`** は除数 $N - 1$ の分散を使う。
+  **`dBetaBinom` と `dBetacBinom`** は数値積分で、形状母数が 1 未満のとき最大 1e-6 ずれる。
 
 ## 8. 今後のマイルストーン（E9〜E13）
 
-E9（§4.11）と E10（§4.12）は実装済み。E11 は共変量つきのデザイン（§4.13）を実装した。E11 の 2 つのカーネルは未実装（出典を入手できなかった。§4.13）。E12 と E13 も未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
-インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5）で調べた結果である。
+E9（§4.11）と E10（§4.12）は実装済み。E11 は共変量つきのデザイン（§4.13）を実装した。E11 の 2 つのカーネルは未実装（出典を入手できなかった。§4.13）。E12 はベータ二項モデル（§4.14）を実装した。3 次スプラインによる事後平滑化は未実装（出典を入手できなかった。§4.14）。E13 は未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
+インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5。E12 では `betafunctions` も）で調べた結果である。
 E9〜E13 の調査は途中で打ち切っており、「未確認」はそのままの意味である。
 
 **決定**（オーナー、2026-12-30）: マイルストーンは番号順、E9 → E10 → E11 → E12 → E13 で進める。
@@ -1830,7 +1864,7 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
 | E9 | 事前平滑化: 対数線形モデルの次数の選択（段階的な比較、AIC、BIC）、特定の得点への指示変数、Freeman–Tukey 残差、2 変量モデルの適合診断（条件つき積率） | `equate::presmoothing`（`stepup`、`compare`、`choose`、`scorefun`）、`kequate::FTres`、`kequate::cdist`: 実行して確認。`SNSequate::gof`: 未確認。`equate` の BIC は受験者数でなくセル数を使う |
 | E10 | 評価: 従来手法の SEED、ブートストラップの偏りと RMSE、母集団不変性（RMSD、REMSD）、等化関数の連鎖と加重平均 | `equate::bootstrap(crit=)`、`equate::composite`、`kequate::genseed`、`SNSequate::SEED`: 実行して確認。カーネル等化以外の SEED と不変性の指標は R に照合先がない（理論値または人工データ、§1） |
 | E11 | カーネル等化: 共変量つき非等価群、Epanechnikov カーネルと適応カーネル | `kequate("NEC", ...)`（入力は集計した度数）、`SNSequate::ker.eq` の `kert="epan"` と `"adap"`: 実行して確認 |
-| E12 | 3 次スプラインによる事後平滑化。4 母数ベータ二項（強真値）モデルによる事前平滑化 | 3 次スプライン: R に照合先なし。ベータ二項: `SNSequate::BB.smooth`、CRAN の `betafunctions`（両者の確率は 6e-4 ずれる） |
+| E12 | 3 次スプラインによる事後平滑化。4 母数ベータ二項（強真値）モデルによる事前平滑化 | 3 次スプライン: R に照合先なし。ベータ二項: `SNSequate::BB.smooth`、CRAN の `betafunctions`（両者はずれる。原因は §7「既知の違い」） |
 | E13 | ベイズ・ノンパラメトリック等化 | CRAN の `SNSequate::BNP.eq` は中身のないスタブ。実装は GitHub 版だけにある（ビルドしていない）。Karabatsos & Walker (2009) と Varas et al. (2020) は CRAN に実装が見つからない |
 
 **決定**（オーナー、2026-12-30）: `kernel_equate()` のデザイン名を `equate()` とそろえるかは、E11 で、§4 の
@@ -1865,12 +1899,25 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
 - Liou, M., & Cheng, P. E. (1995). Asymptotic standard error of equipercentile equating.
   *Journal of Educational and Behavioral Statistics, 20*, 259–286.
 - Lord, F. M. (1950). *Notes on comparable scales for test scores* (ETS RB-50-48).
+- Kolen, M. J. (1984). Effectiveness of analytic smoothing in equipercentile equating.
+  *Journal of Educational Statistics, 9*(1), 25–44. https://doi.org/10.3102/10769986009001025
+  （未入手）
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270. https://doi.org/10.1007/BF02289490 （読んでいない。Hanson, 1991 を通して引く）
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Wallin, G., Häggström, J., & Wiberg, M. (2021). How important is the choice of bandwidth in
   kernel equating? *Applied Psychological Measurement, 45*, 518–535.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
   design with nonnormally distributed data. *Journal of Educational Measurement, 49*, 190–213.
+- Brennan, R. L., Wang, T., Kim, S., & Seol, J. (2009). *Equating recipes* (CASMA Monograph
+  No. 1). University of Iowa. （未入手）
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing. https://files.eric.ed.gov/fulltext/ED344945.pdf
+  （式 1〜24 を ERIC のスキャンで読んだ、2026-12-31）
+- Hanson, B. A., Zeng, L., & Colton, D. (1994). *A comparison of presmoothing and postsmoothing
+  methods in equipercentile equating* (ACT Research Report 94-4). American College Testing.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -1948,3 +1995,7 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
 - Bränberg, K., & Wiberg, M. (2011). Observed score linear equating with covariates. *Journal
   of Educational Measurement, 48*(4), 419–440. doi:10.1111/j.1745-3984.2011.00153.x （未入手、
   不使用。書誌は Crossref で確認、2026-12-31）
+- Reinsch, C. H. (1967). Smoothing by spline functions. *Numerische Mathematik, 10*, 177–183.
+  （未入手）
+- Wang, T., & Kolen, M. J. (1994). *A quadratic curve equating method to equate the first three
+  moments in equipercentile equating* (ACT Research Report 94-2). American College Testing.
