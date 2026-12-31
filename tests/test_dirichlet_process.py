@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -258,7 +258,9 @@ def test_a_shift_of_form_y_shifts_the_result() -> None:
 
 @pytest.mark.parametrize("method", ["linear", "mean", "equipercentile"])
 def test_large_precisions_give_the_classical_methods(method: str) -> None:
-    classical = fe.equate(X, Y, method=method).table["equated"].to_numpy()  # type: ignore[call-overload]
+    classical = fe.equate(X, Y, method=cast(Any, method)).table["equated"].to_numpy()
+    base_x: NormalBase | UniformMixtureBase
+    base_y: NormalBase | UniformMixtureBase
     if method == "linear":
         base_x, base_y = NormalBase.from_distribution(X), NormalBase.from_distribution(Y)
     elif method == "mean":
@@ -311,14 +313,7 @@ def _fit_pair(x: Any, y: Any, **changes: Any) -> DirichletProcessEquatingResult:
 
 def test_arguments_are_checked() -> None:
     with pytest.raises(SpecificationError, match="ScoreDistribution"):
-        dirichlet_process_equate(
-            X,
-            "y",
-            precision_x=1.0,
-            precision_y=1.0,
-            base_x=NormalBase(0.0, 1.0),
-            base_y=NormalBase(0.0, 1.0),
-        )  # type: ignore[arg-type]
+        _fit_pair(X, "y")
     for precision in (0.0, -1.0, float("inf"), float("nan"), "3", True):
         with pytest.raises(SpecificationError, match="precision_x"):
             _fit(precision_x=precision)
@@ -334,7 +329,7 @@ def test_arguments_are_checked() -> None:
 def test_base_distributions_are_checked() -> None:
     for arguments in ((float("nan"), 1.0), (0.0, 0.0), (0.0, -1.0), ("0", 1.0)):
         with pytest.raises(SpecificationError):
-            NormalBase(*arguments)  # type: ignore[arg-type]
+            NormalBase(*cast(Any, arguments))
     for scores, probabilities in (
         ([0, 1, 3], [0.2, 0.3, 0.5]),
         ([0, 1, 2], [0.2, 0.3, 0.6]),
@@ -345,7 +340,7 @@ def test_base_distributions_are_checked() -> None:
         with pytest.raises(SpecificationError):
             UniformMixtureBase(scores=scores, probabilities=probabilities)
     with pytest.raises(SpecificationError):
-        NormalBase.from_distribution("x")  # type: ignore[arg-type]
+        NormalBase.from_distribution(cast(Any, "x"))
 
 
 def test_a_degenerate_distribution_function_of_form_x_is_refused() -> None:

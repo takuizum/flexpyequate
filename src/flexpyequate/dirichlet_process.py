@@ -94,7 +94,7 @@ class NormalBase:
         return np.empty(0)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, init=False)
 class UniformMixtureBase:
     r"""Base distribution that spreads each possible score uniformly over its interval.
 
@@ -118,11 +118,11 @@ class UniformMixtureBase:
     scores: FloatArray
     probabilities: FloatArray
 
-    def __post_init__(self) -> None:
+    def __init__(self, scores: ArrayLike, probabilities: ArrayLike) -> None:
         """Validate, copy and freeze the arrays."""
         try:
-            scores = np.array(self.scores, dtype=np.float64)
-            probabilities = np.array(self.probabilities, dtype=np.float64)
+            scores = np.array(scores, dtype=np.float64)
+            probabilities = np.array(probabilities, dtype=np.float64)
         except (TypeError, ValueError) as error:
             raise SpecificationError("scores and probabilities must be numeric.") from error
         if scores.ndim != 1 or scores.size < 2 or probabilities.shape != scores.shape:
