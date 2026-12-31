@@ -284,7 +284,7 @@ class EquatingResult:
         return _deprecated_field(self, "anchor_distributions")  # type: ignore[no-any-return]
 
     def transform(self, values: ArrayLike) -> FloatArray:
-        """Equate arbitrary form-X scores (also between possible scores) to the form-Y scale.
+        r"""Equate arbitrary form-X scores (also between possible scores) to the form-Y scale.
 
         Parameters
         ----------
@@ -294,11 +294,33 @@ class EquatingResult:
         Returns
         -------
         numpy.ndarray
-            Form-Y equivalents, same shape as ``values``. For equipercentile equating, scores
-            outside the form-X range map to the ends of the form-Y range. For circle-arc
-            equating, scores below the low point follow the line from the lowest possible scores
-            of the two forms to the low point, and scores above the high point the line from the
-            high point to the highest possible scores.
+            Form-Y equivalents, same shape as ``values``.
+
+        Notes
+        -----
+        Scores outside the form-X score range are accepted.
+
+        - Mean and linear equating and the linear methods with an anchor test (every result with
+          a ``slope`` and an ``intercept``): the line is applied to any score, so it continues
+          beyond the score range.
+        - Equipercentile methods: a score more than half an increment below the lowest possible
+          form-X score has percentile rank 0, and a score half an increment or more above the
+          highest one has percentile rank 100. Wherever the rank is 0 or 100, which also happens
+          inside the range below the lowest and above the highest observed form-X score, the
+          equivalent is the mean of the upper and lower percentiles of form Y at that rank
+          (Kolen & Brennan, 2014, ch. 2). This is the end of the form-Y range,
+          :math:`y_1 - \delta_Y / 2` or :math:`y_K + \delta_Y / 2`, when form Y has observations
+          at its lowest (highest) possible score; otherwise it is the middle of the stretch of
+          form Y without observations, halfway between that end and
+          :math:`y_{\min} - \delta_Y / 2` (or :math:`y_{\max} + \delta_Y / 2`), with
+          :math:`y_{\min}` and :math:`y_{\max}` the lowest and highest observed scores. R
+          ``equate`` returns the end of the form-Y range in both cases. Frequency estimation
+          applies the same rule to the synthetic distributions, and chained equipercentile
+          equating to each of its two links.
+        - Circle-arc equating: scores below the low point follow the line from the lowest
+          possible scores of the two forms to the low point, and scores above the high point the
+          line from the high point to the highest possible scores.
+        - With ``identity_weight`` the equivalent above is averaged with the score itself.
         """
         points = np.asarray(values, dtype=np.float64)
         if self.slope is not None and self.intercept is not None:

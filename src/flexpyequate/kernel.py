@@ -593,6 +593,14 @@ class KernelEquatingResult:
         -------
         numpy.ndarray
             Form-Y equivalents, same shape as ``values``.
+
+        Notes
+        -----
+        Scores outside the form-X score range are equated with the same continuized
+        distribution functions. Their tails reach beyond the score ranges, so the equivalents
+        can lie outside the form-Y range. Far in a tail, where the distribution function of
+        form X is 0 or 1 in floating point (with the uniform kernel: outside its support), the
+        equivalent no longer changes with the score.
         """
         points = np.asarray(values, dtype=np.float64)
         forms = self._continuized()

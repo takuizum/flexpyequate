@@ -395,7 +395,7 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 |---|---|---|
 | `table` (property) | `pandas.DataFrame` | Conversion table: `score` (form X) and `equated` (form-Y equivalent), and `see` when standard errors were computed |
 | `moments` (property) | `pandas.DataFrame` | Rows `x`, `y` and `equated`; columns `mean`, `sd`, `skewness`, `kurtosis` (population forms). The `equated` row describes $e_Y(X)$, which takes the value $e_Y(x_j)$ with the relative frequency of $x_j$ |
-| `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores (also between possible scores), same shape as `values` |
+| `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores (also between possible scores), same shape as `values`. Scores outside the score range are accepted: a method with a `slope` continues its line; an equipercentile method returns the equivalent of percentile rank 0 or 100, the mean of the upper and lower percentiles of form Y at that rank (the end of the form-Y range when form Y has observations at its lowest or highest possible score, otherwise the middle of the stretch without observations; R `equate` returns the end of the range) |
 
 **Deprecated since 0.2.0, removed in 0.3.0**: the attributes `synthetic_weight`, `anchor`, `gamma`,
 `synthetic_moments` and `anchor_distributions` of the result. They are attributes of `details`
@@ -1150,7 +1150,7 @@ A kernel equating function from form X to the scale of form Y, returned by
 | `continuized` (property) | `pandas.DataFrame` | Continuized distributions at the possible scores of each form: `form`, `score`, `probability` (discrete), `cdf`, `density`. `form` is `"x"` or `"y"`, and for chained equating also `"anchor_x"` and `"anchor_y"` |
 | `percent_relative_error` (property) | `pandas.Series` | Percent relative error in the first ten moments, indexed by the moment order 1..10. Raises `SpecificationError` for chained equating |
 | `chain_percent_relative_error` (property) | `pandas.DataFrame` | Chained equating: percent relative error of the two links, columns `x_to_anchor` and `anchor_to_y`. Raises `SpecificationError` for other designs |
-| `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores, same shape as `values` |
+| `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores, same shape as `values`. Scores outside the score range are equated with the same continuized distributions, so the equivalents can lie outside the form-Y range |
 | `standard_error_of_difference(other)` | `pandas.DataFrame` | Standard error of the difference between two equating functions: columns `score`, `difference` (this function minus `other`) and `seed` |
 
 The percent relative error compares the moments of the equated scores with those of form Y:
