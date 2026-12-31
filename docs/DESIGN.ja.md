@@ -1283,8 +1283,12 @@ $$
 
 **決定**（実装上の決め）。$u$ についての積分は、2 つのベータ分布のうち狭いほうの確率の尺度の上の
 128 点 Gauss–Legendre 求積で計算する（$u = Q(p)$。被積分関数は広いほうの分布関数）。実測の誤差は
-$10^{-7}$ 未満（T11）。分位点は $y$ についての二分法で求める（$10^{-10}$ まで）。平均は、区切り点のあいだを
-16 点 Gauss–Legendre 求積で積分する。区切り点は、Y のとりうる得点、$G_{0Y}$ の折れ点、$e_Y(x)$ の 23 個の
+$10^{-7}$ 未満（T11）。$F_X(x)$ の平均が 1/2 を超えるところでは両方の変数を補数に置き換え、$10^{-200}$ 未満の
+分位点は主要項 $I_u(a, b) \approx u^a / (a B(a, b))$ から対数の尺度で求める。0 や 1 に集中した分布
+（下または上に観測がなく、事前確率もほとんどない得点）でアンダーフローしないようにするためである。
+[推論] そのような得点（ふつうは最高点か最低点）では、精度をどれだけ小さくしても、事後分布は 2 つの
+基準分布の裾に依存する。分位点は $y$ についての二分法で求める（$10^{-9}$ まで）。平均は、区切り点のあいだを
+16 点 Gauss–Legendre 求積で積分する。区切り点は、Y のとりうる得点、$G_{0Y}$ の折れ点、$e_Y(x)$ の 13 個の
 水準の分位点で、1 つの区間のなかで $H_x$ がほとんど変わらないようにする。範囲
 $[y_{\min}, y_{\max}]$ は、Y の得点の範囲と $G_{0Y}$ の台の和集合。正規分布の基準分布では、$G_{0Y}$ の
 $10^{-12}$ と $1 - 10^{-12}$ の分位点で切る。退化する場合: $a_Y(y) = 0$ なら $F_Y(y) = 0$（確率 1）で
@@ -1308,8 +1312,10 @@ $e_Y(x) \to G_{0Y}^{-1}(G_{0X}(x))$。基準分布を標本から決めれば（
 
 ```python
 result = fe.dirichlet_process_equate(
-    x, y,
-    precision_x=5.0, precision_y=5.0,
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
     base_x=fe.NormalBase(mean=20.0, sd=8.0),  # または fe.NormalBase.from_distribution(x)
     base_y=fe.UniformMixtureBase.from_distribution(y),
     credible_level=0.95,
@@ -1427,7 +1433,7 @@ $\varphi^{(t)} = F_{Z_Y}^{-1(t)} \circ F_{Z_X}^{(t)}$。X と Y の抽出は添�
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
 result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
-              # r_hat, effective_sample_size
+# r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # カテゴリ確率の事後平均
 ```
 

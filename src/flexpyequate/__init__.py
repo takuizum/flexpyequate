@@ -6,6 +6,12 @@ from importlib.metadata import PackageNotFoundError, version
 
 from flexpyequate import errors
 from flexpyequate.beta_binomial import BetaBinomialResult, presmooth_beta_binomial
+from flexpyequate.dirichlet_process import (
+    DirichletProcessEquatingResult,
+    NormalBase,
+    UniformMixtureBase,
+    dirichlet_process_equate,
+)
 from flexpyequate.distributions import BivariateScoreDistribution, ScoreDistribution
 from flexpyequate.equating import EquatingResult, equate, standard_error_of_difference
 from flexpyequate.evaluation import (
@@ -53,6 +59,7 @@ __all__ = [
     "CircleArc",
     "CircleArcDetails",
     "CompositeEquatingResult",
+    "DirichletProcessEquatingResult",
     "EquatingResult",
     "FrequencyEstimationDetails",
     "KernelEquatingResult",
@@ -63,14 +70,17 @@ __all__ = [
     "LoglinearResult",
     "NominalWeights",
     "NominalWeightsDetails",
+    "NormalBase",
     "PopulationInvariance",
     "PresmoothingSelection",
     "ScoreDistribution",
     "TuckerDetails",
+    "UniformMixtureBase",
     "__version__",
     "average_equatings",
     "compare_presmoothing",
     "compose_equatings",
+    "dirichlet_process_equate",
     "equate",
     "errors",
     "kernel_equate",

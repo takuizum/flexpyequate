@@ -1450,9 +1450,15 @@ $$
 **Decision** (implementation). The integral over $u$ is computed with 128 Gauss–Legendre nodes
 on the probability scale of the narrower of the two beta distributions ($u = Q(p)$, the
 integrand being the distribution function of the wider one); measured error below $10^{-7}$
-(T11). Quantiles are found by bisection in $y$ (to $10^{-10}$). The mean is integrated piecewise
+(T11). Where $F_X(x)$ has its mean above 1/2 both variables are replaced by their complements,
+and a quantile below $10^{-200}$ is taken from the leading term
+$I_u(a, b) \approx u^a / (a B(a, b))$ on the logarithmic scale, so that distributions
+concentrated at 0 or 1 (a score with nothing observed below or above it and little prior
+probability there) do not underflow. [inference] At such a score, typically the highest or the
+lowest one, the posterior depends on the tails of the two base distributions however small the
+precisions are. Quantiles are found by bisection in $y$ (to $10^{-9}$). The mean is integrated piecewise
 with 16 Gauss–Legendre nodes between break points: the possible scores of Y, the kinks of
-$G_{0Y}$, and the quantiles of $e_Y(x)$ at 23 levels, so that $H_x$ varies little within a
+$G_{0Y}$, and the quantiles of $e_Y(x)$ at 13 levels, so that $H_x$ varies little within a
 piece. The range $[y_{\min}, y_{\max}]$ is the union of the range of the scores of Y and the
 support of $G_{0Y}$; for a normal base it ends at the quantiles $10^{-12}$ and $1 - 10^{-12}$ of
 $G_{0Y}$. Degenerate cases: if $a_Y(y) = 0$, $F_Y(y) = 0$ with probability 1 and $H_x(y) = 0$; if
@@ -1480,8 +1486,10 @@ defaults (the article gives none):
 
 ```python
 result = fe.dirichlet_process_equate(
-    x, y,
-    precision_x=5.0, precision_y=5.0,
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
     base_x=fe.NormalBase(mean=20.0, sd=8.0),  # or fe.NormalBase.from_distribution(x)
     base_y=fe.UniformMixtureBase.from_distribution(y),
     credible_level=0.95,
@@ -1617,7 +1625,7 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
 result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
-              # r_hat, effective_sample_size
+# r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # posterior means of the category probabilities
 ```
 
