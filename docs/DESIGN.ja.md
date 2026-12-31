@@ -1328,7 +1328,9 @@ result = fe.dirichlet_process_equate(
     base_y=fe.UniformMixtureBase.from_distribution(y),
     credible_level=0.95,
 )
+result.scores, result.equated  # X のとりうる得点と事後平均（§4.17）
 result.table  # score, equated（事後平均）, median, lower, upper
+result.transform([10.0, 10.5])  # 任意の得点での事後平均（§4.17）
 result.posterior_cdf(score, values)  # H_x(y)
 ```
 
@@ -1376,7 +1378,7 @@ $W_0 = 49$、$c_0 = 20$、$a_0 = 4$、$b_0 = 2$。$C_0$ はモデルの節で 2�
 する（論文はある箇所で $\mp\infty$、別の箇所で $\mp 10$ とする。$\mp 10$ ではカテゴリ確率の合計が 1 に
 ならない）。$\mp 10$ は、得点を潜在尺度の上に置くときにだけ使う。カテゴリ数が違うテストは受けつけない
 （`SpecificationError`。論文が扱っていない）。
-**決定**（実装上の決め）: 既定は $C_0 = 2$。ハイパーパラメータはすべて変えられる（`LatentPrior`）。
+**決定**（実装上の決め）: 既定は $C_0 = 2$。ハイパーパラメータはすべて変えられる（`LatentPrior`。引数名は §4.17）。
 
 **サンプラー**（付録 G。Ishwaran & James, 2001 のブロック化 Gibbs サンプラー）。$n_l$ を成分 $l$ の観測数、
 $\bar z_l$ をその平均、$SS_l$ をその偏差平方和とする。
@@ -1443,6 +1445,7 @@ $\varphi^{(t)} = F_{Z_Y}^{-1(t)} \circ F_{Z_X}^{(t)}$。X と Y の抽出は添�
 
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
+result.scores, result.equated  # X のとりうる得点と等化後得点（§4.17）
 result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
 # r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # カテゴリ確率の事後平均
@@ -1453,6 +1456,58 @@ R に照合先はなく（CRAN の `SNSequate::BNP.eq` は中身のないスタ�
 
 扱わないもの: González, Barrientos & Quintana (2015) の共変量つきのモデル、カテゴリ数が違うテスト、
 等価群以外のデザイン、しきい値の推定。
+
+### 4.17 ベイズ・ノンパラメトリックの手法の名前と結果オブジェクト
+
+**決定**（オーナー、2026-12-31）: §4.15 と §4.16 の公開 API の不揃い 2 点を、これらを含む最初のリリースの前に、
+非推奨の期間なしで直す（2 つの手法はまだリリースしていない）。決まっているのは「直す」ことで、以下の名前と形は
+**案**である（実装上の決め。オーナーへの報告に挙げる）。
+
+**ハイパーパラメータの名前。** `LatentPrior` は論文の記号をそのまま引数名にしていて、3 組が大文字と小文字だけで
+区別されていた（`q0`/`Q0`、`w0`/`W0`、`c0`/`C0`）。PEP 8 に反し、打ち間違えてもエラーにならない。新しい名前は、
+その事前分布が属する母数の名前に、ハイパーパラメータの役割を続けたものにする。
+
+| 引数 | 記号 | 事前分布 | 既定 |
+|---|---|---|---|
+| `precision_shape` | $\alpha_0$ | $s_l \sim \mathrm{Gamma}(\alpha_0, \beta)$ の形状 | 3 |
+| `lambda_mean` | $q_0$ | $\lambda \sim N(q_0, Q_0)$ の平均 | 0 |
+| `lambda_variance` | $Q_0$ | 分散 | 49 |
+| `tau_shape` | $w_0$ | $\tau \sim \mathrm{IG}(w_0, W_0)$ の形状 | 3 |
+| `tau_scale` | $W_0$ | 尺度 | 49 |
+| `beta_shape` | $c_0$ | $\beta \sim \mathrm{Gamma}(c_0, C_0)$ の形状 | 20 |
+| `beta_rate` | $C_0$ | レート | 2 |
+| `mass_shape` | $a_0$ | $M \sim \mathrm{Gamma}(a_0, b_0)$ の形状 | 4 |
+| `mass_rate` | $b_0$ | レート | 2 |
+
+古い名前は残さない。この表は `LatentPrior` の docstring とリファレンスにも載せる。
+
+**結果の形。** `EquatingResult`、`KernelEquatingResult`、`CompositeEquatingResult` は、フィールド `scores` と
+`equated`、メソッド `transform()`、プロパティ `table` を持つ。§4.15 と §4.16 の 2 つの結果は、フィールド `table`
+だけを持っていた。モデルが定義する範囲で、同じメンバーを持たせる。
+
+- `DirichletProcessEquatingResult`: フィールド `scores`、`equated`（事後平均。論文の点推定）、`median`、
+  `lower`、`upper`。`table` はこれらから作るプロパティで、列はこれまでと同じ。`transform(values)` は、任意の実数
+  $x$ での $e_Y(x) = F_Y^{-1}(F_X(x))$ の事後平均を返す。$F_X(x)$ の事後分布は、どの実数 $x$ でも
+  $a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x)$ の $\mathrm{Beta}(a_X(x), b_X(x))$ である（§4.15）。したがって
+  この関数はモデルが定義していて、とりうる得点では `equated` に一致する。[推論] とりうる得点のあいだでは
+  $\hat F_X$ が一定で、動くのは $G_{0X}$ だけなので、この関数は `EquatingResult` のパーセンタイル順位による
+  補間ではない。X の観測された得点で跳び、精度が小さいとほぼ階段関数になる。得点範囲の外では基準分布に
+  従う。$a_X(x) = 0$ または $b_X(x) = 0$ のところ（たとえば `UniformMixtureBase` の台より下）では定義できず、
+  `SpecificationError` を出す。1 つの値につき 1 回の数値積分が要る（約 0.1 秒）。
+- `LatentEquatingResult`: フィールド `scores`、`equated`（式 19）と、表の列ごとのフィールド（`latent_scores`、
+  `latent_equated`、`see`、`see_score`、`lower`、`upper`、`r_hat`、`effective_sample_size`）。`table` は
+  プロパティで、列はこれまでと同じ。**`transform()` は持たせない。** モデルは順序のあるカテゴリについて定義されて
+  いて、とりうる得点のあいだの値が潜在尺度のどこに来るかは論文にない（[未記載]）。式 19 が返すのもフォーム Y の
+  得点で、得点のあいだの値ではない。別の案（オーナーへの報告に挙げる。実装しない）: X のとりうる得点だけを
+  受けつけて `equated` を引く `transform()`。
+- 変えないもの（オーナーへの報告に挙げる）: `LatentEquatingResult` の `see`、`lower`、`upper` は潜在尺度の値
+  （論文の定義）で、`see_score` が得点の単位である。ほかの結果の `see` は得点の単位である。
+- ここでは変えないもの（案だけ）: `average_equatings()`、`compose_equatings()`、`population_invariance()` が
+  受けつけるのは `EquatingResult`、`KernelEquatingResult` と（前の 2 つは）`CompositeEquatingResult` である。
+  `DirichletProcessEquatingResult` は 3 つとも受けつけられる。必要なのは `scores`、`equated`、`transform()` と
+  2 つの得点分布だけだからである。`LatentEquatingResult` は、とりうる得点だけを使うところ（平均、とりうる得点での
+  母集団不変性）でしか受けつけられず、連鎖の途中のリンクにはできない。差の標準誤差とブートストラップは、どちらにも
+  使えない。
 
 ## 5. 公開 API のスケッチ
 

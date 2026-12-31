@@ -1503,7 +1503,9 @@ result = fe.dirichlet_process_equate(
     base_y=fe.UniformMixtureBase.from_distribution(y),
     credible_level=0.95,
 )
+result.scores, result.equated  # the possible scores of X and the posterior means (§4.17)
 result.table  # score, equated (posterior mean), median, lower, upper
+result.transform([10.0, 10.5])  # posterior mean at any score (§4.17)
 result.posterior_cdf(score, values)  # H_x(y)
 ```
 
@@ -1559,7 +1561,7 @@ and $\mp 10$ in another; with $\mp 10$ the category probabilities do not sum to 
 $\mp 10$ are used only to place the scores on the latent scale. Tests with different numbers of
 categories are refused (`SpecificationError`; not treated in the article).
 **Decision** (implementation): $C_0 = 2$ by default; all hyperparameters can be changed
-(`LatentPrior`).
+(`LatentPrior`; its argument names are in §4.17).
 
 **Sampler** (appendix G; blocked Gibbs sampler of Ishwaran & James, 2001). With $n_l$ the number
 of observations in component $l$, $\bar z_l$ their mean and $SS_l$ their sum of squared
@@ -1637,6 +1639,7 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
 
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
+result.scores, result.equated  # the possible scores of X and their equated scores (§4.17)
 result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
 # r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # posterior means of the category probabilities
@@ -1648,6 +1651,70 @@ reproducibility with the same seed (T12).
 
 Not covered: the model with covariates of González, Barrientos & Quintana (2015); different
 numbers of categories; designs other than equivalent groups; estimation of the thresholds.
+
+### 4.17 Names and result objects of the Bayesian nonparametric methods
+
+**Decision** (owner, 2026-12-31): two irregularities of the public API of §4.15 and §4.16 are
+removed before the first release that contains them, without a deprecation period (the two
+methods have not been released). What is decided is that they are removed; the names and the
+shape below are a **proposal** (implementation, listed for the owner).
+
+**Names of the hyperparameters.** `LatentPrior` took the symbols of the article as argument
+names, and three pairs differed only in the case of a letter (`q0`/`Q0`, `w0`/`W0`, `c0`/`C0`),
+against PEP 8 and easy to mistype without an error. The new names are the parameter that the
+prior belongs to, followed by the role of the hyperparameter:
+
+| Argument | Symbol | Prior | Default |
+|---|---|---|---|
+| `precision_shape` | $\alpha_0$ | $s_l \sim \mathrm{Gamma}(\alpha_0, \beta)$, shape | 3 |
+| `lambda_mean` | $q_0$ | $\lambda \sim N(q_0, Q_0)$, mean | 0 |
+| `lambda_variance` | $Q_0$ | variance | 49 |
+| `tau_shape` | $w_0$ | $\tau \sim \mathrm{IG}(w_0, W_0)$, shape | 3 |
+| `tau_scale` | $W_0$ | scale | 49 |
+| `beta_shape` | $c_0$ | $\beta \sim \mathrm{Gamma}(c_0, C_0)$, shape | 20 |
+| `beta_rate` | $C_0$ | rate | 2 |
+| `mass_shape` | $a_0$ | $M \sim \mathrm{Gamma}(a_0, b_0)$, shape | 4 |
+| `mass_rate` | $b_0$ | rate | 2 |
+
+The old names are not kept. The table is repeated in the docstring of `LatentPrior` and in the
+reference.
+
+**Shape of the results.** `EquatingResult`, `KernelEquatingResult` and
+`CompositeEquatingResult` have the fields `scores` and `equated`, the method `transform()` and
+the property `table`; the two results of §4.15 and §4.16 had only a field `table`. They get the
+same members where the model defines them:
+
+- `DirichletProcessEquatingResult`: fields `scores`, `equated` (the posterior mean, the point
+  estimate of the article), `median`, `lower`, `upper`; `table` is a property built from them,
+  with the same columns as before. `transform(values)` returns the posterior mean of
+  $e_Y(x) = F_Y^{-1}(F_X(x))$ at any real $x$: the posterior of $F_X(x)$ is
+  $\mathrm{Beta}(a_X(x), b_X(x))$ with $a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x)$ at every real
+  $x$ (§4.15), so the function is defined by the model and at a possible score it equals
+  `equated`. [inference] Between two possible scores $\hat F_X$ is constant and only $G_{0X}$
+  moves, so the function is not the interpolation by percentile ranks of `EquatingResult`: it
+  jumps at the observed scores of X and with a small precision it is nearly a step function.
+  Outside the range of the scores it follows the base distribution; where
+  $a_X(x) = 0$ or $b_X(x) = 0$ (for example below the support of a `UniformMixtureBase`) it is
+  not defined and `SpecificationError` is raised. Every value costs one numerical integration
+  (about 0.1 s).
+- `LatentEquatingResult`: fields `scores`, `equated` (equation 19) and one field per column of
+  the table (`latent_scores`, `latent_equated`, `see`, `see_score`, `lower`, `upper`, `r_hat`,
+  `effective_sample_size`); `table` is a property with the same columns as before. **No
+  `transform()`**: the model is defined for the ordered categories, a value between two possible
+  scores has no position on the latent scale in the article ([not stated]), and equation 19
+  returns a score of form Y, not a value between scores. An alternative, listed for the owner
+  and not implemented: a `transform()` that accepts only the possible scores of X and looks
+  `equated` up.
+- Unchanged, and listed for the owner: in `LatentEquatingResult` the fields `see`, `lower` and
+  `upper` are on the latent scale (the article's definition) and `see_score` is in units of the
+  scores, while `see` of the other results is in units of the scores.
+- Not changed here, a proposal only: `average_equatings()`, `compose_equatings()` and
+  `population_invariance()` accept `EquatingResult`, `KernelEquatingResult` and (the first two)
+  `CompositeEquatingResult`. `DirichletProcessEquatingResult` could be accepted by all three,
+  since they need only `scores`, `equated`, `transform()` and the two score distributions;
+  `LatentEquatingResult` could be accepted only where the possible scores are used (an average
+  or the population invariance at the possible scores, not a link in the middle of a chain).
+  The standard error of a difference and the bootstrap do not apply to either.
 
 ## 5. Public API sketch
 
