@@ -1888,20 +1888,19 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   number generator. The column `seed` of the returned table keeps its name (the abbreviation
   SEED of the literature).
 - **Name of the method of the standard error.** **Decision** (owner, 2026-12-31): the two
-  meanings of `standard_error` are separated; the form below is a **proposal**
-  (implementation, listed for the owner). `standard_error` of `equate()` and of
+  meanings of `standard_error` are separated, in the form A below. `standard_error` of `equate()` and of
   `standard_error_of_difference()` is the argument that chooses how the standard error is
   computed, and the values are in `see`; the field `EquatingResult.standard_error` held the
   name of the method (`"analytic"`, `"analytic_normal"`, `"bootstrap"`), where a reader
-  expects the values. Proposal A (implemented): the result gets the field
+  expects the values. Form A (decided): the result gets the field
   `standard_error_method` with that name; `EquatingResult.standard_error` becomes a property
   that returns the same string with a `DeprecationWarning` in 0.2.0 and is removed in 0.3.0,
   like the other deprecated fields. Its value does not change in 0.2.0, so that code that
   reads it keeps working; the name is not reused for the values in 0.3.0 either (`see` holds
   them), so that no version changes the meaning of the name silently. The argument
-  `standard_error=` and the field `see` do not change. Proposal B (not implemented): the same
-  with the name `see_method`, which pairs with `see`; A is preferred because the field
-  reports the value of the argument `standard_error`. Consequence of A:
+  `standard_error=` and the field `see` do not change. Form B (not taken): the same
+  with the name `see_method`, which pairs with `see`; A was chosen because the field
+  reports the value of the argument `standard_error`. Accepted consequence of A:
   `dataclasses.replace(result, standard_error=...)` no longer works (the name is not a field);
   results are built by `equate()`, and building one by hand is not a documented use. The
   other results have no such field: `KernelEquatingResult` has `see` and the method
@@ -1910,7 +1909,8 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   without a leading underscore in public modules but are not exported and not documented get
   one: `percentile_rank_proportion` and `percentile_from_proportion` (`distributions.py`),
   `loglinear_c_matrix` and `saturated_c_matrix` (`presmoothing.py`). They are in no `__all__`
-  and in no document of v0.1.0 (README, this document), so there is no deprecation. Names
+  and in no document of v0.1.0 (README, this document), so there is no deprecation period
+  (accepted by the owner: code that imported them directly gets an `ImportError`). Names
   without an underscore inside the private modules (`_neat`, `_small_sample`,
   `_standard_errors`) stay: the module name marks them as internal.
 - Presmoothing (§4.11): `presmooth(..., indicators=[score | (score, ...), ...])`,
