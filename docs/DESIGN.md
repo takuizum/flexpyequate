@@ -1159,15 +1159,20 @@ $u_{Pjl}$, fitted by maximum likelihood; likewise for $Q$. The examples of both 
 of the score, powers of an ordered covariate, indicator (factor) terms of a nominal covariate,
 and products of these. The polynomial model of `presmooth()` covers the first two only.
 
-**Decision**: the input of the design is the same as for the anchor-test designs, two joint
+**Decision** (owner, 2026-12-31): the input of the design is the same as for the anchor-test
+designs, two joint
 distributions (or their log-linear fits) whose second variable is the **index of the covariate
 combination**, $0, \dots, L - 1$, the same coding in both samples. The index is a label: its
 order and spacing have no meaning, and nothing in the design uses them.
 `kernel_equate(x, y, design="covariates", synthetic_weight=w)` computes the display above;
 `KernelEquatingResult.design` is `"covariates"`, and `anchor_distributions` is `None`. The
 computation is the one of `"post_stratification"`; the name states what the second variable is.
-Default $w = N_P / (N_P + N_Q)$, as for post-stratification. All kernels, bandwidth rules and
-`linear=True` apply as in §4.5 and §4.9.
+All kernels, bandwidth rules and `linear=True` apply as in §4.5 and §4.9. A helper that numbers
+the combinations is not added; it is considered together with input per examinee.
+
+**Decision** (owner, 2026-12-31): the default is $w = N_P / (N_P + N_Q)$, as for
+post-stratification. `kequate("NEC")` has no weight argument and uses $w = 1/2$ (§7, known differences);
+`synthetic_weight=0.5` gives its values.
 
 **Decision**: `presmooth()` of a joint distribution takes `additional_terms`, a mapping from a
 name to an array of shape `(n_x_scores, n_y_scores)` with the value of the term in every cell.
@@ -1184,12 +1189,14 @@ positive probability in the other (the display divides by $t_{Pl}$ and $t_{Ql}$)
 presmoothing makes all fitted probabilities positive. A combination that was observed in
 neither sample is left out.
 
-**Decision** (provisional; owner to confirm): the design names of `kernel_equate()` are not
-unified with those of `equate()` (§5.1, §8). Renaming them would break the public API, and
+**Decision** (owner, 2026-12-31): the design names of `kernel_equate()` are not unified with
+those of `equate()` in E11 (§5.1, §8). Renaming them would break the public API, and
 `"chained"`, `"post_stratification"` and `"covariates"` name a design together with a method,
-which the names of `equate()` do not.
+which the names of `equate()` do not. If the names are unified, it is done in a separate change
+with a deprecation period; it is not urgent.
 
-Not covered. The Epanechnikov kernel and adaptive kernels (§8): the formulas are in the online
+Not covered. The Epanechnikov kernel and adaptive kernels (§8), which are added once the
+original sources are available (owner, 2026-12-31): the formulas are in the online
 appendix of Cid & von Davier (2015) and in González & von Davier (2017), neither of which could
 be obtained; the main text of Cid & von Davier (read at PubMed Central, PMC5978534) describes
 both in words only and applies them as density estimators with Silverman's bandwidth, not as a
