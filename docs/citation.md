@@ -10,6 +10,9 @@ makes an analysis reproducible:
 python -c "import flexpyequate; print(flexpyequate.__version__)"
 ```
 
+The citation metadata is kept in [`CITATION.cff`](../CITATION.cff) in the repository. On GitHub,
+"Cite this repository" in the sidebar exports it as APA or BibTeX.
+
 ## Suggested citation
 
 APA style, with the version you used in place of `X.Y.Z`:

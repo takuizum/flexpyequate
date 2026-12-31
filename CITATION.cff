@@ -1,0 +1,15 @@
+# How to cite flexpyequate. GitHub shows this as "Cite this repository". The version is not
+# written here: it comes from the git tag (hatch-vcs).
+cff-version: 1.2.0
+message: >-
+  If you use flexpyequate in your research, please cite it as below, together with the version
+  you used (flexpyequate.__version__).
+type: software
+title: "flexpyequate: Equating of test score distributions in Python"
+authors:
+  - given-names: Takumi
+    family-names: Itamiya
+    alias: takuizum
+repository-code: "https://github.com/takuizum/flexpyequate"
+url: "https://takuizum.github.io/flexpyequate/"
+license: MIT

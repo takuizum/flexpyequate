@@ -9,6 +9,9 @@
 python -c "import flexpyequate; print(flexpyequate.__version__)"
 ```
 
+引用のためのメタデータは、リポジトリの [`CITATION.cff`](../CITATION.cff) にある。GitHub では、サイドバーの
+「Cite this repository」から APA 形式または BibTeX で取り出せる。
+
 ## 引用の例
 
 APA 形式。`X.Y.Z` を使ったバージョンに置き換える。
