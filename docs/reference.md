@@ -1267,7 +1267,11 @@ Returned by [`dirichlet_process_equate`](#dirichlet_process_equate).
 
 | Attribute | Type | Description |
 |---|---|---|
-| `table` | `pandas.DataFrame` | One row per possible score of form X: `score`; `equated`, the posterior mean of the equated score; `median`, the posterior median; `lower` and `upper`, the ends of the equal-tailed credible interval |
+| `scores` | `numpy.ndarray` | The possible scores of form X |
+| `equated` | `numpy.ndarray` | The posterior means of the equated scores (the point estimate of the article) |
+| `median` | `numpy.ndarray` | The posterior medians. Not in the article |
+| `lower`, `upper` | `numpy.ndarray` | The ends of the equal-tailed credible interval. Not in the article |
+| `table` | `pandas.DataFrame` (property) | One row per possible score of form X: `score`, `equated`, `median`, `lower`, `upper` |
 | `x`, `y` | `ScoreDistribution` | The two samples |
 | `precision_x`, `precision_y` | float | The precisions |
 | `base_x`, `base_y` | `NormalBase` or `UniformMixtureBase` | The base distributions |
@@ -1275,6 +1279,7 @@ Returned by [`dirichlet_process_equate`](#dirichlet_process_equate).
 
 | Method | Returns | Description |
 |---|---|---|
+| `transform(values)` | `numpy.ndarray` | The posterior mean of the equated score at any scores of form X (real numbers); at a possible score it is `equated`. Between two possible scores only the base distribution moves, so the function jumps at the observed scores and is not an interpolation by percentile ranks. `SpecificationError` where $F_X$ is 0 or 1 with certainty. One numerical integration per value |
 | `posterior_cdf(score, values)` | `numpy.ndarray` | $H_x(y)$: the posterior probability that the equated score of `score` (any real number) is at most each of `values` |
 
 ### `NormalBase`
@@ -1376,7 +1381,10 @@ Returned by [`latent_equate`](#latent_equate).
 
 | Attribute | Type | Description |
 |---|---|---|
-| `table` | `pandas.DataFrame` | One row per score of form X; the columns are below |
+| `scores` | `numpy.ndarray` | The possible scores of form X |
+| `equated` | `numpy.ndarray` | The equated scores (the column `equated` below) |
+| `see`, `latent_scores`, `latent_equated`, `latent_see`, `latent_lower`, `latent_upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | The other columns of the table, as arrays (`latent_scores` is the column `latent_score`) |
+| `table` | `pandas.DataFrame` (property) | One row per score of form X; the columns are below |
 | `draws` | `numpy.ndarray` of shape (chains, draws, scores) | The draws of $\varphi(\delta^*_h)$ |
 | `x_probabilities`, `y_probabilities` | `numpy.ndarray` | Posterior means of the probabilities of the scores under the model |
 | `x`, `y` | `ScoreDistribution` | The two samples |
@@ -1389,18 +1397,33 @@ Returned by [`latent_equate`](#latent_equate).
 |---|---|
 | `score` | Score of form X |
 | `equated` | Score of form Y whose interval holds most of the draws; ties go to the lower score |
+| `see` | Standard error of equating in units of the scores of form Y: `latent_see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale. Not in the article |
 | `latent_score` | Position $\delta^*_h$ of the score on the latent scale |
-| `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$ |
-| `see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale |
-| `see_score` | `see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale. Not in the article |
-| `lower`, `upper` | Highest posterior density interval: the shortest interval that holds the share `credible_level` of the draws |
+| `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$, on the latent scale. `equated` is not this value on the score scale: it is the category that holds most of the draws |
+| `latent_see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale: the standard error of equating of the article |
+| `latent_lower`, `latent_upper` | Highest posterior density interval, on the latent scale: the shortest interval that holds the share `credible_level` of the draws |
 | `r_hat` | Potential scale reduction factor of the draws, with every chain split in two (Gelman et al., 2013) |
 | `effective_sample_size` | Effective sample size of the draws (Gelman et al., 2013) |
+
+A column without a prefix is in units of the scores, as in the other results; the columns on the
+latent scale begin with `latent_`. There is no interval in units of the scores, and no
+`transform()`: the model is defined for the possible scores, and a value between two scores has
+no position on the latent scale.
 
 ### `LatentPrior`
 
 ```python
-LatentPrior(alpha0=3.0, q0=0.0, Q0=49.0, w0=3.0, W0=49.0, c0=20.0, C0=2.0, a0=4.0, b0=2.0)
+LatentPrior(
+    precision_shape=3.0,
+    lambda_mean=0.0,
+    lambda_variance=49.0,
+    tau_shape=3.0,
+    tau_scale=49.0,
+    beta_shape=20.0,
+    beta_rate=2.0,
+    mass_shape=4.0,
+    mass_rate=2.0,
+)
 ```
 
 Hyperparameters of [`latent_equate`](#latent_equate):
@@ -1414,7 +1437,19 @@ $$
 with $s_l$ the precision of component $l$, the second argument of $N$ a variance, Gamma with
 shape and rate, and IG (inverse gamma) with shape and scale. The defaults are the values of
 Varas, González & Quintana (2020); the article gives $C_0 = 2$ with the model and $C_0 = 10$ in
-its application. All values except `q0` must be positive.
+its application. All values except `lambda_mean` must be positive.
+
+| Argument | Symbol | Role |
+|---|---|---|
+| `precision_shape` | $\alpha_0$ | Shape of the precisions $s_l$ |
+| `lambda_mean` | $q_0$ | Mean of $\lambda$ |
+| `lambda_variance` | $Q_0$ | Variance of $\lambda$ |
+| `tau_shape` | $w_0$ | Shape of $\tau$ |
+| `tau_scale` | $W_0$ | Scale of $\tau$ |
+| `beta_shape` | $c_0$ | Shape of $\beta$ |
+| `beta_rate` | $C_0$ | Rate of $\beta$ |
+| `mass_shape` | $a_0$ | Shape of the precision $M$ of the Dirichlet process |
+| `mass_rate` | $b_0$ | Rate of $M$ |
 
 ---
 

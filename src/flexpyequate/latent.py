@@ -50,37 +50,62 @@ class LatentPrior:
     with :math:`s_l` the precision of component :math:`l`, the second argument of :math:`N` a
     variance, Gamma with shape and rate, and IG (inverse gamma) with shape and scale. The
     defaults are the values of the article; it gives :math:`C_0 = 2` with the model and
-    :math:`C_0 = 10` in its application, and 2 is used here.
+    :math:`C_0 = 10` in its application, and 2 is used here. The argument names are the
+    parameter that a prior belongs to, followed by the role of the hyperparameter:
+
+    =================== ================ ==========================
+    Argument            Symbol           Role
+    =================== ================ ==========================
+    ``precision_shape`` :math:`\alpha_0` shape of :math:`s_l`
+    ``lambda_mean``     :math:`q_0`      mean of :math:`\lambda`
+    ``lambda_variance`` :math:`Q_0`      variance of :math:`\lambda`
+    ``tau_shape``       :math:`w_0`      shape of :math:`\tau`
+    ``tau_scale``       :math:`W_0`      scale of :math:`\tau`
+    ``beta_shape``      :math:`c_0`      shape of :math:`\beta`
+    ``beta_rate``       :math:`C_0`      rate of :math:`\beta`
+    ``mass_shape``      :math:`a_0`      shape of :math:`M`
+    ``mass_rate``       :math:`b_0`      rate of :math:`M`
+    =================== ================ ==========================
 
     Parameters
     ----------
-    alpha0 : float, default 3.0
-        Shape :math:`\alpha_0` of the precisions.
-    q0, Q0 : float, default 0.0 and 49.0
-        Mean and variance of :math:`\lambda`.
-    w0, W0 : float, default 3.0 and 49.0
-        Shape and scale of :math:`\tau`.
-    c0, C0 : float, default 20.0 and 2.0
-        Shape and rate of :math:`\beta`.
-    a0, b0 : float, default 4.0 and 2.0
-        Shape and rate of the precision :math:`M` of the Dirichlet process.
+    precision_shape : float, default 3.0
+        Shape :math:`\alpha_0` of the precisions :math:`s_l` of the components.
+    lambda_mean, lambda_variance : float, default 0.0 and 49.0
+        Mean :math:`q_0` and variance :math:`Q_0` of :math:`\lambda`.
+    tau_shape, tau_scale : float, default 3.0 and 49.0
+        Shape :math:`w_0` and scale :math:`W_0` of :math:`\tau`.
+    beta_shape, beta_rate : float, default 20.0 and 2.0
+        Shape :math:`c_0` and rate :math:`C_0` of :math:`\beta`.
+    mass_shape, mass_rate : float, default 4.0 and 2.0
+        Shape :math:`a_0` and rate :math:`b_0` of the precision :math:`M` of the Dirichlet
+        process.
     """
 
-    alpha0: float = 3.0
-    q0: float = 0.0
-    Q0: float = 49.0
-    w0: float = 3.0
-    W0: float = 49.0
-    c0: float = 20.0
-    C0: float = 2.0
-    a0: float = 4.0
-    b0: float = 2.0
+    precision_shape: float = 3.0
+    lambda_mean: float = 0.0
+    lambda_variance: float = 49.0
+    tau_shape: float = 3.0
+    tau_scale: float = 49.0
+    beta_shape: float = 20.0
+    beta_rate: float = 2.0
+    mass_shape: float = 4.0
+    mass_rate: float = 2.0
 
     def __post_init__(self) -> None:
         """Validate the hyperparameters."""
-        if not (_is_number(self.q0) and np.isfinite(self.q0)):
-            raise SpecificationError("q0 must be a finite number.")
-        for name in ("alpha0", "Q0", "w0", "W0", "c0", "C0", "a0", "b0"):
+        if not (_is_number(self.lambda_mean) and np.isfinite(self.lambda_mean)):
+            raise SpecificationError("lambda_mean must be a finite number.")
+        for name in (
+            "precision_shape",
+            "lambda_variance",
+            "tau_shape",
+            "tau_scale",
+            "beta_shape",
+            "beta_rate",
+            "mass_shape",
+            "mass_rate",
+        ):
             value = getattr(self, name)
             if not (_is_number(value) and np.isfinite(value) and value > 0):
                 raise SpecificationError(f"{name} must be a positive finite number.")
@@ -98,7 +123,7 @@ def _precision_parameters(
     lam: float,
     tau: float,
     beta: float,
-    alpha0: float,
+    precision_shape: float,
 ) -> tuple[FloatArray, FloatArray]:
     r"""Shape and rate of the precision of a component, its mean integrated out.
 
@@ -109,7 +134,7 @@ def _precision_parameters(
 
     (a correction of the form printed in appendix G of Varas et al., 2020).
     """
-    shape = alpha0 + n / 2
+    shape = precision_shape + n / 2
     rate = beta + sum_of_squares / 2 + n * (mean - lam) ** 2 / (2 * (n * tau + 1))
     return shape, rate
 
@@ -135,8 +160,8 @@ def _tau_parameters(
 ) -> tuple[float, float]:
     """Shape and scale of the inverse gamma distribution of tau."""
     return (
-        prior.w0 + means.size / 2,
-        prior.W0 + float(np.sum(precisions * (means - lam) ** 2)) / 2,
+        prior.tau_shape + means.size / 2,
+        prior.tau_scale + float(np.sum(precisions * (means - lam) ** 2)) / 2,
     )
 
 
@@ -144,13 +169,17 @@ def _lambda_parameters(
     means: FloatArray, precisions: FloatArray, tau: float, prior: LatentPrior
 ) -> tuple[float, float]:
     """Mean and variance of lambda."""
-    variance = 1 / (float(np.sum(precisions)) / tau + 1 / prior.Q0)
-    return variance * (prior.q0 / prior.Q0 + float(np.sum(means * precisions)) / tau), variance
+    variance = 1 / (float(np.sum(precisions)) / tau + 1 / prior.lambda_variance)
+    return variance * (
+        prior.lambda_mean / prior.lambda_variance + float(np.sum(means * precisions)) / tau
+    ), variance
 
 
 def _beta_parameters(precisions: FloatArray, prior: LatentPrior) -> tuple[float, float]:
     """Shape and rate of beta."""
-    return prior.c0 + precisions.size * prior.alpha0, prior.C0 + float(np.sum(precisions))
+    return prior.beta_shape + precisions.size * prior.precision_shape, prior.beta_rate + float(
+        np.sum(precisions)
+    )
 
 
 def _mass_parameters(sticks: FloatArray, prior: LatentPrior) -> tuple[float, float]:
@@ -164,7 +193,7 @@ def _mass_parameters(sticks: FloatArray, prior: LatentPrior) -> tuple[float, flo
     :math:`V_k`).
     """
     remaining = np.maximum(1 - sticks[:-1], _SMALLEST)
-    return prior.a0 + sticks.size - 1, prior.b0 - float(np.sum(np.log(remaining)))
+    return prior.mass_shape + sticks.size - 1, prior.mass_rate - float(np.sum(np.log(remaining)))
 
 
 def _weights(sticks: FloatArray) -> FloatArray:
@@ -192,11 +221,11 @@ class _Chain:
         self.upper = thresholds[1:].copy()
         self.lower[0], self.upper[-1] = -np.inf, np.inf
         # Starting values: the parameters from the prior, Z at the midpoints of its intervals.
-        self.mass = rng.gamma(prior.a0) / prior.b0
-        self.beta = rng.gamma(prior.c0) / prior.C0
-        self.tau = prior.W0 / rng.gamma(prior.w0)
-        self.lam = prior.q0 + np.sqrt(prior.Q0) * rng.standard_normal()
-        self.precisions = rng.gamma(prior.alpha0, size=n_components) / self.beta
+        self.mass = rng.gamma(prior.mass_shape) / prior.mass_rate
+        self.beta = rng.gamma(prior.beta_shape) / prior.beta_rate
+        self.tau = prior.tau_scale / rng.gamma(prior.tau_shape)
+        self.lam = prior.lambda_mean + np.sqrt(prior.lambda_variance) * rng.standard_normal()
+        self.precisions = rng.gamma(prior.precision_shape, size=n_components) / self.beta
         self.means = self.lam + np.sqrt(self.tau / self.precisions) * rng.standard_normal(
             n_components
         )
@@ -257,7 +286,7 @@ class _Chain:
         self.weights = _weights(self.sticks)
         # Step 4: the precisions (means integrated out), then the means.
         shape, rate = _precision_parameters(
-            counts, means, sum_of_squares, self.lam, self.tau, self.beta, prior.alpha0
+            counts, means, sum_of_squares, self.lam, self.tau, self.beta, prior.precision_shape
         )
         self.precisions = np.maximum(rng.gamma(shape) / rate, _SMALLEST)
         location, variance = _mean_parameters(counts, means, self.precisions, self.lam, self.tau)
@@ -419,17 +448,28 @@ class LatentEquatingResult:
 
     Attributes
     ----------
-    table : pandas.DataFrame
-        One row per score of form X: ``score``; ``equated``, the score of form Y whose interval
-        holds most of the draws of the latent equated score (equation 19 of the article; ties
-        go to the lower score); ``latent_score``, the position :math:`\delta^*_h` of the score
-        on the latent scale; ``latent_equated``, the mean of the draws of
-        :math:`\varphi(\delta^*_h)`; ``see``, their standard deviation (latent scale);
-        ``see_score``, ``see`` in units of the scores of form Y (``see`` times the increment of
-        the scores over the width :math:`20 / (C + 1)` of a category); ``lower`` and
-        ``upper``, the highest posterior density interval of :math:`\varphi(\delta^*_h)`;
-        ``r_hat`` and ``effective_sample_size``, the convergence diagnostics of
-        :math:`\varphi(\delta^*_h)`.
+    scores : numpy.ndarray
+        The possible scores of form X.
+    equated : numpy.ndarray
+        For every score, the score of form Y whose interval holds most of the draws of the
+        latent equated score (equation 19 of the article; ties go to the lower score).
+    see : numpy.ndarray
+        The standard errors of equating in units of the scores of form Y: ``latent_see`` times
+        the increment of the scores over the width :math:`20 / (C + 1)` of a category. Not in
+        the article.
+    latent_scores : numpy.ndarray
+        The positions :math:`\delta^*_h` of the scores on the latent scale.
+    latent_equated : numpy.ndarray
+        The means of the draws of :math:`\varphi(\delta^*_h)` (latent scale). ``equated`` is
+        not this value on the score scale: it is the category that holds most of the draws.
+    latent_see : numpy.ndarray
+        The standard deviations of the draws (latent scale): the standard error of equating of
+        the article.
+    latent_lower, latent_upper : numpy.ndarray
+        The ends of the highest posterior density interval of :math:`\varphi(\delta^*_h)`
+        (latent scale).
+    r_hat, effective_sample_size : numpy.ndarray
+        The convergence diagnostics of :math:`\varphi(\delta^*_h)`. Not in the article.
     draws : numpy.ndarray of shape (n_chains, n_draws, n_scores)
         The draws of :math:`\varphi(\delta^*_h)`.
     x_probabilities, y_probabilities : numpy.ndarray of shape (n_scores,)
@@ -444,9 +484,26 @@ class LatentEquatingResult:
         Probability content of the highest posterior density interval.
     n_iterations, n_burn_in, thinning, n_chains : int
         Settings of the sampler.
+
+    Notes
+    -----
+    There is no ``transform()``: the model is defined for the possible scores (ordered
+    categories), and the article gives a value between two scores no position on the latent
+    scale. A name without a prefix is in units of the scores, as in the other results; the
+    quantities on the latent scale have the prefix ``latent_``. There is no interval in units of
+    the scores.
     """
 
-    table: pd.DataFrame
+    scores: FloatArray
+    equated: FloatArray
+    see: FloatArray = field(repr=False)
+    latent_scores: FloatArray = field(repr=False)
+    latent_equated: FloatArray = field(repr=False)
+    latent_see: FloatArray = field(repr=False)
+    latent_lower: FloatArray = field(repr=False)
+    latent_upper: FloatArray = field(repr=False)
+    r_hat: FloatArray = field(repr=False)
+    effective_sample_size: FloatArray = field(repr=False)
     draws: FloatArray = field(repr=False)
     x_probabilities: FloatArray = field(repr=False)
     y_probabilities: FloatArray = field(repr=False)
@@ -460,12 +517,35 @@ class LatentEquatingResult:
     thinning: int
     n_chains: int
 
+    @property
+    def table(self) -> pd.DataFrame:
+        """One row per score of form X.
+
+        Columns ``score``, ``equated``, ``see``, ``latent_score``, ``latent_equated``,
+        ``latent_see``, ``latent_lower``, ``latent_upper``, ``r_hat`` and
+        ``effective_sample_size``.
+        """
+        return pd.DataFrame(
+            {
+                "score": self.scores,
+                "equated": self.equated,
+                "see": self.see,
+                "latent_score": self.latent_scores,
+                "latent_equated": self.latent_equated,
+                "latent_see": self.latent_see,
+                "latent_lower": self.latent_lower,
+                "latent_upper": self.latent_upper,
+                "r_hat": self.r_hat,
+                "effective_sample_size": self.effective_sample_size,
+            }
+        )
+
     def __repr__(self) -> str:
         """Summarise the result."""
         return (
-            f"LatentEquatingResult(n_scores={len(self.table)}, position={self.position!r}, "
+            f"LatentEquatingResult(n_scores={self.scores.size}, position={self.position!r}, "
             f"n_chains={self.n_chains}, n_draws={self.draws.shape[1]} per chain, "
-            f"max_r_hat={np.nanmax(self.table['r_hat']):.3f})"
+            f"max_r_hat={np.nanmax(self.r_hat):.3f})"
         )
 
 
@@ -671,20 +751,6 @@ def latent_equate(
     see = np.std(pooled, axis=0, ddof=1)
     lower, upper = _highest_density_interval(pooled, float(credible_level))
     r_hat = _split_r_hat(draws)
-    table = pd.DataFrame(
-        {
-            "score": x.scores,
-            "equated": equated,
-            "latent_score": latent_scores,
-            "latent_equated": np.mean(pooled, axis=0),
-            "see": see,
-            "see_score": see * y.increment / ((_UPPER - _LOWER) / n_scores),
-            "lower": lower,
-            "upper": upper,
-            "r_hat": r_hat,
-            "effective_sample_size": _effective_sample_size(draws),
-        }
-    )
     if np.any(r_hat > _R_HAT_LIMIT):
         warnings.warn(
             f"The potential scale reduction factor is above {_R_HAT_LIMIT} at "
@@ -694,7 +760,16 @@ def latent_equate(
             stacklevel=2,
         )
     return LatentEquatingResult(
-        table=table,
+        scores=_freeze(x.scores.copy()),
+        equated=_freeze(equated.astype(np.float64)),
+        see=_freeze(see * y.increment / ((_UPPER - _LOWER) / n_scores)),
+        latent_scores=_freeze(np.array(latent_scores, dtype=np.float64)),
+        latent_equated=_freeze(np.mean(pooled, axis=0)),
+        latent_see=_freeze(see),
+        latent_lower=_freeze(lower),
+        latent_upper=_freeze(upper),
+        r_hat=_freeze(r_hat),
+        effective_sample_size=_freeze(_effective_sample_size(draws)),
         draws=_freeze(draws),
         x_probabilities=_freeze(x_probabilities),
         y_probabilities=_freeze(y_probabilities),

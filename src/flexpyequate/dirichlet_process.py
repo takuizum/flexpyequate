@@ -6,7 +6,7 @@ equipercentile equating function, computed by numerical integration (no sampling
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -272,11 +272,15 @@ class DirichletProcessEquatingResult:
 
     Attributes
     ----------
-    table : pandas.DataFrame
-        One row per possible score of form X: ``score``; ``equated``, the posterior mean of
-        :math:`e_Y(x) = F_Y^{-1}(F_X(x))` (the point estimate of Karabatsos & Walker, 2009);
-        ``median``, the posterior median; ``lower`` and ``upper``, the ends of the equal-tailed
-        credible interval. The median and the interval are not in the article.
+    scores : numpy.ndarray
+        The possible scores of form X.
+    equated : numpy.ndarray
+        The posterior means of :math:`e_Y(x) = F_Y^{-1}(F_X(x))` at the scores (the point
+        estimate of Karabatsos & Walker, 2009).
+    median : numpy.ndarray
+        The posterior medians. Not in the article.
+    lower, upper : numpy.ndarray
+        The ends of the equal-tailed credible interval. Not in the article.
     x, y : ScoreDistribution
         The two samples.
     precision_x, precision_y : float
@@ -287,7 +291,11 @@ class DirichletProcessEquatingResult:
         Probability content of the credible interval.
     """
 
-    table: pd.DataFrame
+    scores: FloatArray
+    equated: FloatArray
+    median: FloatArray = field(repr=False)
+    lower: FloatArray = field(repr=False)
+    upper: FloatArray = field(repr=False)
     x: ScoreDistribution
     y: ScoreDistribution
     precision_x: float
@@ -295,6 +303,69 @@ class DirichletProcessEquatingResult:
     base_x: BaseDistribution
     base_y: BaseDistribution
     credible_level: float
+
+    @property
+    def table(self) -> pd.DataFrame:
+        """One row per possible score of form X.
+
+        Columns ``score``, ``equated`` (posterior mean), ``median``, ``lower`` and ``upper``.
+        """
+        return pd.DataFrame(
+            {
+                "score": self.scores,
+                "equated": self.equated,
+                "median": self.median,
+                "lower": self.lower,
+                "upper": self.upper,
+            }
+        )
+
+    def transform(self, values: ArrayLike) -> FloatArray:
+        r"""Posterior mean of the equated score at arbitrary scores of form X.
+
+        The posterior of :math:`F_X(x)` is :math:`\mathrm{Beta}(a_X(x), b_X(x))` with
+        :math:`a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x)` at every real :math:`x`, so the
+        posterior mean of :math:`e_Y(x) = F_Y^{-1}(F_X(x))` is defined there, and at a possible
+        score it is ``equated``. Between two possible scores :math:`\hat F_X` is constant and
+        only the base distribution moves: this is not the interpolation by percentile ranks of
+        :meth:`flexpyequate.EquatingResult.transform`. The function jumps at the observed
+        scores of form X, and with small precisions it is nearly a step function.
+
+        Parameters
+        ----------
+        values : array_like
+            Scores of form X (any real numbers).
+
+        Returns
+        -------
+        numpy.ndarray
+            The posterior means, same shape as ``values``.
+
+        Raises
+        ------
+        SpecificationError
+            If a value is not finite, or if :math:`F_X` is 0 or 1 with probability 1 at a value
+            (:math:`a_X(x) = 0` or :math:`b_X(x) = 0`, for example outside the support of a
+            ``UniformMixtureBase`` beyond the observed scores).
+
+        Notes
+        -----
+        Every value takes one numerical integration (about 0.1 s).
+        """
+        points = np.asarray(values, dtype=np.float64)
+        if not np.all(np.isfinite(points)):
+            raise SpecificationError("The scores must be finite numbers.")
+        means, _ = _summaries(
+            self.x,
+            self.y,
+            self.precision_x,
+            self.precision_y,
+            self.base_x,
+            self.base_y,
+            points.ravel(),
+            self.credible_level,
+        )
+        return means.reshape(points.shape)
 
     def posterior_cdf(self, score: float, values: ArrayLike) -> FloatArray:
         r"""Posterior distribution function of the equated score of one score of form X.
@@ -338,7 +409,7 @@ class DirichletProcessEquatingResult:
         return (
             f"DirichletProcessEquatingResult(precision_x={self.precision_x:g}, "
             f"precision_y={self.precision_y:g}, base_x={type(self.base_x).__name__}, "
-            f"base_y={type(self.base_y).__name__}, n_scores={len(self.table)})"
+            f"base_y={type(self.base_y).__name__}, n_scores={self.scores.size})"
         )
 
 
@@ -390,6 +461,50 @@ def _posterior_mean(
     first, second = np.array([a_x]), np.array([b_x])
     survival = 1.0 - _probability_not_below(first, second, _x_points(first, second), a_y, b_y)
     return float(breaks[0] + (survival.reshape(points.shape) @ _PIECE_WEIGHTS) @ width[keep])
+
+
+def _summaries(
+    x: ScoreDistribution,
+    y: ScoreDistribution,
+    precision_x: float,
+    precision_y: float,
+    base_x: BaseDistribution,
+    base_y: BaseDistribution,
+    points: FloatArray,
+    credible_level: float,
+) -> tuple[FloatArray, FloatArray]:
+    """Posterior means and quantiles (break levels, then the two ends of the interval)."""
+    posterior_x = _posterior(x, float(precision_x), base_x)
+    posterior_y = _posterior(y, float(precision_y), base_y)
+    a_x, b_x = posterior_x.parameters(points)
+    if np.any(a_x <= 0) or np.any(b_x <= 0):
+        score = points[np.argmax((a_x <= 0) | (b_x <= 0))]
+        raise SpecificationError(
+            f"F_X({score:g}) is 0 or 1 with probability 1 (no observation and no prior "
+            "probability on one side of that score); the equating function is not defined "
+            "there."
+        )
+
+    base_lower, base_upper = base_y._range()
+    lower = min(base_lower, float(y.scores[0]))
+    upper = max(base_upper, float(y.scores[-1]))
+    tail = (1 - float(credible_level)) / 2
+    levels = np.concatenate([_LEVELS, [tail, 1 - tail]])
+    quantiles = _quantiles(a_x, b_x, posterior_y, levels, lower, upper)
+    fixed = np.concatenate([[lower, upper], y.scores, base_y._kinks()])
+    fixed = fixed[(fixed >= lower) & (fixed <= upper)]
+    means = np.array(
+        [
+            _posterior_mean(
+                float(a_x[row]),
+                float(b_x[row]),
+                posterior_y,
+                np.unique(np.concatenate([fixed, quantiles[row, : _LEVELS.size]])),
+            )
+            for row in range(points.size)
+        ]
+    )
+    return means, quantiles
 
 
 def dirichlet_process_equate(
@@ -487,47 +602,15 @@ def dirichlet_process_equate(
     if not (_is_number(credible_level) and 0 < credible_level < 1):
         raise SpecificationError("credible_level must be in (0, 1).")
 
-    posterior_x = _posterior(x, float(precision_x), base_x)
-    posterior_y = _posterior(y, float(precision_y), base_y)
-    a_x, b_x = posterior_x.parameters(x.scores)
-    if np.any(a_x <= 0) or np.any(b_x <= 0):
-        score = x.scores[np.argmax((a_x <= 0) | (b_x <= 0))]
-        raise SpecificationError(
-            f"F_X({score:g}) is 0 or 1 with probability 1 (no observation and no prior "
-            "probability on one side of that score); the equating function is not defined "
-            "there."
-        )
-
-    base_lower, base_upper = base_y._range()
-    lower = min(base_lower, float(y.scores[0]))
-    upper = max(base_upper, float(y.scores[-1]))
-    tail = (1 - float(credible_level)) / 2
-    levels = np.concatenate([_LEVELS, [tail, 1 - tail]])
-    quantiles = _quantiles(a_x, b_x, posterior_y, levels, lower, upper)
-    fixed = np.concatenate([[lower, upper], y.scores, base_y._kinks()])
-    fixed = fixed[(fixed >= lower) & (fixed <= upper)]
-    means = np.array(
-        [
-            _posterior_mean(
-                float(a_x[row]),
-                float(b_x[row]),
-                posterior_y,
-                np.unique(np.concatenate([fixed, quantiles[row, : _LEVELS.size]])),
-            )
-            for row in range(x.scores.size)
-        ]
-    )
-    table = pd.DataFrame(
-        {
-            "score": x.scores,
-            "equated": means,
-            "median": quantiles[:, _LEVELS.size // 2],
-            "lower": quantiles[:, -2],
-            "upper": quantiles[:, -1],
-        }
+    means, quantiles = _summaries(
+        x, y, float(precision_x), float(precision_y), base_x, base_y, x.scores, credible_level
     )
     return DirichletProcessEquatingResult(
-        table=table,
+        scores=_freeze(x.scores),
+        equated=_freeze(means),
+        median=_freeze(quantiles[:, _LEVELS.size // 2]),
+        lower=_freeze(quantiles[:, -2]),
+        upper=_freeze(quantiles[:, -1]),
         x=x,
         y=y,
         precision_x=float(precision_x),

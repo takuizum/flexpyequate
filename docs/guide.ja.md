@@ -883,12 +883,19 @@ idp = fe.dirichlet_process_equate(
 )
 idp.table  # score, equated（事後平均）, median, lower, upper
 idp.posterior_cdf(20.0, [18.0, 20.0, 22.0])  # Pr(得点 20 の等化後得点 <= 値 | データ)
+idp.scores, idp.equated  # 配列。ほかの結果と同じ
+idp.transform([20.0, 20.5])  # 任意の得点での事後平均
 ```
 
 `equated` は事後平均で、論文の点推定に当たる。事後中央値と等裾の信用区間（`credible_level`、既定 0.95）は
 追加したものである。乱数は使わない。等化後得点の事後分布関数 $\Pr(e_Y(x) \le y \mid \text{データ})$ を
 数値積分で計算し、`posterior_cdf()` がそれを返す。この関数は、フォーム Y の観測得点で跳び、そのあいだは
 連続である（連続の部分は基準分布から来る）。
+
+`transform()` は、フォーム X の任意の得点での事後平均を返す。とりうる得点では `equated` に一致する。
+とりうる得点のあいだでは、観測された分布関数は一定で、動くのは基準分布だけである。したがって、ほかの結果の
+ようなパーセンタイル順位による補間ではない。この関数は観測された得点で跳び、精度が小さいとほぼ階段関数になる。
+1 つの値につき 1 回の数値積分が要る（約 0.1 秒）。
 
 `NormalBase(mean, sd)` は正規分布。`UniformMixtureBase(scores, probabilities)` は、とりうる得点のそれぞれを、
 両側に増分の半分ずつの区間の上に一様に広げる。どちらにも `from_distribution()` があり、
@@ -929,21 +936,24 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore", errors.ConvergenceWarning)
     latent = fe.latent_equate(x, y, rng=1, n_iterations=300, n_burn_in=150, thinning=1, n_chains=2)
 
-latent.table[["score", "equated", "latent_equated", "see", "see_score", "lower", "upper"]]
+latent.table[["score", "equated", "see"]]  # 得点の単位
+latent.table[["latent_score", "latent_equated", "latent_see", "latent_lower", "latent_upper"]]
 latent.table[["r_hat", "effective_sample_size"]]  # 収束診断
 latent.x_probabilities  # フォーム X の得点の確率（当てはめ値）
 latent.draws.shape  # (連鎖, 連鎖ごとの抽出, 得点)
 
-fe.LatentPrior(C0=10.0)  # ほかのハイパーパラメータ: latent_equate(..., prior=...)
+latent.scores, latent.equated  # 配列。ほかの結果と同じ
+
+fe.LatentPrior(beta_rate=10.0)  # ほかのハイパーパラメータ: latent_equate(..., prior=...)
 ```
 
 | 列 | 意味 |
 |---|---|
 | `equated` | $\varphi$ の抽出がいちばん多く入る区間の、フォーム Y の得点。同数のときは小さいほうの得点 |
+| `see` | フォーム Y の得点の単位の、等化の標準誤差。`latent_see` を得点の単位に直した値（潜在尺度の上で、1 カテゴリの幅は $20 / (C + 1)$）。論文にはない列 |
 | `latent_score`, `latent_equated` | 潜在尺度の上での得点の位置と、そこでの $\varphi$ の抽出の平均 |
-| `see` | 抽出の標準偏差（潜在尺度） |
-| `see_score` | `see` をフォーム Y の得点の単位に直した値。潜在尺度の上で、1 カテゴリの幅は $20 / (C + 1)$。論文にはない列 |
-| `lower`, `upper` | $\varphi$ の最高事後密度区間（`credible_level`、既定 0.95） |
+| `latent_see` | 抽出の標準偏差（潜在尺度）。論文の等化の標準誤差 |
+| `latent_lower`, `latent_upper` | $\varphi$ の最高事後密度区間（潜在尺度。`credible_level`、既定 0.95） |
 | `r_hat`, `effective_sample_size` | 抽出の $\hat R$（連鎖を半分に分けて計算）と有効標本サイズ。論文にはない列 |
 
 - 2 つのフォームのとりうる得点の数は同じでなければならない。度数は整数でなければならない。
@@ -958,8 +968,15 @@ fe.LatentPrior(C0=10.0)  # ほかのハイパーパラメータ: latent_equate(.
 - 等化後得点は、得点について単調に増えるとは限らない。
 - サンプラーの 3 つのステップでは、論文の付録に印刷されている式ではなく、モデルの条件つき分布を使う
   （成分の平均の分散、成分の精度の更新、ディリクレ過程の精度の更新）。
-- `LatentPrior` がハイパーパラメータを持つ。既定は論文の値（論文は `C0` に 2 と 10 の 2 つの値を挙げており、
-  既定は 2）。
+- `LatentPrior` がハイパーパラメータを持つ。既定は論文の値（論文は $C_0$、引数では `beta_rate` に 2 と 10 の
+  2 つの値を挙げており、既定は 2）。引数と論文の記号の対応は[リファレンス](reference.ja.md#latentprior)にある。
+- 接頭辞のない列は、ほかの結果と同じく得点の単位の値である。潜在尺度の列は `latent_` で始まる。`equated` は
+  `latent_equated` を別の尺度で表したものではない。`equated` は抽出がいちばん多く入る区間の得点で、
+  `latent_equated` は抽出の平均である。得点の単位の区間はない。
+- 表の列は、どれも結果の配列としても読める（`latent.see`、`latent.r_hat` など。列 `latent_score` は
+  `latent_scores`）。`transform()` はない。モデルはとりうる得点について定義されていて、得点のあいだの値は
+  潜在尺度の上に位置を持たない。
+
 ## 11. 等化関数の評価
 
 ### 2 つの手法の差

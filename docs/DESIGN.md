@@ -1503,7 +1503,9 @@ result = fe.dirichlet_process_equate(
     base_y=fe.UniformMixtureBase.from_distribution(y),
     credible_level=0.95,
 )
+result.scores, result.equated  # the possible scores of X and the posterior means (§4.17)
 result.table  # score, equated (posterior mean), median, lower, upper
+result.transform([10.0, 10.5])  # posterior mean at any score (§4.17)
 result.posterior_cdf(score, values)  # H_x(y)
 ```
 
@@ -1559,7 +1561,7 @@ and $\mp 10$ in another; with $\mp 10$ the category probabilities do not sum to 
 $\mp 10$ are used only to place the scores on the latent scale. Tests with different numbers of
 categories are refused (`SpecificationError`; not treated in the article).
 **Decision** (implementation): $C_0 = 2$ by default; all hyperparameters can be changed
-(`LatentPrior`).
+(`LatentPrior`; its argument names are in §4.17).
 
 **Sampler** (appendix G; blocked Gibbs sampler of Ishwaran & James, 2001). With $n_l$ the number
 of observations in component $l$, $\bar z_l$ their mean and $SS_l$ their sum of squared
@@ -1618,9 +1620,13 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
   lower category. The standard deviation has divisor $T - 1$. The HPD interval is the shortest
   interval that holds the given share of the draws. The equated scores need not be monotone in
   the score.
-- The SEE is on the latent scale, where one category is $20 / (C + 1)$ wide. **Decision**
-  (owner, 2026-12-31): the result also has `see_score`, the SEE times the increment of the
-  scores of Y over $20 / (C + 1)$. This column is an extension that is not in the article.
+- The SEE of the article is on the latent scale, where one category is $20 / (C + 1)$ wide.
+  **Decision** (owner, 2026-12-31; it replaces the earlier decision of the same day, which
+  added a column `see_score` beside a latent `see`): the result has `see`, the SEE in units of
+  the scores of Y (the latent SEE times the increment of the scores of Y over $20 / (C + 1)$),
+  as `see` of the other results, and `latent_see`, the SEE of the article. `see` is an
+  extension that is not in the article. The names of the quantities on the two scales are in
+  §4.17.
 - **Decision** (owner, 2026-12-31): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
   `n_chains=3` by default (the article's simulation: 60,000, 30,000, 25 and 3; its settings for
   the application and its starting values are [not stated]). The default is smaller so that an
@@ -1637,8 +1643,9 @@ point estimate of the latent function is their mean, with a 95% HPD interval.
 
 ```python
 result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
-result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
-# r_hat, effective_sample_size
+result.scores, result.equated  # the possible scores of X and their equated scores (§4.17)
+result.table  # score, equated, see, latent_score, latent_equated, latent_see, latent_lower,
+# latent_upper, r_hat, effective_sample_size
 result.x_probabilities, result.y_probabilities  # posterior means of the category probabilities
 ```
 
@@ -1648,6 +1655,91 @@ reproducibility with the same seed (T12).
 
 Not covered: the model with covariates of González, Barrientos & Quintana (2015); different
 numbers of categories; designs other than equivalent groups; estimation of the thresholds.
+
+### 4.17 Names and result objects of the Bayesian nonparametric methods
+
+**Decision** (owner, 2026-12-31): two irregularities of the public API of §4.15 and §4.16 are
+removed before the first release that contains them, without a deprecation period (the two
+methods have not been released). The names and the shape below were proposed by the
+implementation and are **decided** (owner, 2026-12-31), with one change: the scale of `see`
+in `LatentEquatingResult` (below).
+
+**Names of the hyperparameters.** `LatentPrior` took the symbols of the article as argument
+names, and three pairs differed only in the case of a letter (`q0`/`Q0`, `w0`/`W0`, `c0`/`C0`),
+against PEP 8 and easy to mistype without an error. The new names are the parameter that the
+prior belongs to, followed by the role of the hyperparameter:
+
+| Argument | Symbol | Prior | Default |
+|---|---|---|---|
+| `precision_shape` | $\alpha_0$ | $s_l \sim \mathrm{Gamma}(\alpha_0, \beta)$, shape | 3 |
+| `lambda_mean` | $q_0$ | $\lambda \sim N(q_0, Q_0)$, mean | 0 |
+| `lambda_variance` | $Q_0$ | variance | 49 |
+| `tau_shape` | $w_0$ | $\tau \sim \mathrm{IG}(w_0, W_0)$, shape | 3 |
+| `tau_scale` | $W_0$ | scale | 49 |
+| `beta_shape` | $c_0$ | $\beta \sim \mathrm{Gamma}(c_0, C_0)$, shape | 20 |
+| `beta_rate` | $C_0$ | rate | 2 |
+| `mass_shape` | $a_0$ | $M \sim \mathrm{Gamma}(a_0, b_0)$, shape | 4 |
+| `mass_rate` | $b_0$ | rate | 2 |
+
+The old names are not kept. The table is repeated in the docstring of `LatentPrior` and in the
+reference.
+
+**Shape of the results.** `EquatingResult`, `KernelEquatingResult` and
+`CompositeEquatingResult` have the fields `scores` and `equated`, the method `transform()` and
+the property `table`; the two results of §4.15 and §4.16 had only a field `table`. They get the
+same members where the model defines them:
+
+- `DirichletProcessEquatingResult`: fields `scores`, `equated` (the posterior mean, the point
+  estimate of the article), `median`, `lower`, `upper`; `table` is a property built from them,
+  with the same columns as before. `transform(values)` returns the posterior mean of
+  $e_Y(x) = F_Y^{-1}(F_X(x))$ at any real $x$: the posterior of $F_X(x)$ is
+  $\mathrm{Beta}(a_X(x), b_X(x))$ with $a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x)$ at every real
+  $x$ (§4.15), so the function is defined by the model and at a possible score it equals
+  `equated`. [inference] Between two possible scores $\hat F_X$ is constant and only $G_{0X}$
+  moves, so the function is not the interpolation by percentile ranks of `EquatingResult`: it
+  jumps at the observed scores of X and with a small precision it is nearly a step function.
+  Outside the range of the scores it follows the base distribution; where
+  $a_X(x) = 0$ or $b_X(x) = 0$ (for example below the support of a `UniformMixtureBase`) it is
+  not defined and `SpecificationError` is raised. Every value costs one numerical integration
+  (about 0.1 s).
+- `LatentEquatingResult`: fields `scores`, `equated` (equation 19) and one field per column of
+  the table; `table` is a property. **No `transform()`** (decided): the model is defined for
+  the ordered categories, a value between two possible scores has no position on the latent
+  scale in the article ([not stated]), and equation 19 returns a score of form Y, not a value
+  between scores. A `transform()` that accepts only the possible scores of X and looks
+  `equated` up was considered and is not added.
+- **Scales in `LatentEquatingResult`** (decision of the owner, 2026-12-31). A name without a
+  prefix is in units of the scores, as in the other results; a quantity on the latent scale
+  has the prefix `latent_`:
+
+  | Field (column of `table`) | Scale | Meaning |
+  |---|---|---|
+  | `scores` (`score`) | score | Possible scores of X |
+  | `equated` | score | Equation 19 |
+  | `see` | score | `latent_see` times the increment of the scores of Y over $20 / (C + 1)$; not in the article |
+  | `latent_scores` (`latent_score`) | latent | $\delta^*_h$ |
+  | `latent_equated` | latent | Mean of the draws of $\varphi(\delta^*_h)$ |
+  | `latent_see` | latent | Standard deviation of the draws: the SEE of the article |
+  | `latent_lower`, `latent_upper` | latent | HPD interval of $\varphi(\delta^*_h)$ |
+  | `r_hat`, `effective_sample_size` | none | Diagnostics of the draws; not in the article |
+
+  The earlier names `see` (latent), `see_score`, `lower` and `upper` are not kept (the method
+  has not been released). No interval in units of the scores is added. [inference] Two could
+  be written down, and neither is in the article: the interval of the scores of Y that
+  equation 19 assigns to the single draws, which is a set of discrete scores; and the latent interval passed through the linear map that
+  `see` uses, which presents an interval between scores although the model gives a value
+  between two scores no meaning. The article reports its intervals on the latent scale.
+  `equated` and `latent_equated` are not the same quantity on two scales: `equated` is the
+  category that holds most of the draws (equation 19), `latent_equated` the mean of the draws;
+  the names follow the rule of the prefix, and the difference is stated in the docstring and
+  the reference.
+- Not changed (decided; what follows is a possibility, not a plan): `average_equatings()`, `compose_equatings()` and
+  `population_invariance()` accept `EquatingResult`, `KernelEquatingResult` and (the first two)
+  `CompositeEquatingResult`. `DirichletProcessEquatingResult` could be accepted by all three,
+  since they need only `scores`, `equated`, `transform()` and the two score distributions;
+  `LatentEquatingResult` could be accepted only where the possible scores are used (an average
+  or the population invariance at the possible scores, not a link in the middle of a chain).
+  The standard error of a difference and the bootstrap do not apply to either.
 
 ## 5. Public API sketch
 

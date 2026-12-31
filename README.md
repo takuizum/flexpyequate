@@ -222,7 +222,7 @@ idp = fe.dirichlet_process_equate(
 )
 idp.table  # score, equated (posterior mean), median, lower, upper
 latent = fe.latent_equate(x, y, rng=1)  # Gibbs sampler; x and y with equally many scores
-latent.table  # score, equated, latent_equated, see, see_score, lower, upper, r_hat, ...
+latent.table  # score, equated, see, latent_equated, latent_see, latent_lower, latent_upper, ...
 ```
 
 ## Notes on agreement with R

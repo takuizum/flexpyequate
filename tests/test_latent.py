@@ -55,7 +55,7 @@ def _joint_mean_precision(mean: np.ndarray, precision: np.ndarray) -> np.ndarray
     """Unnormalised density of (mu, s) of one component given its observations."""
     log_density = (
         norm.logpdf(mean, LAM, np.sqrt(TAU / precision))
-        + gamma.logpdf(precision, PRIOR.alpha0, scale=1 / BETA)
+        + gamma.logpdf(precision, PRIOR.precision_shape, scale=1 / BETA)
         + sum(norm.logpdf(z, mean, 1 / np.sqrt(precision)) for z in Z)
     )
     return np.asarray(np.exp(log_density - log_density.max()))
@@ -69,11 +69,11 @@ def test_precision_of_a_component_against_numerical_integration() -> None:
     n, z_bar = float(Z.size), float(Z.mean())
     sum_of_squares = float(np.sum((Z - z_bar) ** 2))
     arrays = (np.array([n]), np.array([z_bar]), np.array([sum_of_squares]))
-    shape, rate = _precision_parameters(*arrays, LAM, TAU, BETA, PRIOR.alpha0)
+    shape, rate = _precision_parameters(*arrays, LAM, TAU, BETA, PRIOR.precision_shape)
     corrected = gamma.cdf(precision, shape[0], scale=1 / rate[0])
     assert _cdf_distance(precision, marginal, corrected) < 2e-4
     # The form printed in the article is not this distribution.
-    printed_shape = (n + 1) / 2 + PRIOR.alpha0
+    printed_shape = (n + 1) / 2 + PRIOR.precision_shape
     printed_rate = BETA + sum_of_squares / 2 + n / (n + 1) * (z_bar - LAM) ** 2 / 2
     printed = gamma.cdf(precision, printed_shape, scale=1 / printed_rate)
     assert _cdf_distance(precision, marginal, printed) > 0.05
@@ -93,8 +93,8 @@ def test_mean_of_a_component_against_numerical_normalisation() -> None:
 
 def test_an_empty_component_is_drawn_from_the_prior() -> None:
     zero = np.array([0.0])
-    shape, rate = _precision_parameters(zero, zero, zero, LAM, TAU, BETA, PRIOR.alpha0)
-    assert (shape[0], rate[0]) == (PRIOR.alpha0, BETA)
+    shape, rate = _precision_parameters(zero, zero, zero, LAM, TAU, BETA, PRIOR.precision_shape)
+    assert (shape[0], rate[0]) == (PRIOR.precision_shape, BETA)
     location, variance = _mean_parameters(zero, zero, np.array([0.8]), LAM, TAU)
     assert location[0] == pytest.approx(LAM)
     assert variance[0] == pytest.approx(TAU / 0.8)
@@ -107,7 +107,7 @@ PRECISIONS = np.array([0.4, 1.5, 0.2, 3.0])
 def test_tau_lambda_and_beta_against_numerical_normalisation() -> None:
     tau = np.linspace(0.05, 400.0, 400_000)
     density = np.exp(
-        invgamma.logpdf(tau, PRIOR.w0, scale=PRIOR.W0)
+        invgamma.logpdf(tau, PRIOR.tau_shape, scale=PRIOR.tau_scale)
         + sum(norm.logpdf(m, LAM, np.sqrt(tau / s)) for m, s in zip(MEANS, PRECISIONS, strict=True))
     )
     shape, scale = _tau_parameters(MEANS, PRECISIONS, LAM, PRIOR)
@@ -115,15 +115,15 @@ def test_tau_lambda_and_beta_against_numerical_normalisation() -> None:
 
     lam = np.linspace(-15.0, 15.0, 6001)
     density = np.exp(
-        norm.logpdf(lam, PRIOR.q0, np.sqrt(PRIOR.Q0))
+        norm.logpdf(lam, PRIOR.lambda_mean, np.sqrt(PRIOR.lambda_variance))
         + sum(norm.logpdf(m, lam, np.sqrt(TAU / s)) for m, s in zip(MEANS, PRECISIONS, strict=True))
     )
     location, variance = _lambda_parameters(MEANS, PRECISIONS, TAU, PRIOR)
     assert _cdf_distance(lam, density, norm.cdf(lam, location, np.sqrt(variance))) < 1e-5
 
     beta = np.linspace(1e-3, 40.0, 40_000)
-    log_density = gamma.logpdf(beta, PRIOR.c0, scale=1 / PRIOR.C0) + sum(
-        gamma.logpdf(s, PRIOR.alpha0, scale=1 / beta) for s in PRECISIONS
+    log_density = gamma.logpdf(beta, PRIOR.beta_shape, scale=1 / PRIOR.beta_rate) + sum(
+        gamma.logpdf(s, PRIOR.precision_shape, scale=1 / beta) for s in PRECISIONS
     )
     shape, rate = _beta_parameters(PRECISIONS, PRIOR)
     reference = gamma.cdf(beta, shape, scale=1 / rate)
@@ -133,15 +133,15 @@ def test_tau_lambda_and_beta_against_numerical_normalisation() -> None:
 def test_mass_and_sticks_against_numerical_normalisation() -> None:
     sticks = np.array([0.35, 0.6, 0.1, 1.0])
     mass = np.linspace(1e-4, 30.0, 60_000)
-    log_density = gamma.logpdf(mass, PRIOR.a0, scale=1 / PRIOR.b0) + sum(
+    log_density = gamma.logpdf(mass, PRIOR.mass_shape, scale=1 / PRIOR.mass_rate) + sum(
         beta_distribution.logpdf(v, 1.0, mass) for v in sticks[:-1]
     )
     density = np.exp(log_density - log_density.max())
     shape, rate = _mass_parameters(sticks, PRIOR)
-    assert shape == PRIOR.a0 + 3
+    assert shape == PRIOR.mass_shape + 3
     assert _cdf_distance(mass, density, gamma.cdf(mass, shape, scale=1 / rate)) < 1e-5
     # The article prints the weights p_k in the rate.
-    printed_rate = PRIOR.b0 - np.sum(np.log(1 - _weights(sticks)[:-1]))
+    printed_rate = PRIOR.mass_rate - np.sum(np.log(1 - _weights(sticks)[:-1]))
     assert _cdf_distance(mass, density, gamma.cdf(mass, shape, scale=1 / printed_rate)) > 0.05
 
     # Stick k given the labels: Beta(1 + n_k, M + sum of the later counts).
@@ -202,14 +202,14 @@ def test_joint_distribution_test_of_the_sampler() -> None:
             np.log(chain.precisions[1]),
             chain.sticks[0] < 0.5,
         )
-    stick_below_half = 1 - (PRIOR.b0 / (PRIOR.b0 + np.log(2))) ** PRIOR.a0
+    stick_below_half = 1 - (PRIOR.mass_rate / (PRIOR.mass_rate + np.log(2))) ** PRIOR.mass_shape
     expected = np.array(
         [
-            PRIOR.a0 / PRIOR.b0,
-            PRIOR.c0 / PRIOR.C0,
-            PRIOR.q0,
-            np.log(PRIOR.W0) - digamma(PRIOR.w0),
-            digamma(PRIOR.alpha0) - (digamma(PRIOR.c0) - np.log(PRIOR.C0)),
+            PRIOR.mass_shape / PRIOR.mass_rate,
+            PRIOR.beta_shape / PRIOR.beta_rate,
+            PRIOR.lambda_mean,
+            np.log(PRIOR.tau_scale) - digamma(PRIOR.tau_shape),
+            digamma(PRIOR.precision_shape) - (digamma(PRIOR.beta_shape) - np.log(PRIOR.beta_rate)),
             stick_below_half,
         ]
     )
@@ -217,9 +217,15 @@ def test_joint_distribution_test_of_the_sampler() -> None:
     standard_error = batches.std(axis=0, ddof=1) / np.sqrt(batches.shape[0])
     z_scores = (record.mean(axis=0) - expected) / standard_error
     assert np.all(np.abs(z_scores) < 4.0), z_scores
-    variances = np.array([PRIOR.a0 / PRIOR.b0**2, PRIOR.c0 / PRIOR.C0**2, PRIOR.Q0])
+    variances = np.array(
+        [
+            PRIOR.mass_shape / PRIOR.mass_rate**2,
+            PRIOR.beta_shape / PRIOR.beta_rate**2,
+            PRIOR.lambda_variance,
+        ]
+    )
     np.testing.assert_allclose(record[:, :3].var(axis=0), variances, rtol=0.15)
-    assert record[:, 3].var() == pytest.approx(float(polygamma(1, PRIOR.w0)), rel=0.15)
+    assert record[:, 3].var() == pytest.approx(float(polygamma(1, PRIOR.tau_shape)), rel=0.15)
 
 
 # --- from the draws to the equated scores ----------------------------------------------------
@@ -333,9 +339,11 @@ def test_latent_equating_function_is_recovered(recovery: LatentEquatingResult) -
     )
     inside = slice(1, -1)  # the two end scores have little information
     error = (table["latent_equated"].to_numpy() - truth)[inside]
-    assert np.max(np.abs(error) / table["see"].to_numpy()[inside]) < 4.0
+    assert np.max(np.abs(error) / table["latent_see"].to_numpy()[inside]) < 4.0
     assert np.max(np.abs(error)) < 0.8
-    covered = (table["lower"].to_numpy() <= truth) & (truth <= table["upper"].to_numpy())
+    covered = (table["latent_lower"].to_numpy() <= truth) & (
+        truth <= table["latent_upper"].to_numpy()
+    )
     assert covered[inside].mean() >= 0.7
     # Equation 19 with the true function.
     expected = Y_BIMODAL.scores[np.searchsorted(_thresholds(N_CATEGORIES)[1:-1], truth)]
@@ -349,15 +357,19 @@ def test_the_table_is_consistent_with_the_draws(recovery: LatentEquatingResult) 
     assert draws.shape == (2, 400, N_CATEGORIES)
     pooled = draws.reshape(-1, N_CATEGORIES)
     np.testing.assert_allclose(table["latent_equated"], pooled.mean(axis=0))
-    np.testing.assert_allclose(table["see"], pooled.std(axis=0, ddof=1))
-    np.testing.assert_allclose(table["see_score"], table["see"] * 1.0 / (20 / N_CATEGORIES))
+    np.testing.assert_allclose(table["latent_see"], pooled.std(axis=0, ddof=1))
+    # In units of the scores (increment 1): one category is 20 / (C + 1) wide on the latent scale.
+    np.testing.assert_allclose(table["see"], table["latent_see"] * 1.0 / (20 / N_CATEGORIES))
     thresholds = _thresholds(N_CATEGORIES)
     np.testing.assert_allclose(table["latent_score"], (thresholds[:-1] + thresholds[1:]) / 2)
     inner = thresholds[1:-1]
     for h in range(N_CATEGORIES):
         counts = np.bincount(np.searchsorted(inner, pooled[:, h]), minlength=N_CATEGORIES)
         assert table["equated"][h] == Y_BIMODAL.scores[np.argmax(counts)]
-        share = np.mean((pooled[:, h] >= table["lower"][h]) & (pooled[:, h] <= table["upper"][h]))
+        inside = (pooled[:, h] >= table["latent_lower"][h]) & (
+            pooled[:, h] <= table["latent_upper"][h]
+        )
+        share = np.mean(inside)
         assert share == pytest.approx(0.95, abs=0.005)
     assert "max_r_hat" in repr(recovery)
     assert not draws.flags.writeable
@@ -388,7 +400,8 @@ def test_scores_of_form_y_on_another_scale(same_data: LatentEquatingResult) -> N
     result = _quiet(Y_BIMODAL, scaled, rng=8, **SETTINGS)
     np.testing.assert_allclose(result.draws, same_data.draws)
     np.testing.assert_allclose(result.table["equated"], 10 + 2.5 * same_data.table["equated"])
-    np.testing.assert_allclose(result.table["see_score"], 2.5 * same_data.table["see_score"])
+    np.testing.assert_allclose(result.table["see"], 2.5 * same_data.table["see"])
+    np.testing.assert_allclose(result.table["latent_see"], same_data.table["latent_see"])
 
 
 def test_the_same_seed_gives_the_same_result() -> None:
@@ -414,8 +427,10 @@ def test_other_hyperparameters_are_used() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         default = latent_equate(X_NORMAL, Y_BIMODAL, rng=5, **small)
-        other = latent_equate(X_NORMAL, Y_BIMODAL, rng=5, prior=LatentPrior(C0=10.0), **small)
-    assert other.prior.C0 == 10.0 and default.prior == LatentPrior()
+        other = latent_equate(
+            X_NORMAL, Y_BIMODAL, rng=5, prior=LatentPrior(beta_rate=10.0), **small
+        )
+    assert other.prior.beta_rate == 10.0 and default.prior == LatentPrior()
     assert not np.allclose(default.draws, other.draws)
 
 
@@ -457,9 +472,65 @@ def test_arguments_are_checked() -> None:
 
 
 def test_hyperparameters_are_checked() -> None:
-    for changes in ({"alpha0": 0.0}, {"Q0": -1.0}, {"q0": float("nan")}, {"b0": "2"}, {"C0": True}):
+    for changes in (
+        {"precision_shape": 0.0},
+        {"lambda_variance": -1.0},
+        {"lambda_mean": float("nan")},
+        {"mass_rate": "2"},
+        {"beta_rate": True},
+    ):
         with pytest.raises(SpecificationError):
             LatentPrior(**cast(Any, changes))
     prior = LatentPrior()
-    assert (prior.alpha0, prior.q0, prior.Q0, prior.w0, prior.W0) == (3.0, 0.0, 49.0, 3.0, 49.0)
-    assert (prior.c0, prior.C0, prior.a0, prior.b0) == (20.0, 2.0, 4.0, 2.0)
+    assert (
+        prior.precision_shape,
+        prior.lambda_mean,
+        prior.lambda_variance,
+        prior.tau_shape,
+        prior.tau_scale,
+    ) == (3.0, 0.0, 49.0, 3.0, 49.0)
+    assert (prior.beta_shape, prior.beta_rate, prior.mass_shape, prior.mass_rate) == (
+        20.0,
+        2.0,
+        4.0,
+        2.0,
+    )
+
+
+# --- shape of the result ---------------------------------------------------------------------
+
+
+def test_result_has_scores_equated_and_a_table(recovery: LatentEquatingResult) -> None:
+    table = recovery.table
+    assert list(table.columns) == [
+        "score",
+        "equated",
+        "see",
+        "latent_score",
+        "latent_equated",
+        "latent_see",
+        "latent_lower",
+        "latent_upper",
+        "r_hat",
+        "effective_sample_size",
+    ]
+    np.testing.assert_array_equal(recovery.scores, X_NORMAL.scores)
+    np.testing.assert_array_equal(recovery.latent_scores, table["latent_score"])
+    for name in table.columns[1:]:
+        if name == "latent_score":
+            continue
+        values = getattr(recovery, name)
+        np.testing.assert_array_equal(values, table[name])
+        assert not values.flags.writeable
+    assert set(recovery.equated) <= set(Y_BIMODAL.scores)
+    table.loc[0, "equated"] = -99.0  # the table is a copy
+    assert recovery.equated[0] != -99.0
+    assert not hasattr(recovery, "transform")
+    for old in ("see_score", "lower", "upper"):
+        assert not hasattr(recovery, old) and old not in table.columns
+
+
+def test_names_of_the_article_are_not_arguments_of_the_prior() -> None:
+    for name in ("alpha0", "q0", "Q0", "w0", "W0", "c0", "C0", "a0", "b0"):
+        with pytest.raises(TypeError):
+            LatentPrior(**cast(Any, {name: 1.0}))

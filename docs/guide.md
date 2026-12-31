@@ -931,6 +931,8 @@ idp = fe.dirichlet_process_equate(
 )
 idp.table  # score, equated (posterior mean), median, lower, upper
 idp.posterior_cdf(20.0, [18.0, 20.0, 22.0])  # Pr(equated score of 20 <= value | data)
+idp.scores, idp.equated  # arrays, as in the other results
+idp.transform([20.0, 20.5])  # posterior mean at any score
 ```
 
 `equated` is the posterior mean, the point estimate of the article. The posterior median and
@@ -939,6 +941,12 @@ numbers are drawn: the posterior distribution function of the equated score,
 $\Pr(e_Y(x) \le y \mid \text{data})$, is computed by numerical integration, and
 `posterior_cdf()` returns it. It has a jump at every observed score of form Y and is continuous
 in between, where the base distribution contributes.
+
+`transform()` returns the posterior mean at any score of form X; at a possible score it is
+`equated`. Between two possible scores the observed distribution function is constant and only
+the base distribution moves, so this is not the interpolation by percentile ranks of the other
+results: the function jumps at the observed scores, and with small precisions it is nearly a
+step function. Every value takes one numerical integration (about 0.1 s).
 
 `NormalBase(mean, sd)` is a normal distribution. `UniformMixtureBase(scores, probabilities)`
 spreads each possible score uniformly over the interval of half an increment on either side;
@@ -984,21 +992,24 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore", errors.ConvergenceWarning)
     latent = fe.latent_equate(x, y, rng=1, n_iterations=300, n_burn_in=150, thinning=1, n_chains=2)
 
-latent.table[["score", "equated", "latent_equated", "see", "see_score", "lower", "upper"]]
+latent.table[["score", "equated", "see"]]  # in units of the scores
+latent.table[["latent_score", "latent_equated", "latent_see", "latent_lower", "latent_upper"]]
 latent.table[["r_hat", "effective_sample_size"]]  # convergence diagnostics
 latent.x_probabilities  # fitted probabilities of the scores of form X
 latent.draws.shape  # (chains, draws per chain, scores)
 
-fe.LatentPrior(C0=10.0)  # other hyperparameters: latent_equate(..., prior=...)
+latent.scores, latent.equated  # arrays, as in the other results
+
+fe.LatentPrior(beta_rate=10.0)  # other hyperparameters: latent_equate(..., prior=...)
 ```
 
 | Column | Meaning |
 |---|---|
 | `equated` | The score of form Y whose interval holds most of the draws of $\varphi$; ties go to the lower score |
+| `see` | Standard error of equating in units of the scores of form Y: `latent_see` rescaled (one category is $20 / (C + 1)$ wide on the latent scale). Not in the article |
 | `latent_score`, `latent_equated` | Position of the score on the latent scale, and the mean of the draws of $\varphi$ there |
-| `see` | Standard deviation of the draws, on the latent scale |
-| `see_score` | `see` in units of the scores of form Y: one category is $20 / (C + 1)$ wide on the latent scale. Not in the article |
-| `lower`, `upper` | Highest posterior density interval of $\varphi$ (`credible_level`, default 0.95) |
+| `latent_see` | Standard deviation of the draws, on the latent scale: the standard error of equating of the article |
+| `latent_lower`, `latent_upper` | Highest posterior density interval of $\varphi$, on the latent scale (`credible_level`, default 0.95) |
 | `r_hat`, `effective_sample_size` | Potential scale reduction factor (split chains) and effective sample size of the draws. Not in the article |
 
 - The two forms must have the same number of possible scores, and the frequencies must be
@@ -1018,7 +1029,17 @@ fe.LatentPrior(C0=10.0)  # other hyperparameters: latent_equate(..., prior=...)
   of the article prints other formulas (the variance of a component mean, the update of a
   component precision, the update of the precision of the Dirichlet process).
 - `LatentPrior` holds the hyperparameters; its defaults are the values of the article (which
-  gives two values for `C0`, 2 and 10; the default is 2).
+  gives two values for $C_0$, the argument `beta_rate`: 2 and 10; the default is 2). The
+  [reference](reference.md#latentprior) lists the arguments with the symbols of the article.
+- A column without a prefix is in units of the scores, as in the other results; the columns
+  on the latent scale begin with `latent_`. `equated` is not `latent_equated` on another
+  scale: it is the score whose interval holds most of the draws, and `latent_equated` is their
+  mean. There is no interval in units of the scores.
+- Every column of the table is also an array of the result (`latent.see`, `latent.r_hat`, ...;
+  the column `latent_score` is `latent_scores`). There is no `transform()`: the model is
+  defined for the possible scores, and a value between two scores has no position on the latent
+  scale.
+
 ## 11. Evaluating equating functions
 
 ### The difference between two methods

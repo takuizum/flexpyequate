@@ -354,3 +354,68 @@ def test_a_degenerate_distribution_function_of_form_x_is_refused() -> None:
     assert "NormalBase" in repr(result)
     with pytest.raises(SpecificationError, match="finite"):
         result.posterior_cdf(float("nan"), [1.0])
+
+
+# --- shape of the result ---------------------------------------------------------------------
+
+
+def test_result_has_the_members_of_the_other_results() -> None:
+    result = _fit()
+    table = result.table
+    assert list(table.columns) == ["score", "equated", "median", "lower", "upper"]
+    np.testing.assert_array_equal(result.scores, X.scores)
+    for name in ("equated", "median", "lower", "upper"):
+        values = getattr(result, name)
+        np.testing.assert_array_equal(values, table[name])
+        assert not values.flags.writeable
+    table.loc[0, "equated"] = -99.0  # the table is a copy
+    assert result.equated[0] != -99.0
+
+
+def test_transform_at_the_possible_scores_is_the_equated_score() -> None:
+    result = _fit()
+    rows = [0, 4, 10]
+    np.testing.assert_allclose(result.transform(X.scores[rows]), result.equated[rows], atol=1e-12)
+    assert result.transform(3.0).shape == ()
+    assert result.transform([[3.0, 4.0]]).shape == (1, 2)
+
+
+def test_transform_between_scores_is_the_posterior_mean() -> None:
+    # At any real score the posterior of F_X is a beta distribution, and the function is the
+    # integral of the survival function of the equated score.
+    result = _fit()
+    grid = np.linspace(-10.0, 22.0, 64_001)
+    for score in (2.5, 6.25, 11.0, -1.0):
+        survival = 1.0 - result.posterior_cdf(score, grid)
+        mean = grid[0] + np.sum((survival[1:] + survival[:-1]) / 2 * np.diff(grid))
+        assert float(result.transform(score)) == pytest.approx(mean, abs=2e-3)
+    values = result.transform(np.linspace(-2.0, 12.0, 29))
+    assert np.all(np.diff(values) >= -1e-9)
+
+
+def test_transform_jumps_at_an_observed_score_with_a_small_precision() -> None:
+    # Between two scores only the base distribution moves: with a small precision the function
+    # is nearly flat there, and the jump is at the score.
+    result = dirichlet_process_equate(
+        X,
+        Y,
+        precision_x=1e-3,
+        precision_y=1e-3,
+        base_x=NormalBase(4.0, 3.0),
+        base_y=NormalBase(5.0, 3.0),
+    )
+    inside = result.transform([4.01, 4.99])
+    across = result.transform([4.99, 5.0])
+    assert abs(inside[1] - inside[0]) < 1e-3
+    assert across[1] - across[0] > 0.1
+
+
+def test_transform_is_refused_where_the_function_is_not_defined() -> None:
+    base = UniformMixtureBase.from_distribution(X)
+    result = dirichlet_process_equate(
+        X, Y, precision_x=2.0, precision_y=2.0, base_x=base, base_y=NormalBase(5.0, 3.0)
+    )
+    with pytest.raises(SpecificationError, match="not defined"):
+        result.transform([float(X.scores[0]) - 1.0])
+    with pytest.raises(SpecificationError, match="finite"):
+        result.transform([float("inf")])

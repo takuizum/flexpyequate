@@ -1203,7 +1203,11 @@ $y_{\min} + \int [1 - H_x(y)]\, dy$、分位点は $\inf\{y : H_x(y) \ge p\}$ �
 
 | 属性 | 型 | 説明 |
 |---|---|---|
-| `table` | `pandas.DataFrame` | フォーム X のとりうる得点ごとに 1 行。`score`、`equated`（等化後得点の事後平均）、`median`（事後中央値）、`lower` と `upper`（等裾の信用区間の両端） |
+| `scores` | `numpy.ndarray` | フォーム X のとりうる得点 |
+| `equated` | `numpy.ndarray` | 等化後得点の事後平均（論文の点推定） |
+| `median` | `numpy.ndarray` | 事後中央値。論文にはない |
+| `lower`, `upper` | `numpy.ndarray` | 等裾の信用区間の両端。論文にはない |
+| `table` | `pandas.DataFrame`（プロパティ） | フォーム X のとりうる得点ごとに 1 行。`score`、`equated`、`median`、`lower`、`upper` |
 | `x`, `y` | `ScoreDistribution` | 2 つの標本 |
 | `precision_x`, `precision_y` | float | 精度 |
 | `base_x`, `base_y` | `NormalBase` または `UniformMixtureBase` | 基準分布 |
@@ -1211,6 +1215,7 @@ $y_{\min} + \int [1 - H_x(y)]\, dy$、分位点は $\inf\{y : H_x(y) \ge p\}$ �
 
 | メソッド | 戻り値 | 説明 |
 |---|---|---|
+| `transform(values)` | `numpy.ndarray` | フォーム X の任意の得点（実数）での等化後得点の事後平均。とりうる得点では `equated` に一致する。とりうる得点のあいだで動くのは基準分布だけなので、この関数は観測された得点で跳び、パーセンタイル順位による補間ではない。$F_X$ が確実に 0 か 1 になるところでは `SpecificationError`。1 つの値につき 1 回の数値積分 |
 | `posterior_cdf(score, values)` | `numpy.ndarray` | $H_x(y)$: `score`（任意の実数）の等化後得点が `values` の各値以下である事後確率 |
 
 ### `NormalBase`
@@ -1307,7 +1312,10 @@ $$
 
 | 属性 | 型 | 説明 |
 |---|---|---|
-| `table` | `pandas.DataFrame` | フォーム X の得点ごとに 1 行。列は下の表 |
+| `scores` | `numpy.ndarray` | フォーム X のとりうる得点 |
+| `equated` | `numpy.ndarray` | 等化後得点（下の表の列 `equated`） |
+| `see`, `latent_scores`, `latent_equated`, `latent_see`, `latent_lower`, `latent_upper`, `r_hat`, `effective_sample_size` | `numpy.ndarray` | 表のほかの列を配列にしたもの（`latent_scores` は列 `latent_score`） |
+| `table` | `pandas.DataFrame`（プロパティ） | フォーム X の得点ごとに 1 行。列は下の表 |
 | `draws` | 形 (連鎖, 抽出, 得点) の `numpy.ndarray` | $\varphi(\delta^*_h)$ の抽出 |
 | `x_probabilities`, `y_probabilities` | `numpy.ndarray` | モデルのもとでの得点の確率の事後平均 |
 | `x`, `y` | `ScoreDistribution` | 2 つの標本 |
@@ -1320,18 +1328,32 @@ $$
 |---|---|
 | `score` | フォーム X の得点 |
 | `equated` | 抽出がいちばん多く入る区間の、フォーム Y の得点。同数のときは小さいほうの得点 |
+| `see` | フォーム Y の得点の単位の、等化の標準誤差。`latent_see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの。論文にはない列 |
 | `latent_score` | 潜在尺度の上での得点の位置 $\delta^*_h$ |
-| `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均 |
-| `see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値 |
-| `see_score` | `see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの。論文にはない列 |
-| `lower`, `upper` | 最高事後密度区間: 抽出のうち `credible_level` の割合を含む最短の区間 |
+| `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均（潜在尺度）。`equated` はこれを得点の尺度に直したものではなく、抽出がいちばん多く入るカテゴリである |
+| `latent_see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値で、論文の等化の標準誤差 |
+| `latent_lower`, `latent_upper` | 最高事後密度区間（潜在尺度）: 抽出のうち `credible_level` の割合を含む最短の区間 |
 | `r_hat` | 抽出の $\hat R$。各連鎖を半分に分けて計算する（Gelman et al., 2013） |
 | `effective_sample_size` | 抽出の有効標本サイズ（Gelman et al., 2013） |
+
+接頭辞のない列は、ほかの結果と同じく得点の単位の値である。潜在尺度の列は `latent_` で始まる。得点の単位の
+区間はない。`transform()` もない。モデルはとりうる得点について定義されていて、得点のあいだの値は潜在尺度の
+上に位置を持たない。
 
 ### `LatentPrior`
 
 ```python
-LatentPrior(alpha0=3.0, q0=0.0, Q0=49.0, w0=3.0, W0=49.0, c0=20.0, C0=2.0, a0=4.0, b0=2.0)
+LatentPrior(
+    precision_shape=3.0,
+    lambda_mean=0.0,
+    lambda_variance=49.0,
+    tau_shape=3.0,
+    tau_scale=49.0,
+    beta_shape=20.0,
+    beta_rate=2.0,
+    mass_shape=4.0,
+    mass_rate=2.0,
+)
 ```
 
 [`latent_equate`](#latent_equate) のハイパーパラメータ:
@@ -1343,8 +1365,20 @@ $$
 $$
 
 $s_l$ は成分 $l$ の精度、$N$ の第 2 引数は分散、Gamma は形状とレート、IG（逆ガンマ）は形状と尺度。既定は
-Varas, González & Quintana (2020) の値。論文は $C_0$ を、モデルの節で 2、適用例で 10 としている。`q0` 以外は
+Varas, González & Quintana (2020) の値。論文は $C_0$ を、モデルの節で 2、適用例で 10 としている。`lambda_mean` 以外は
 正でなければならない。
+
+| 引数 | 記号 | 役割 |
+|---|---|---|
+| `precision_shape` | $\alpha_0$ | 精度 $s_l$ の形状 |
+| `lambda_mean` | $q_0$ | $\lambda$ の平均 |
+| `lambda_variance` | $Q_0$ | $\lambda$ の分散 |
+| `tau_shape` | $w_0$ | $\tau$ の形状 |
+| `tau_scale` | $W_0$ | $\tau$ の尺度 |
+| `beta_shape` | $c_0$ | $\beta$ の形状 |
+| `beta_rate` | $C_0$ | $\beta$ のレート |
+| `mass_shape` | $a_0$ | ディリクレ過程の精度 $M$ の形状 |
+| `mass_rate` | $b_0$ | $M$ のレート |
 
 ---
 
