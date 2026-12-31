@@ -1672,10 +1672,10 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) は非�
   `synthetic_moments` が `None`。`synthetic_moments` は details どうしの比較に含めない（`DataFrame` は 1 つの
   真偽値にならない）。Levine 法の `method_options` は、非推奨の形で呼んだときもそのオブジェクト。
 - **残すもの。** `slope`、`intercept`、`ddof`、`identity_weight` と、標準誤差のフィールド（`see`、
-  `standard_error`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
+  `standard_error_method`、`n_replications`、`bootstrap_mean`）。後ろの 2 つは等化手法ではなくブートストラップに
   属し、`details` は等化手法を記述する。**決定**（オーナー、2026-12-30）: `n_replications` と
-  `bootstrap_mean` は動かさない（手法ではなく標準誤差に属するため）。結果の
-  `standard_error` は文字列のまま（`Bootstrap` なら `"bootstrap"`）。
+  `bootstrap_mean` は動かさない（手法ではなく標準誤差に属するため）。結果に入る計算方法の
+  名前は文字列のまま（`Bootstrap` なら `"bootstrap"`）。そのフィールドは `standard_error_method`（下）。
 - **非推奨。** 0.2.0 では、旧い引数、文字列 `"bootstrap"`、旧い結果フィールド、`seed()` は従来どおり動き、
   置き換え先を示す `DeprecationWarning` を出す。旧い形と新しい形を同時に渡す（`LevineObserved(...)` と
   `anchor=`、`Bootstrap(...)` と `rng=` または `n_replications=`）と `SpecificationError`。0.3.0 で削除する（この時期はオーナーが確定、2026-12-30）。

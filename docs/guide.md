@@ -435,7 +435,7 @@ boot = fe.equate(
 )
 boot.see  # bootstrap standard errors
 # 'bootstrap', and the number of samples the standard errors are based on
-boot.standard_error, boot.n_replications
+boot.standard_error_method, boot.n_replications
 boot.bootstrap_mean - boot.equated  # estimate of the bias of the equating function
 
 chained_boot = fe.equate(

@@ -385,7 +385,7 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 | `slope`, `intercept` | float / `None` | Coefficients of $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ for the linear methods (including identity, mean and nominal weights); `None` for the equipercentile methods and circle-arc equating |
 | `ddof` | int | Delta degrees of freedom used for the variances and covariances of the linear methods |
 | `see` | array / `None` | Standard error of equating at each possible score of form X, if `standard_error` was asked for |
-| `standard_error` | str / `None` | How `see` was obtained: `"analytic"`, `"analytic_normal"` or `"bootstrap"` |
+| `standard_error_method` | str / `None` | How `see` was obtained: `"analytic"`, `"analytic_normal"` or `"bootstrap"`; `None` without standard errors |
 | `n_replications` | int / `None` | Bootstrap: the number of bootstrap samples that `see` is based on (samples that could not be equated are left out) |
 | `bootstrap_mean` | array / `None` | Bootstrap: mean of the equated scores over the bootstrap samples. Its difference from `equated` estimates the bias of the equating function |
 | `bootstrap_bias` | array / `None` | Bootstrap: `bootstrap_mean` minus the criterion of [`Bootstrap`](#bootstrap) (by default `equated`) |
@@ -399,7 +399,9 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 
 **Deprecated since 0.2.0, removed in 0.3.0**: the attributes `synthetic_weight`, `anchor`, `gamma`,
 `synthetic_moments` and `anchor_distributions` of the result. They are attributes of `details`
-now; reading them from the result still works and issues a `DeprecationWarning`.
+now; reading them from the result still works and issues a `DeprecationWarning`. The same holds
+for the attribute `standard_error` of the result, which held the name of the method and not the
+values: it is `standard_error_method` now (the values are in `see`).
 
 ### `LevineObserved`
 

@@ -361,7 +361,7 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 | `slope`、`intercept` | float / `None` | 線形の手法（identity、mean、名目重み平均等化を含む）での $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ の係数。等パーセンタイルの手法と円弧等化では `None` |
 | `ddof` | int | 線形の手法の分散・共分散に使った自由度の補正 |
 | `see` | 配列 / `None` | `standard_error` を指定したときの、X 版のとりうる得点ごとの等化の標準誤差 |
-| `standard_error` | str / `None` | `see` の求め方: `"analytic"`、`"analytic_normal"`、`"bootstrap"` |
+| `standard_error_method` | str / `None` | `see` の求め方: `"analytic"`、`"analytic_normal"`、`"bootstrap"`。標準誤差を計算していないときは `None` |
 | `n_replications` | int / `None` | ブートストラップ: `see` のもとになった標本の数（等化できなかった標本は除く） |
 | `bootstrap_mean` | 配列 / `None` | ブートストラップ: 標本にわたる等化後得点の平均。`equated` との差が等化関数の偏りの推定値になる |
 | `bootstrap_bias` | 配列 / `None` | ブートストラップ: `bootstrap_mean` から [`Bootstrap`](#bootstrap) の規準（既定では `equated`）を引いたもの |
@@ -375,7 +375,8 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 
 **0.2.0 から非推奨、0.3.0 で削除**: 結果の属性 `synthetic_weight`、`anchor`、`gamma`、`synthetic_moments`、
 `anchor_distributions`。いまは `details` の属性である。結果から読むこともまだできるが、
-`DeprecationWarning` が出る。
+`DeprecationWarning` が出る。結果の属性 `standard_error` も同じ扱いである。この属性には値ではなく計算方法の
+名前が入っていた。いまは `standard_error_method` である（値は `see` にある）。
 
 ### `LevineObserved`
 

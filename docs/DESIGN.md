@@ -1872,11 +1872,12 @@ KernelEquatingResult.standard_error_of_difference(other)   # seed(other) depreca
   details objects (a `DataFrame` has no single truth value). `method_options` of a Levine
   method is its object, also when the deprecated form was used.
 - **What stays.** `slope`, `intercept`, `ddof`, `identity_weight`, and the fields of the
-  standard error (`see`, `standard_error`, `n_replications`, `bootstrap_mean`): the last two
+  standard error (`see`, `standard_error_method`, `n_replications`, `bootstrap_mean`): the last two
   belong to the bootstrap, not to an equating method, and `details` describes the equating
   method. **Decision** (owner, 2026-12-30): `n_replications` and `bootstrap_mean` do not move,
-  because they belong to the standard error, not to the method. `standard_error` of the
-  result stays a string (`"bootstrap"` for `Bootstrap`).
+  because they belong to the standard error, not to the method. The name of the method in the
+  result stays a string (`"bootstrap"` for `Bootstrap`); its field is `standard_error_method`
+  (below).
 - **Deprecation.** In 0.2.0 the old arguments, the string `"bootstrap"`, the old result fields
   and `seed()` work as before and issue a `DeprecationWarning` that names the replacement.
   Giving the old and the new form together (`LevineObserved(...)` with `anchor=`,
