@@ -42,8 +42,10 @@ nav:
   - Home: index.md
   - User guide: guide.md
   - Features: features.md
+  - Theory: theory.md
   - API reference: reference.md
   - Accuracy and validation: accuracy.md
+  - For R users: r-users.md
   - Citing flexpyequate: citation.md
 
 plugins:
@@ -67,8 +69,10 @@ plugins:
             Home: ホーム
             User guide: ユーザーガイド
             Features: 機能一覧
+            Theory: 理論
             API reference: API リファレンス
             Accuracy and validation: 精度と検証
+            For R users: R ユーザーのために
             Citing flexpyequate: 引用
 
 markdown_extensions:
