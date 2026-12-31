@@ -1298,7 +1298,7 @@ as close as possible to $\gamma_4$, among the values of $l$ with a valid solutio
 computes the solutions with $l = 0$ and with $u = 1$, takes the better one, and then searches
 $l > 0$ on a grid for a better one; the grid is not specified.
 
-**Decision** (implementation): the search evaluates 1001 equally spaced values of $l$ in
+**Decision** (implementation; accepted by the owner, 2026-12-31): the search evaluates 1001 equally spaced values of $l$ in
 $[0, \mu'_{1\tau})$, keeps those with a valid solution, refines the best one four times with a grid of 201 values
 between its two neighbours, and returns the best of those values,
 the solution with $l = 0$ and the solution with $u = 1$ (smallest squared difference of the
@@ -1315,7 +1315,7 @@ the observed one; with the three-moment solution, the first three. The same hold
 The two-term approximation can give negative probabilities for $k > 0$ (Hanson, p. 3 and
 p. 14).
 
-**Decision** (public API):
+**Decision** (public API; owner, 2026-12-31):
 
 ```python
 fit = fe.presmooth_beta_binomial(x, lord_k=0.0)  # or reliability=0.85
@@ -1333,7 +1333,8 @@ fit.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
 - `SpecificationError` if the estimated true-score variance is not positive (the observed
   variance does not exceed the binomial error variance), if no valid solution exists, or if a
   fitted probability is negative (possible only with $k > 0$; negative values within rounding
-  error, $10^{-12}$, are set to zero).
+  error, $10^{-12}$, are set to zero). An argument that sets negative probabilities to zero and
+  renormalises is not added for now (the moments would no longer be kept).
 - The result is a separate class, `BetaBinomialResult`. It is not a `LoglinearResult`: the
   model is not log-linear, it is estimated by moments and not by maximum likelihood, and it has
   no C matrix. Therefore it is not accepted by `kernel_equate()`, `compare_presmoothing()` and
