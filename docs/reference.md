@@ -12,6 +12,7 @@ and results are read-only.
 
 - Score distributions: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
 - Equating: [`equate`](#equate), [`EquatingResult`](#equatingresult), method objects ([`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)), [`Bootstrap`](#bootstrap), [details of the methods](#details-of-the-methods)
+- Evaluation: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
 - Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
 - Kernel equating: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - Exceptions and warnings: [`flexpyequate.errors`](#flexpyequateerrors)
@@ -386,6 +387,8 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 | `standard_error` | str / `None` | How `see` was obtained: `"analytic"`, `"analytic_normal"` or `"bootstrap"` |
 | `n_replications` | int / `None` | Bootstrap: the number of bootstrap samples that `see` is based on (samples that could not be equated are left out) |
 | `bootstrap_mean` | array / `None` | Bootstrap: mean of the equated scores over the bootstrap samples. Its difference from `equated` estimates the bias of the equating function |
+| `bootstrap_bias` | array / `None` | Bootstrap: `bootstrap_mean` minus the criterion of [`Bootstrap`](#bootstrap) (by default `equated`) |
+| `bootstrap_rmse` | array / `None` | Bootstrap: root mean squared error against the criterion, $\sqrt{\frac{1}{B}\sum_b [\hat e_b(x) - \mathrm{criterion}(x)]^2}$, which equals $\sqrt{\mathrm{bias}^2 + \frac{B - 1}{B}\,\mathrm{see}^2}$ |
 
 | Member | Returns | Description |
 |---|---|---|
@@ -467,7 +470,7 @@ scale.
 ### `Bootstrap`
 
 ```text
-Bootstrap(*, rng, n_replications=1000)
+Bootstrap(*, rng, n_replications=1000, criterion=None)
 ```
 
 Bootstrap standard errors of equating (Kolen & Brennan, 2014). Pass it as `standard_error` of
@@ -478,9 +481,17 @@ repeats the whole procedure.
 |---|---|---|
 | `rng` | `numpy.random.Generator` / int | Random number generator or non-negative integer seed. Required, so that a result can be reproduced |
 | `n_replications` | int, default `1000` | Number of bootstrap samples, at least 2 |
+| `criterion` | array-like, optional | Criterion equating function for `bootstrap_bias` and `bootstrap_rmse` of the result: one value per possible score of form X. By default the function estimated from the whole sample |
 
-**Raises**: `SpecificationError` if `rng` is neither a generator nor a non-negative integer, or
-`n_replications` is not an integer of at least 2.
+It is also the `standard_error` of [`standard_error_of_difference`](#standard_error_of_difference),
+where `criterion` is not used.
+
+**Raises**: `SpecificationError` if `rng` is neither a generator nor a non-negative integer,
+`n_replications` is not an integer of at least 2, or `criterion` is not a one-dimensional array
+of finite numbers; from `equate` if its length is not the number of possible scores.
+
+**Checked against**: bias and RMSE against `equate::bootstrap(crit = )`: computed from R's own
+replications they agree to rounding error; with flexpyequate's samples, statistically.
 
 ### Details of the methods
 
@@ -551,6 +562,205 @@ repeats the whole procedure.
 | `center` | `(float, float)` / `None` | Center of the circle in the formula (for the simplified arc, of the circle that is added to the line through the end points); `None` when the middle point lies on that line |
 | `radius` | float / `None` | Radius of that circle; `None` when the middle point lies on the line |
 | `midpoint_details` | details object / `None` | What the method of the middle point used (`NominalWeightsDetails`, `TuckerDetails`, `LevineObservedDetails` or `BraunHollandDetails`, with `synthetic_moments` `None`); `None` without an anchor test and for the chained middle points |
+
+---
+
+## Evaluation
+
+### `standard_error_of_difference`
+
+```text
+standard_error_of_difference(x, y=None, *, methods, standard_error="analytic", design=None,
+                             ddof=0, synthetic_weight=None) -> pandas.DataFrame
+```
+
+Standard error of the difference between two methods of [`equate`](#equate) on the same data
+(SEED; von Davier, Holland & Thayer, 2004, define it for kernel equating):
+
+$$
+\mathrm{SEED}(x) = \sqrt{\operatorname{Var}\bigl[\hat e_1(x) - \hat e_2(x)\bigr]}
+= \sqrt{\operatorname{Var}[\hat e_1(x)] + \operatorname{Var}[\hat e_2(x)]
+- 2 \operatorname{Cov}[\hat e_1(x), \hat e_2(x)]} .
+$$
+
+The two estimates come from the same samples, so the SEED cannot be obtained from the two
+standard errors of equating.
+
+| Argument | Type | Description |
+|---|---|---|
+| `x`, `y` | distributions | The data, as for [`equate`](#equate) |
+| `methods` | tuple of two methods | Each a string or a method object, as `method` of [`equate`](#equate). The difference is the first minus the second |
+| `standard_error` | `"analytic"` / `"analytic_normal"` / [`Bootstrap`](#bootstrap), default `"analytic"` | How the SEED is computed (below) |
+| `design` | str, optional | The data collection design, as for [`equate`](#equate) |
+| `ddof` | int, default `0` | Delta degrees of freedom of the variances and covariances, for both methods |
+| `synthetic_weight` | float, optional | Weight of the population that took form X in the synthetic population, for both methods (anchor-test methods that use it) |
+
+**Returns**: `pandas.DataFrame` with the columns `score` (possible scores of form X),
+`difference` ($\hat e_1(x) - \hat e_2(x)$) and `seed`.
+
+- `"analytic"`, `"analytic_normal"`: the delta method on the difference. Both methods must be
+  functions of the means, variances and covariances $\theta$ of the samples: identity, mean,
+  linear, Tucker, Levine, chained linear, nominal weights, and circle arc (not with the
+  Braun–Holland middle point). With $g_k(x) = \partial e_k(x)/\partial\theta$ and
+  $\Omega = \operatorname{Cov}(\hat\theta)$ as for the standard errors of `equate`,
+
+$$
+\mathrm{SEED}(x)^2 = [g_1(x) - g_2(x)]^\top\, \Omega\, [g_1(x) - g_2(x)] .
+$$
+
+- `"analytic"` with equipercentile equating of equivalent groups, against the identity, mean,
+  linear or circle-arc method (Moses & Zhang, 2011): both functions are differentiated with
+  respect to the score probabilities of the two forms, whose covariance is that of two
+  independent multinomial samples. With these derivatives the variance of the equipercentile
+  equivalent of $x_{j^*}$ has $[F(x_{j^*-1}) + r_{j^*}/4 - p^2]/N_X$ in the term of form X
+  ($p$ the percentile rank of $x_{j^*}$ as a proportion, $r_{j^*}$ its relative frequency),
+  where the formula of Lord (1982), which `equate` uses for the standard error of equating, has
+  $p(1 - p)/N_X$. The SEED of equipercentile equating against the identity is therefore a little
+  smaller than that standard error.
+- [`Bootstrap`](#bootstrap): every bootstrap sample is equated with both methods, and the SEED is
+  the standard deviation (divisor $B - 1$) of the differences. It is available for every pair
+  of methods.
+
+**Raises**: `SpecificationError` if `methods` is not a pair, a method is unknown or not
+available for the design, or the analytic SEED does not exist for the pair (use the bootstrap).
+
+**Checked against**: the bootstrap SEED against the standard deviation of the differences of
+`equate::bootstrap`. R has no analytic SEED for these methods; flexpyequate's is checked against
+exact identities (the SEED against the identity equals the standard error of equating), a closed
+form, an independent numerical delta method over all cell probabilities, simulation and the
+bootstrap.
+
+For the difference between two kernel equating functions see
+[`KernelEquatingResult.standard_error_of_difference`](#kernelequatingresult).
+
+### `population_invariance`
+
+```text
+population_invariance(total, subgroups, *, weights=None, ddof=0) -> PopulationInvariance
+```
+
+How much an equating function depends on the subpopulation (Dorans & Holland, 2000). The
+population $P$ is divided into subpopulations $P_j$ with weights $w_j$; $e_P$ is the function
+computed on $P$, $e_{P_j}$ the one computed on $P_j$, and $\sigma_{YP}$ the standard deviation
+of form Y in $P$:
+
+$$
+\mathrm{RMSD}(x) = \frac{\sqrt{\sum_j w_j\,[e_{P_j}(x) - e_P(x)]^2}}{\sigma_{YP}}, \qquad
+\mathrm{REMSD} = \frac{\sqrt{\sum_j w_j\, E_P\{[e_{P_j}(X) - e_P(X)]^2\}}}{\sigma_{YP}},
+$$
+
+where $E_P$ averages over the distribution of form X in $P$. Both are zero when the function is
+the same in every subpopulation. (Dorans & Holland link Y to X and divide by the standard
+deviation of X.)
+
+| Argument | Type | Description |
+|---|---|---|
+| `total` | [`EquatingResult`](#equatingresult) / [`KernelEquatingResult`](#kernelequatingresult) | The function computed on the whole population, for equivalent groups or a single group. Its `x` is the distribution for $E_P$, its `y` gives $\sigma_{YP}$ |
+| `subgroups` | sequence of results | The functions computed on the subpopulations, with the same possible scores of form X |
+| `weights` | array-like, optional | The weights $w_j$: non-negative, summing to 1. By default proportional to the numbers of examinees of form X in the subgroups |
+| `ddof` | int, default `0` | Delta degrees of freedom of $\sigma_{YP}$: 0 or 1 |
+
+**Returns**: [`PopulationInvariance`](#populationinvariance).
+
+**Raises**: `SpecificationError` if a result is not for equivalent groups or a single group, the
+possible scores differ, there is no subgroup, or the weights are not as described.
+
+**Checked against**: the formulas written out in R on equatings of `equate` (mean, linear and
+equipercentile; two and three subgroups), and the closed forms of Dorans & Holland for linear
+functions with the same slope.
+
+### `PopulationInvariance`
+
+Returned by [`population_invariance`](#population_invariance).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `scores` | array | The possible scores of form X |
+| `rmsd` | array | $\mathrm{RMSD}(x)$ at each possible score, in units of the standard deviation of form Y in the whole population |
+| `remsd` | float | $\mathrm{REMSD}$, in the same units |
+| `weights` | array | The weights $w_j$ of the subpopulations |
+| `differences` | array, shape `(n_subgroups, n_scores)` | $e_{P_j}(x) - e_P(x)$, in score units of form Y |
+| `sd_y` | float | $\sigma_{YP}$ |
+| `table` (property) | `pandas.DataFrame` | Columns `score` and `rmsd` |
+
+### `average_equatings`
+
+```text
+average_equatings(functions, *, weights=None) -> CompositeEquatingResult
+```
+
+Weighted average of equating functions from form X to form Y (Albano, 2016):
+
+$$
+\mathrm{avg}_Y(x) = \sum_h w_h\, e_h(x), \qquad w_h \ge 0, \quad \sum_h w_h = 1
+$$
+
+The average of linear functions is linear. In general the average is not symmetric: the inverse
+of the average from X to Y is not the average of the functions from Y to X.
+
+| Argument | Type | Description |
+|---|---|---|
+| `functions` | sequence of [`EquatingResult`](#equatingresult), [`KernelEquatingResult`](#kernelequatingresult) or [`CompositeEquatingResult`](#compositeequatingresult) | Functions with the same possible scores of form X and of form Y |
+| `weights` | array-like, optional | One non-negative weight per function, summing to 1. Equal weights by default |
+
+**Returns**: [`CompositeEquatingResult`](#compositeequatingresult) with `kind="average"`.
+
+**Raises**: `SpecificationError` if `functions` is empty or holds something else than equating
+results, the possible scores differ, or the weights are not as described.
+
+**Checked against**: `equate::composite`; the average with the identity equals
+`equate(..., identity_weight=...)`.
+
+### `compose_equatings`
+
+```text
+compose_equatings(links) -> CompositeEquatingResult
+```
+
+Chain of equating functions through intermediate forms: $e_1$ from X to $Y_1$, $e_2$ from $Y_1$
+to $Y_2$, and so on,
+
+$$
+\mathrm{chain}(x) = e_L\bigl(\cdots e_2(e_1(x)) \cdots\bigr) .
+$$
+
+Each link is evaluated at the equated scores of the one before it (its `transform`). A chain of
+linear functions is linear: two links give the slope $b_2 b_1$ and the intercept $c_2 + b_2 c_1$.
+
+| Argument | Type | Description |
+|---|---|---|
+| `links` | sequence of [`EquatingResult`](#equatingresult), [`KernelEquatingResult`](#kernelequatingresult) or [`CompositeEquatingResult`](#compositeequatingresult) | At least two functions, in the order in which they are applied. The possible scores of form Y of every link must be the possible scores of form X of the next |
+
+**Returns**: [`CompositeEquatingResult`](#compositeequatingresult) with `kind="chain"`.
+
+**Raises**: `SpecificationError` if there are fewer than two links, something else than an
+equating result is given, or the score scales of consecutive links do not match.
+
+**Checked against**: R `equate`, converting the equated scores of one equating with the next
+(`equate(scores, y = equating)`), for linear, equipercentile and mixed chains of two and three
+links.
+
+### `CompositeEquatingResult`
+
+A weighted average or a chain of equating functions. Returned by
+[`average_equatings`](#average_equatings) and [`compose_equatings`](#compose_equatings).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `kind` | str | `"average"` or `"chain"` |
+| `components` | tuple | The functions that were combined, in the order given |
+| `weights` | tuple of float / `None` | The weights of an average; `None` for a chain |
+| `scores` | array | The possible scores of form X (of the first link of a chain) |
+| `equated` | array | The equivalents of `scores` on the scale of form Y (of the last link of a chain) |
+| `slope`, `intercept` | float / `None` | Coefficients of $e(x) = \mathrm{intercept} + \mathrm{slope}\,x$ when every component is linear; `None` otherwise |
+| `target_scores` | array | The possible scores of the form that the function leads to |
+
+| Member | Returns | Description |
+|---|---|---|
+| `table` (property) | `pandas.DataFrame` | Columns `score` and `equated` |
+| `transform(values)` | array | Equivalents of arbitrary form-X scores, same shape as `values` |
+
+Standard errors of averages and chains are not provided.
 
 ---
 
@@ -938,6 +1148,8 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
 
 ## References
 
+- Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
+  Statistical Software, 74*(8).
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
 - Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
@@ -949,6 +1161,8 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
 - Braun, H. I., & Holland, P. W. (1982). Observed-score test equating: A mathematical analysis
   of some ETS equating procedures. In P. W. Holland & D. B. Rubin (Eds.), *Test equating*
   (pp. 9–49). Academic Press.
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
@@ -976,6 +1190,9 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   Statistics, 7*, 165–174.
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
   461–464.
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT

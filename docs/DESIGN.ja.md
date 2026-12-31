@@ -2,9 +2,9 @@
 
 [English](DESIGN.md) | 日本語
 
-> 状態: ドラフト v0.9（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）と
-> E9（§4.11）も同じ。
-> E8 の解析的な標準誤差は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
+> 状態: ドラフト v0.10（2026-12-30）。マイルストーン E1〜E7 は実装し、R と照合済み（§7）。E8（§4.10）、
+> E9（§4.11）、E10（§4.12）も同じ。
+> E8 の解析的な標準誤差と E10 の解析的な SEED は R に照合先がなく、理論値で検証した（§7）。決めたことは「決定」と書く。
 
 ## 1. 目的と対象外
 
@@ -850,6 +850,138 @@ NaN。
 扱わないもの: `equate` の表のほかの列（Cressie–Read、Goodman）を規準にすること。2 変量モデルの列の
 自動生成（2 つの得点に対する `equate` の `stepup`）。同時分布のセルへの指示変数の項。`SNSequate::gof`。
 
+### 4.12 等化関数の評価（E10）
+
+**ブートストラップの偏りと平均 2 乗誤差の平方根。** ブートストラップの反復 $b = 1, \dots, B$ の
+等化後得点を $\hat e_b(x)$（§4.8）、その平均を $\bar e(x)$、規準の関数を $e^c(x)$ とすると、
+
+$$\mathrm{bias}(x) = \bar e(x) - e^c(x), \qquad
+\mathrm{RMSE}(x) = \sqrt{\frac{1}{B} \sum_b \bigl[\hat e_b(x) - e^c(x)\bigr]^2}
+= \sqrt{\mathrm{bias}(x)^2 + \frac{B - 1}{B}\,\mathrm{SE}_{boot}(x)^2} .$$
+
+これは R `equate::bootstrap(crit = )` の値である。Albano (2016, 付録 D) は
+$\mathrm{RMSE} = \sqrt{\mathrm{bias}^2 + \mathrm{SE}^2}$、標準誤差は $R$ で割る、と書いている。
+パッケージは `se` を $R - 1$ で割って返し（§4.8 と同じ）、RMSE は上の式なので、恒等式には
+$(B - 1)/B$ がつく。
+
+**決定**: `Bootstrap(rng=..., criterion=...)`。`criterion` は X 版のとりうる得点ごとに 1 つの値
+（別の手法の `equated`、またはシミュレーションでの真の関数）。結果には `bootstrap_mean` に加えて
+`bootstrap_bias` と `bootstrap_rmse` が入る。**仮（オーナー未確定）**: 規準を指定しないときは、
+標本全体から推定した関数を規準にする。このとき `bootstrap_bias` はブートストラップによる偏りの
+推定値 $\bar e(x) - \hat e(x)$（Efron & Tibshirani, 1993。本文は未確認）で、2 つのフィールドは
+常に入る。`equate` は `crit` がないと偏りを返さない。`equate` の得点全体の要約（`summary()`:
+3 つの誤差の平均と度数で重みづけた平均）は提供しない。
+
+**伝統的な手法の等化の差の標準誤差（SEED）。** 同じ標本から推定した 2 つの等化関数について、
+
+$$\mathrm{SEED}(x) = \sqrt{\operatorname{Var}[\hat e_1(x) - \hat e_2(x)]}
+= \sqrt{\operatorname{Var}[\hat e_1(x)] + \operatorname{Var}[\hat e_2(x)]
+- 2 \operatorname{Cov}[\hat e_1(x), \hat e_2(x)]}$$
+
+（von Davier, Holland & Thayer, 2004。カーネル等化について。§4.5）。Moses & Zhang (2011。ETS
+RR-10-25 として読んだ。式 7) は、伝統的な手法について、共通の共分散行列を 1 つ使って差に
+デルタ法を当てる形で与えている。2 つの関数を計算するもとになる統計量を $\delta$、その共分散行列を
+$\Sigma_\delta$ として、
+
+$$\mathrm{SEED}(x)^2 = \Bigl[\frac{\partial e_1(x)}{\partial \delta} -
+\frac{\partial e_2(x)}{\partial \delta}\Bigr] \Sigma_\delta
+\Bigl[\frac{\partial e_1(x)}{\partial \delta} - \frac{\partial e_2(x)}{\partial \delta}\Bigr]^\top .$$
+
+2 つの手法が何に依存するかで、3 通りに求める。
+
+1. *どちらもモーメントの関数*（identity、mean、linear、Tucker、Levine の観測得点法と真値法、連鎖線形、
+   名目重み、円弧。Braun–Holland の中間点を除く）: $\delta$ はそのデザインの平均・分散・共分散の
+   ベクトルで、勾配と $\Omega$ は §4.8 と §4.10 のもの。正規理論の $\Omega$ を使うと
+   `"analytic_normal"` になる。
+2. *等価群で、一方が等パーセンタイル等化*（Moses & Zhang, 2011, 表 1–2）: $\delta = (r, s)$、X と Y の
+   得点の確率で、$\Sigma_r = (D_r - r r^\top)/N_X$、$\Sigma_s = (D_s - s s^\top)/N_Y$。
+   $p = P(x_{j^*})$、$y_u = \min\{y_k : G(y_k) > p\}$（$e_Y(x_{j^*})$ が入る区間の得点）、$\delta_Y$ を
+   Y の得点の増分として、
+
+   $$\frac{\partial e_Y(x_{j^*})}{\partial r_j} = \frac{\delta_Y}{s_u}
+   \Bigl[1\{j < j^*\} + \tfrac12\, 1\{j = j^*\}\Bigr], \qquad
+   \frac{\partial e_Y(x_{j^*})}{\partial s_k} = -\frac{\delta_Y}{s_u}
+   \Bigl[1\{k < u\} + \frac{p - G(y_{u-1})}{s_u}\, 1\{k = u\}\Bigr],$$
+
+   $p$ が 0 または 1 のところでは 0。モーメントの手法は連鎖律で写す:
+   $\partial\mu_X/\partial r_j = x_j$、$\partial\sigma_X^2/\partial r_j = c\,(x_j - \mu_X)^2$、
+   $c = N/(N - \mathrm{ddof})$（導関数の列に定数を足しても、$\Sigma_r 1 = 0$ なので何も変わらない）。
+   Moses & Zhang は線形等化の導関数を別の形で印刷している。ここで使うのは §4.8 のもので、
+   モーメントの手法どうしの組では 1 と 2 が一致することを確かめる。
+3. *ブートストラップ*（どの組、どのデザインでも）: ブートストラップ標本ごとに両方の手法で等化し、
+   差の標準偏差（$B - 1$ で割る）を SEED とする。
+
+等価群以外（単一群、アンカーテスト）での 1 は、このライブラリの勾配を使った同じデルタ法である。
+Moses & Zhang は、自分たちの方法がそれらのデザインに拡張できると述べるだけである。理論値で検証する
+（§7、T6）。
+
+**わかったこと。** 2 の導関数を使うと、等パーセンタイル等化の分散は
+
+$$\operatorname{Var}[\hat e_Y(x_{j^*})] \approx \frac{\delta_Y^2}{s_u^2} \Bigl\{
+\frac{F(x_{j^*-1}) + r_{j^*}/4 - p^2}{N_X}
++ \frac{1}{N_Y}\Bigl[G(y_{u-1}) - p^2 + \frac{(p - G(y_{u-1}))^2}{s_u}\Bigr] \Bigr\}$$
+
+となる。§4.8 の Lord (1982) の式と違うのは X 版の項だけで、Lord の式は $p(1 - p)$、つまり
+$r_{j^*}/4$ だけ大きい。既知の母集団（7 つの得点、各版 $N = 2000$、20000 標本）からのシミュレーション
+では、等化後得点の標準偏差は上の式と合い（たとえば 0.0668 に対して 0.0668）、Lord の式（0.0723）より
+小さい。`equate(method="equipercentile", standard_error="analytic")` の標準誤差は Lord の式のままで、
+R `equate` が返すのもこれである（§7、Q9）。そのため、等パーセンタイル等化と恒等関数の SEED は、
+その標準誤差より少し小さい。等化の標準誤差のほうを変えるかどうかは、オーナーが決める。
+
+**決定**: `standard_error_of_difference(x, y, methods=(m1, m2), standard_error="analytic" |
+"analytic_normal" | Bootstrap(...))` は、データと 2 つの手法を受け取り、
+`KernelEquatingResult.standard_error_of_difference` と同じ表（`score`、`difference`（$e_1 - e_2$）、
+`seed`）を返す。2 つの結果ではなくデータを受け取るのは、`equate()` の結果が同時分布を持たないため、
+また、2 つの関数が同じデータから来ていることが保証されるためである。`ddof` と `synthetic_weight` は
+両方の手法に効く。`identity_weight` には対応しない。解析的に求められないもの: Braun–Holland、
+頻度推定、連鎖等パーセンタイル等化、等価群以外での等パーセンタイル等化（ブートストラップを使う）。
+
+**母集団不変性。** Dorans & Holland (2000。ETS RR-00-19 として読んだ。式 2 と 3。原論文は Y を X に
+対応づけるが、ここでは X を Y に等化する）。母集団 $P$ を部分母集団 $P_j$ に分け、重みを $w_j$
+（$\sum_j w_j = 1$）とする。$e_P$ は $P$ で求めた等化関数、$e_{P_j}$ は $P_j$ で求めた等化関数で、
+手法は問わない。$P$ での Y の標準偏差を $\sigma_{YP}$ として、
+
+$$\mathrm{RMSD}(x) = \frac{\sqrt{\sum_j w_j\,[e_{P_j}(x) - e_P(x)]^2}}{\sigma_{YP}}, \qquad
+\mathrm{REMSD} = \frac{\sqrt{\sum_j w_j\, E_P\{[e_{P_j}(X) - e_P(X)]^2\}}}{\sigma_{YP}} .$$
+
+$E_P$ は $P$ での X の分布についての平均である。平行な線形の場合
+$e_{P_j}(x) = \mu_{YP_j} + (\sigma_{YP}/\sigma_{XP})(x - \mu_{XP_j})$（定理 2）では
+
+$$\mathrm{RMSD}(x) = \mathrm{REMSD} = \sqrt{\sum_j w_j \Bigl[\frac{\mu_{YP_j} - \mu_{YP}}{\sigma_{YP}}
+- \frac{\mu_{XP_j} - \mu_{XP}}{\sigma_{XP}}\Bigr]^2}$$
+
+であり、部分母集団が 2 つなら $\sqrt{w_1 w_2}\,\bigl|(\mu_{YP_1} - \mu_{YP_2})/\sigma_{YP} -
+(\mu_{XP_1} - \mu_{XP_2})/\sigma_{XP}\bigr|$ である。どちらもテストの理論値に使う。
+
+**決定**: `population_invariance(total, subgroups, weights=None, ddof=0)`。`total` と `subgroups` は
+`equate()` または `kernel_equate()` の結果で、X 版のとりうる得点が同じもの。$E_P$ には `total.x` を
+使い、$\sigma_{YP}$ は `total.y.sd(ddof=ddof)`。**仮（オーナー未確定）**: 重みの既定は、部分集団の
+X 版の受検者数に比例する値（Dorans & Holland は $w_j$ を $P$ に占める $P_j$ の割合と定義する）。
+等価群と単一群だけに対応する（結果の `x` と `y` が $P$ での分布になる）。アンカーテストでは、母集団と
+$\sigma_{YP}$ の選び方を von Davier, Holland & Thayer (2004b) が扱っているが、未確認なので
+`SpecificationError` にする。MAXD と EMAXD、$E_{P_j}$ を使う別案は提供しない。Dorans & Holland は、
+意味のある差のしきい値を与えていない。
+
+**等化関数の重みつき平均と連鎖。** 重みつき平均（Albano, 2016, 式 31）と、中間の版を通る連鎖（合成）:
+
+$$\mathrm{avg}_Y(x) = \sum_h w_h\, e_h(x), \qquad
+\mathrm{chain}_Z(x) = e_{Z \leftarrow Y}\bigl(e_{Y \leftarrow X}(x)\bigr) .$$
+
+線形の関数の平均は傾き $\sum_h w_h b_h$、切片 $\sum_h w_h c_h$ の線形関数、連鎖は傾き $b_2 b_1$、
+切片 $c_2 + b_2 c_1$ の線形関数である。§4.10 の synthetic function は、手法と恒等関数の平均である。
+
+**決定**: `average_equatings(functions, weights=None)` と `compose_equatings(links)` は
+`CompositeEquatingResult`（`kind`、`components`、`weights`、`scores`、`equated`、`slope`、`intercept`、
+`transform()`、`table`）を返す。構成要素は `equate()`、`kernel_equate()` の結果、または合成の結果。
+重みは非負で合計 1（既定は等しい重み。`equate::composite` は合計を確かめない）。平均では、すべての
+構成要素で X 版のとりうる得点が同じ。連鎖では、各リンクの Y 版の得点が次のリンクの X 版の得点である。
+連鎖は、前のリンクの等化後得点で次のリンクを `transform()` で評価する。標準誤差はない: 構成要素は
+別々のデータから来ることがあり、ブートストラップには全構成要素のデータが要る。
+
+扱わないもの: Holland & Strawderman (2011) の対称な平均。Albano (2016, 式 32) は線形関数に対する重み
+$W_h \propto w_h (1 + a_h^p)^{-1/p}$ だけを与え、$p$ の意味は原典に委ねている。原典は入手できなかった。
+合成した関数の標準誤差。連鎖や平均のブートストラップ。
+
 ## 5. 公開 API のスケッチ
 
 ```python
@@ -982,6 +1114,10 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   "chained_linear" | NominalWeights(...), low_point=(x, y), high_point=(x, y))`、
   `NominalWeights(n_items_x, n_items_y, n_items_anchor)`、`equate()` の `identity_weight`。R の名前
   （`simple`、`chainmidp`、`lowp`、`highp`、`wc`）は使わない。
+- 評価（§4.12）: `Bootstrap(criterion=...)` と `bootstrap_bias`・`bootstrap_rmse`、
+  `standard_error_of_difference(x, y, methods=(m1, m2), standard_error=...)`、
+  `population_invariance(total, subgroups, weights=None)`、`average_equatings(functions,
+  weights=None)` と `compose_equatings(links)`。
 - 事前平滑化（§4.11）: `presmooth(..., indicators=[得点 | (得点, ...), ...])`、
   `compare_presmoothing(models) -> DataFrame`、`select_presmoothing(models, *,
   criterion="aic" | "bic" | "caic" | "likelihood_ratio", significance_level=0.05) ->
@@ -1119,6 +1255,7 @@ Rscript validation/r/equate_e7_standard_errors_reference.R  # 約 10 分（equat
 Rscript validation/r/equate_e7_kernel_reference.R           # E3・E6 のファイルを読む
 Rscript validation/r/equate_e8_reference.R                  # 約 1 分（equate::bootstrap）
 Rscript validation/r/equate_e9_reference.R
+Rscript validation/r/equate_e10_reference.R                 # 約 2 分（equate::bootstrap）
 ```
 
 E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E6 の参照ファイルからデータを読む。それらを
@@ -1153,6 +1290,14 @@ E7 の 2 つの生成スクリプトは、コミット済みの E1・E3・E4・E
 | Q19 | Q17 と Q20 の全モデルの Freeman–Tukey 残差 | `kequate::FTres` | R | E9 |
 | Q20 | `KBneat` のフォーム X とアンカーの 2 変量モデル（入れ子の 5 つ）: 比較表、選択、一方の得点を与えたときの他方の平均・分散・歪度・尖度（観測と当てはめ） | `stats::glm`。`kequate::cdist`。Q17 と同じ手計算 | R | E9 |
 | T5 | 指示変数の項: 1 つの得点で当てはめた度数が観測度数に一致、共有する集合では合計が一致、積率が保たれる。度数 0 の集合の拒否。BIC $-$ AIC $= p(\log N - 2)$、CAIC $-$ BIC $= p$。文献の形 $G^2 +$ 罰則は、返す値とどのモデルでも $-2\ell_{\mathrm{sat}}$ だけ違う。モデルの選択: 次数 3 の既知の対数線形母集団から発生させたデータ（$N = 200000$）で、BIC と尤度比の規則が次数 3 を選ぶ。条件つき積率: 積の分布での閉じた式（周辺の積率に等しい）と手計算の表 | R の照合先は不要。単体テスト | 理論値 | E9 |
+| Q21 | 規準つきのブートストラップの偏りと RMSE: 等パーセンタイルの関数を規準にした線形等化と、その逆（`ACTmath`） | `equate::bootstrap(crit = , eqs = TRUE)`: R 自身の反復から求めた平均・標準誤差・偏り・RMSE（厳密に一致）。2000 回では Q10 と同じ統計的な比較 | R | E10 |
+| Q22 | ブートストラップの SEED（2000 回）: 線形と等パーセンタイル（EG）、Tucker と連鎖線形、頻度推定と連鎖等パーセンタイル（`KBneat`） | `equate::bootstrap(args = list(2 つの手法), eqs = TRUE)`: 同じブートストラップ標本での 2 つの手法の差の標準偏差。統計的な比較 | R | E10 |
+| Q23 | 重みつき平均: 重みの違う 3 つの手法（EG）、Tucker と連鎖等パーセンタイル（`KBneat`）。とりうる得点と、その間の得点 | `equate::composite(list, wc = )`、`equate(scores, y = composite)` | R | E10 |
+| Q24 | 第 3 の版を通る連鎖（長さの違う 3 つのシミュレーションの版）: 線形どうし、等パーセンタイルどうし、線形と等パーセンタイル、3 つのリンクの連鎖 | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
+| Q25 | 母集団不変性: 部分集団が 2 つと 3 つのときの RMSD と REMSD。平均・線形・等パーセンタイル等化（シミュレーション、EG）、既定の重みと指定した重み | §4.12 の式を、`equate` の等化結果の上で R に書き下したもの | R | E10 |
+| T6 | 伝統的な手法の解析的な SEED: EG・SG・アンカーテストでのモーメントの手法のすべての組（分布によらない版と正規理論版）、等パーセンタイルと identity・mean・linear・円弧（EG） | R に照合先なし。$\mathrm{SEED}(m, m) = 0$。モーメントの手法では $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$。線形と平均等化の閉じた式。モーメント版とセル版の一致。§4.12 の等パーセンタイル等化の分散の閉じた式。全セル確率についての数値微分で書いたデルタ法。既知の母集団からのシミュレーション。ブートストラップの SEED | 理論値 | E10 |
+| T7 | 母集団不変性: 平行な線形の場合 | Dorans & Holland (2000, 定理 2) の閉じた式（部分母集団が複数のときと 2 つのとき）。部分集団の関数が全体の関数に等しいとき 0。手計算の例 | 理論値 | E10 |
+| T8 | 平均と連鎖 | 線形関数の平均と連鎖の傾きと切片。恒等関数との平均が `identity_weight` に等しいこと。恒等関数との連鎖。とりうる得点の間での `transform()` | 理論値 | E10 |
 
 ### 許容誤差（断りがなければ最大絶対差）
 
@@ -1275,6 +1420,23 @@ E9 での実測値（全ケースでの最大）:
 | 選ばれるモデル: AIC、尤度比の規則（水準 3 つ）、BIC、CAIC | `equate`（`choose = TRUE`。CAIC はその列の最小値）。R での手計算 | 全ケースで一致 |
 | Freeman–Tukey 残差 | `kequate::FTres` | 1.4e-10 |
 | 条件つきの平均・分散・歪度・尖度（1 を超える値では相対）: 観測。当てはめ | `kequate::cdist` | 1.3e-13、1.4e-11 |
+
+E10 での実測値（全ケースでの最大）:
+
+| 量 | 参照 | 実測 |
+|---|---|---|
+| R 自身のブートストラップの反復から求めた平均・標準誤差・偏り・RMSE | `equate::bootstrap(crit = , eqs = TRUE)` | 5.0e-14 |
+| ブートストラップの偏り（どちらも 2000 回、中央の得点）: 等パーセンタイルを規準にした線形。その逆 | `equate::bootstrap(crit = )` | 0.005、0.019（モンテカルロ） |
+| ブートストラップの RMSE、R との比 − 1: 最大。平均 | `equate::bootstrap(crit = )` | 0.058、0.020（モンテカルロ） |
+| ブートストラップの SEED、R との比 − 1 の最大と平均: 線形と等パーセンタイル。Tucker と連鎖線形。頻度推定と連鎖等パーセンタイル | `equate::bootstrap(args = , eqs = TRUE)` の差の標準偏差 | 0.032 と −0.002、0.046 と −0.018、0.060 と −0.001（モンテカルロ） |
+| 重みつき平均: とりうる得点。その間の得点（順位が 0 と 1 の間にあるもの） | `equate::composite`、`equate(scores, y = composite)` | 2.9e-8、1.3e-8 |
+| 連鎖: 線形のリンクだけ。等パーセンタイルのリンクを含む | `equate(scores, y = equating)` | 5.0e-14、1.1e-8 |
+| RMSD と REMSD: 平均等化と線形等化。等パーセンタイル等化 | Dorans & Holland (2000) を `equate` の等化結果の上で R に書き下したもの | 1.7e-15、4.2e-9 |
+| 解析的な SEED と、全セルについての数値微分によるデルタ法（相対）。3 つのデザインのモーメントの手法 37 組 | 理論値（T6） | 2e-5 以内（差分の精度） |
+| 解析的な SEED とシミュレーション（4000 標本。線形と平均、線形・円弧と等パーセンタイル） | 理論値（T6） | 6 % 以内（モンテカルロ） |
+
+E10 のテストの許容誤差: R の反復から求めた要約は 1e-11。ブートストラップの比較は Q10 と同じ比
+（12 %、平均 6 %）、偏りはモンテカルロ標準誤差の 5 倍。平均と連鎖は 5e-7。RMSD と REMSD は 5e-8。
 
 **ブートストラップの R との一致は統計的なもので、数値的なものではない。** R と NumPy の乱数生成器は
 異なるので、2 つのブートストラップ標準誤差は同じ量の 2 つのモンテカルロ推定値である。それぞれ
@@ -1404,10 +1566,23 @@ $B = 2000$ 回なら、比の標準偏差は得点ごとに約 $1/\sqrt{B} = 2.2
   計算する。違いは丸め誤差だけである。
 - **`equate::composite`** は `equate` オブジェクトを平均する。恒等関数の成分は 2 つの尺度の端点を
   通る直線である。参照値には得点尺度が同じ版を使っており、そこではその直線は $x$ になる。
+- **`equate::bootstrap`** は、`crit` を指定したときだけ偏りと RMSE を返す。flexpyequate は、規準を
+  指定しないときは標本全体から推定した関数を規準にする（§4.12）。Albano (2016, 付録 D) は標準誤差を
+  $R$ で割り、$\mathrm{RMSE}^2 = \mathrm{bias}^2 + \mathrm{SE}^2$ と書いている。パッケージは標準誤差を
+  $R - 1$ で割るので、$\mathrm{RMSE}^2 = \mathrm{bias}^2 + \frac{R - 1}{R}\mathrm{SE}^2$ であり、
+  flexpyequate も同じである。
+- **`equate::composite`** は重みの合計が 1 であることを求めない。`average_equatings()` は求める。
+  対称な重み（`symmetric = TRUE`）は提供しない（§4.12）。
+- **`equate` の平均等化**は得点の範囲の比を掛ける（E1）。長さの違う版を通る連鎖の参照値では
+  `sx = 1, sy = 1` を使う。
+- **等パーセンタイル等化の標準誤差**（Lord, 1982。R `equate` も同じ）は、X 版の項が $p(1 - p)$ である。
+  SEED が使う、得点の確率についてのデルタ法（Moses & Zhang, 2011）では
+  $F(x_{j^*-1}) + r_{j^*}/4 - p^2$ になる（§4.12）。シミュレーションでは、後者が等化後得点の標準偏差と
+  合う。
 
 ## 8. 今後のマイルストーン（E9〜E13）
 
-E9 は実装済み（§4.11）。ほかは未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
+E9（§4.11）と E10（§4.12）は実装済み。ほかは未実装。どのマイルストーンも、コードの前に §4 に節（式、出典、決定）を書く（§1）。「照合先」の列は、
 インストールした実物（R 4.6.2、`equate` 2.0.9、`kequate` 1.6.4、`SNSequate` 1.3-5）で調べた結果である。
 E9〜E13 の調査は途中で打ち切っており、「未確認」はそのままの意味である。
 
@@ -1474,6 +1649,21 @@ E9〜E13 の調査は途中で打ち切っており、「未確認」はその�
   equating. *Journal of Statistical Software, 59*(7).
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628. （照合済み、2026-12-30）
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
+  doi:10.1111/j.1745-3984.2000.tb01088.x （ETS RR-00-19、doi:10.1002/j.2333-8504.2000.tb01842.x として
+  読んだ。式番号はレポートのもの。書誌は Crossref で確認、2026-12-30）
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803. doi:10.3102/1076998610396892 （ETS RR-10-25 "Research on standard errors of equating
+  differences"、doi:10.1002/j.2333-8504.2010.tb02232.x として読んだ。雑誌論文は未確認。Crossref で
+  確認、2026-12-30）
+- von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004b). The chain and post-stratification
+  methods for observed-score equating: Their relationship to population invariance. *Journal
+  of Educational Measurement, 41*(1), 15–32. doi:10.1111/j.1745-3984.2004.tb01156.x （未確認。
+  Crossref で確認、2026-12-30）
+- Efron, B., & Tibshirani, R. J. (1993). *An introduction to the bootstrap*. Chapman & Hall.
+  doi:10.1007/978-1-4899-4541-9 （未確認。Crossref で確認、2026-12-30）
 - Holland, P. W., & Strawderman, W. E. (2011). How to average equating functions, if you must.
   In A. A. von Davier (Ed.), *Statistical models for test equating, scaling, and linking*
   (pp. 89–107). Springer. （未入手。Albano, 2016 を通じて引用）

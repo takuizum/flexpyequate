@@ -60,6 +60,7 @@ linear.slope, linear.intercept
 | Mean, linear and equipercentile equating; the anchor-test methods (Tucker, Levine, Braun–Holland, chained, frequency estimation); standard errors | `equate()` |
 | Smooth a distribution with a polynomial log-linear model | `presmooth()` |
 | Kernel equating in five designs, with standard errors | `kernel_equate()` |
+| Compare two methods (standard error of the difference), check population invariance, average or chain equating functions | `standard_error_of_difference()`, `population_invariance()`, `average_equatings()`, `compose_equatings()` |
 
 ## Where to go next
 

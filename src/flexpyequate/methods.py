@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, get_args
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from flexpyequate._neat import Anchor
 from flexpyequate._small_sample import ArcForm
@@ -154,27 +155,49 @@ class Bootstrap:
         reproduced.
     n_replications : int, default 1000
         Number of bootstrap samples :math:`B` (R ``equate::bootstrap``'s ``reps``), at least 2.
+    criterion : array_like, optional
+        The equating function that the bootstrap samples are compared with, as one value for
+        every possible score of form X (R ``equate::bootstrap``'s ``crit``): for example the
+        ``equated`` scores of another method, or the true function in a simulation. The result
+        then has ``bootstrap_bias`` and ``bootstrap_rmse`` with respect to it. By default the
+        criterion is the function estimated from the whole sample, which gives the bootstrap
+        estimate of bias.
 
     Raises
     ------
     SpecificationError
-        If ``rng`` is neither a generator nor a non-negative integer, or ``n_replications`` is
-        not an integer of at least 2.
+        If ``rng`` is neither a generator nor a non-negative integer, ``n_replications`` is
+        not an integer of at least 2, or ``criterion`` is not a sequence of finite numbers.
 
     Examples
     --------
     >>> import flexpyequate as fe
     >>> fe.Bootstrap(rng=1, n_replications=500)
-    Bootstrap(rng=1, n_replications=500)
+    Bootstrap(rng=1, n_replications=500, criterion=None)
     """
 
     rng: np.random.Generator | int
     n_replications: int = 1000
+    criterion: ArrayLike | None = None
 
     def __post_init__(self) -> None:
-        """Check the generator and the number of replications."""
+        """Check the generator, the number of replications and the criterion."""
         _as_generator(self.rng)
         _check_replications(self.n_replications)
+        if self.criterion is not None:
+            try:
+                values = np.asarray(self.criterion, dtype=np.float64)
+            except (TypeError, ValueError):
+                raise SpecificationError(
+                    "criterion must be a sequence of numbers, one for every possible score of "
+                    f"form X, got {self.criterion!r}."
+                ) from None
+            if values.ndim != 1 or values.size == 0 or not np.all(np.isfinite(values)):
+                raise SpecificationError(
+                    "criterion must be a one-dimensional sequence of finite numbers, one for "
+                    "every possible score of form X."
+                )
+            object.__setattr__(self, "criterion", tuple(float(value) for value in values))
 
     def _generator(self) -> np.random.Generator:
         """Return ``rng`` itself, or a new generator seeded with the integer ``rng``."""

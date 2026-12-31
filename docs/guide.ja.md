@@ -14,8 +14,9 @@ flexpyequate で得点分布を作り、等化し、結果を読む手順をま�
 7. [等化の標準誤差](#7-等化の標準誤差)
 8. [対数線形モデルによる事前平滑化](#8-対数線形モデルによる事前平滑化)
 9. [カーネル等化](#9-カーネル等化)
-10. [エラーと警告](#10-エラーと警告)
-11. [R パッケージとの違い](#11-r-パッケージとの違い)
+10. [等化関数の評価](#10-等化関数の評価)
+11. [エラーと警告](#11-エラーと警告)
+12. [R パッケージとの違い](#12-r-パッケージとの違い)
 
 ## 1. 準備とデータ
 
@@ -721,7 +722,119 @@ first_only = fe.kernel_equate(
 )
 ```
 
-## 10. エラーと警告
+## 10. 等化関数の評価
+
+### 2 つの手法の差
+
+同じデータに 2 つの手法を当てはめると、等化関数が 2 つできる。その差が標本誤差より大きいかどうかは、
+差の標準誤差（SEED）で判断する。2 つの推定値は同じ標本から求めたものなので、SEED は 2 つの等化の
+標準誤差からは計算できない。`standard_error_of_difference()` にデータと 2 つの手法を渡す。
+
+```python
+seed = fe.standard_error_of_difference(x, y, methods=("linear", "equipercentile"))
+seed.head(3)  # score、difference（1 つめ − 2 つめ）、seed
+```
+
+```text
+   score  difference      seed
+0    0.0    2.013805  0.491474
+1    1.0    1.811680  0.510700
+2    2.0    1.744170  0.465434
+```
+
+差が SEED の 2 倍以内に収まるところでは単純なほうの手法を選ぶ、という読み方がよく使われる。
+
+```python
+unclear = np.abs(seed["difference"]) < 2 * seed["seed"]
+seed["score"][unclear].to_numpy()
+
+anchor_seed = fe.standard_error_of_difference(xa, ya, methods=("tucker", "chained_linear"))
+```
+
+既定の `standard_error="analytic"` はデルタ法である。両方の手法が平均・分散・共分散を通してデータに
+依存する場合（恒等、平均、線形、Tucker、Levine、連鎖線形、名目重み、円弧）と、等価群の
+等パーセンタイル等化を恒等・平均・線形・円弧のどれかと比べる場合に使える。それ以外の組では
+`Bootstrap` を渡す。同じブートストラップ標本を両方の手法で等化する。
+
+```python
+boot_seed = fe.standard_error_of_difference(
+    xa,
+    ya,
+    methods=("frequency_estimation", "chained_equipercentile"),
+    standard_error=fe.Bootstrap(rng=3, n_replications=200),
+)
+```
+
+等パーセンタイル等化の SEED は、得点の確率についてのデルタ法（Moses & Zhang, 2011）で求める。分散は
+7 節の Lord の式より少し小さくなる。
+[`standard_error_of_difference`](reference.ja.md#standard_error_of_difference) を参照。
+
+### ブートストラップの偏りと RMSE
+
+規準の関数を与えると、`Bootstrap` は、ブートストラップ標本が平均して規準からどれだけ離れているか
+（`bootstrap_bias`）と、平均二乗誤差の平方根（`bootstrap_rmse`）も返す。規準は、X 版のとりうる得点
+ごとに 1 つの値を持つ配列である。与えなければ、標本全体から推定した関数が規準になる。
+
+```python
+criterion = equipercentile.equated
+checked = fe.equate(
+    x,
+    y,
+    method="linear",
+    standard_error=fe.Bootstrap(rng=4, n_replications=200, criterion=criterion),
+)
+checked.bootstrap_bias  # ブートストラップ標本での平均 − 規準
+checked.bootstrap_rmse  # 平均二乗誤差の平方根: 偏りと標準誤差を合わせたもの
+```
+
+### 母集団不変性
+
+等化関数は、計算に使った受験者の集団に依存しないのが望ましい。これを調べるには、全体と部分集団の
+それぞれで等化し、結果を `population_invariance()` に渡す。Dorans & Holland (2000) の、得点ごとの
+RMSD と全体の REMSD が返る。どちらも、全体での Y 版の標準偏差を単位とする。ここでは部分集団を
+無作為に半分ずつにしたので、値は小さい。
+
+```python
+group = rng.integers(0, 2, x_scores.size), rng.integers(0, 2, y_scores.size)
+subgroups = [
+    fe.equate(
+        fe.ScoreDistribution.from_scores(x_scores[group[0] == g], score_range=(0, 40)),
+        fe.ScoreDistribution.from_scores(y_scores[group[1] == g], score_range=(0, 40)),
+        method="linear",
+    )
+    for g in (0, 1)
+]
+invariance = fe.population_invariance(linear, subgroups)
+invariance.remsd  # 得点の範囲全体で 1 つの値
+invariance.table.head(3)  # score、rmsd
+invariance.weights  # X 版での部分集団の大きさの割合
+```
+
+既定では、部分集団の重みは X 版の受験者数に比例する。ほかの重みは `weights=` で指定する。結果は
+`equate()` と `kernel_equate()` のどちらのものでもよい（等価群または単一群）。
+
+### 平均と連鎖
+
+`average_equatings()` は、X 版から Y 版への複数の関数の重みつき平均である。`compose_equatings()` は、
+中間の版を通って関数を順に適用する。どちらも `CompositeEquatingResult` を返し、`scores`、`equated`、
+`table`、`transform()` が使える。すべての成分が線形のときは `slope` と `intercept` も入る。
+
+```python
+average = fe.average_equatings([linear, equipercentile], weights=[0.5, 0.5])
+average.table.head(3)
+```
+
+```python
+z_scores = simulate_scores(rng.normal(0.0, 1.0, 2000), 40, 0.2)
+z = fe.ScoreDistribution.from_scores(z_scores, score_range=(0, 40))
+chain = fe.compose_equatings([linear, fe.equate(y, z, method="equipercentile")])
+chain.transform([10.5, 20.0])  # X 版の得点に対応する Z 版の得点
+fe.compose_equatings([linear, fe.equate(y, z, method="mean")]).slope
+```
+
+平均の重みは非負で、合計は 1 である。平均と連鎖の標準誤差は提供しない。
+
+## 11. エラーと警告
 
 例外と警告のクラスは `flexpyequate.errors` にある。
 
@@ -765,7 +878,7 @@ print(caught[0].category.__name__)
 # SparseDataWarning
 ```
 
-## 11. R パッケージとの違い
+## 12. R パッケージとの違い
 
 flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが、これらのパッケージが公刊された式と
 異なるところでは、公刊された式に従う。R の結果を再現するには次のようにする。
@@ -800,6 +913,13 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
 - **円弧。** 端点の外では、R `equate` は端点を通る直線をそのまま延ばす。flexpyequate は
   Livingston & Kim (2009) の記述どおり、端点を得点の範囲の端と結ぶ。端点が得点の範囲の端のとき（既定）は
   両者は一致する。
+- **ブートストラップの偏りと RMSE。** `equate::bootstrap` は `crit` を指定したときだけ返す。
+  flexpyequate は、規準がなければ標本全体から推定した関数を使う。
+- **平均。** `equate::composite` は合計が 1 でない重みも受けつける。`average_equatings()` は合計が
+  1 であることを求め、対称な重みはない。
+- **等パーセンタイル等化の標準誤差。** `equate(..., standard_error="analytic")` は `equate` と同じ
+  Lord (1982) の式である。`standard_error_of_difference()` は得点の確率についてのデルタ法を使い、
+  値は少し小さくなる。
 
 ## 参考文献
 
@@ -807,6 +927,8 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   equating. *Journal of Educational Measurement, 51*, 223–238.
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628.
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -824,5 +946,8 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.

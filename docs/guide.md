@@ -15,8 +15,9 @@ blocks on this page run top to bottom as one script. For the arguments of each f
 7. [Standard errors of equating](#7-standard-errors-of-equating)
 8. [Log-linear presmoothing](#8-log-linear-presmoothing)
 9. [Kernel equating](#9-kernel-equating)
-10. [Errors and warnings](#10-errors-and-warnings)
-11. [Differences from the R packages](#11-differences-from-the-r-packages)
+10. [Evaluating equating functions](#10-evaluating-equating-functions)
+11. [Errors and warnings](#11-errors-and-warnings)
+12. [Differences from the R packages](#12-differences-from-the-r-packages)
 
 ## 1. Setup and data
 
@@ -757,7 +758,126 @@ first_only = fe.kernel_equate(
 )
 ```
 
-## 10. Errors and warnings
+## 10. Evaluating equating functions
+
+### The difference between two methods
+
+Two methods applied to the same data give two functions. Whether they differ by more than
+sampling error is judged with the standard error of the difference (SEED). It cannot be
+computed from the two standard errors of equating, because the two estimates come from the same
+samples. `standard_error_of_difference()` takes the data and the two methods:
+
+```python
+seed = fe.standard_error_of_difference(x, y, methods=("linear", "equipercentile"))
+seed.head(3)  # score, difference (first minus second), seed
+```
+
+```text
+   score  difference      seed
+0    0.0    2.013805  0.491474
+1    1.0    1.811680  0.510700
+2    2.0    1.744170  0.465434
+```
+
+A common reading is to prefer the simpler method where the difference stays within two SEEDs:
+
+```python
+unclear = np.abs(seed["difference"]) < 2 * seed["seed"]
+seed["score"][unclear].to_numpy()
+
+anchor_seed = fe.standard_error_of_difference(xa, ya, methods=("tucker", "chained_linear"))
+```
+
+The default, `standard_error="analytic"`, is the delta method. It is available when both methods
+depend on the data through means, variances and covariances (identity, mean, linear, Tucker,
+Levine, chained linear, nominal weights, circle arc), and for equipercentile equating of
+equivalent groups against the identity, mean, linear or circle-arc method. For any other pair,
+pass a `Bootstrap`: both methods equate the same bootstrap samples.
+
+```python
+boot_seed = fe.standard_error_of_difference(
+    xa,
+    ya,
+    methods=("frequency_estimation", "chained_equipercentile"),
+    standard_error=fe.Bootstrap(rng=3, n_replications=200),
+)
+```
+
+For equipercentile equating the SEED uses the delta method on the score probabilities
+(Moses & Zhang, 2011), which gives a slightly smaller variance than Lord's formula of section 7;
+see [`standard_error_of_difference`](reference.md#standard_error_of_difference).
+
+### Bootstrap bias and RMSE
+
+With a criterion function, `Bootstrap` also reports how far the bootstrap samples are from it on
+average (`bootstrap_bias`) and the root mean squared error (`bootstrap_rmse`). The criterion is
+an array with one value per possible score of form X. Without one, the function estimated from
+the whole sample is the criterion.
+
+```python
+criterion = equipercentile.equated
+checked = fe.equate(
+    x,
+    y,
+    method="linear",
+    standard_error=fe.Bootstrap(rng=4, n_replications=200, criterion=criterion),
+)
+checked.bootstrap_bias  # mean over the bootstrap samples minus the criterion
+checked.bootstrap_rmse  # root mean squared error: bias and standard error together
+```
+
+### Population invariance
+
+An equating function should not depend on the group of examinees it was computed on. To check
+it, equate in the whole group and in each subgroup, and pass the results to
+`population_invariance()`. It returns the RMSD at each score and the REMSD of Dorans & Holland
+(2000), both in units of the standard deviation of form Y in the whole group. Here the two
+subgroups are random halves, so the values are small:
+
+```python
+group = rng.integers(0, 2, x_scores.size), rng.integers(0, 2, y_scores.size)
+subgroups = [
+    fe.equate(
+        fe.ScoreDistribution.from_scores(x_scores[group[0] == g], score_range=(0, 40)),
+        fe.ScoreDistribution.from_scores(y_scores[group[1] == g], score_range=(0, 40)),
+        method="linear",
+    )
+    for g in (0, 1)
+]
+invariance = fe.population_invariance(linear, subgroups)
+invariance.remsd  # one number for the whole score range
+invariance.table.head(3)  # score, rmsd
+invariance.weights  # relative sizes of the subgroups on form X
+```
+
+By default the subgroups are weighted by their numbers of examinees on form X; pass `weights=`
+for other weights. The results can come from `equate()` or `kernel_equate()`, for equivalent
+groups or a single group.
+
+### Averages and chains
+
+`average_equatings()` is the weighted average of several functions from form X to form Y;
+`compose_equatings()` applies functions one after another, through intermediate forms. Both
+return a `CompositeEquatingResult` with `scores`, `equated`, `table` and `transform()`; `slope`
+and `intercept` are set when every component is linear.
+
+```python
+average = fe.average_equatings([linear, equipercentile], weights=[0.5, 0.5])
+average.table.head(3)
+```
+
+```python
+z_scores = simulate_scores(rng.normal(0.0, 1.0, 2000), 40, 0.2)
+z = fe.ScoreDistribution.from_scores(z_scores, score_range=(0, 40))
+chain = fe.compose_equatings([linear, fe.equate(y, z, method="equipercentile")])
+chain.transform([10.5, 20.0])  # form-Z equivalents of form-X scores
+fe.compose_equatings([linear, fe.equate(y, z, method="mean")]).slope
+```
+
+The weights of an average are non-negative and sum to 1. Standard errors of averages and chains
+are not provided.
+
+## 11. Errors and warnings
 
 The exception and warning classes are in `flexpyequate.errors`.
 
@@ -802,7 +922,7 @@ print(caught[0].category.__name__)
 # SparseDataWarning
 ```
 
-## 11. Differences from the R packages
+## 12. Differences from the R packages
 
 flexpyequate is checked against R `equate`, `kequate` and `SNSequate`, but it follows the
 published formulas where the packages differ from them. To reproduce the R results:
@@ -841,6 +961,13 @@ published formulas where the packages differ from them. To reproduce the R resul
 - **Circle arc.** Outside the end points R `equate` continues the line through them;
   flexpyequate joins the end points to the ends of the score ranges, as Livingston & Kim (2009)
   describe. The two agree when the end points are the ends of the score ranges (the default).
+- **Bootstrap bias and RMSE.** `equate::bootstrap` returns them only with `crit`; without a
+  criterion flexpyequate uses the function estimated from the whole sample.
+- **Averages.** `equate::composite` accepts weights that do not sum to 1;
+  `average_equatings()` requires that they do, and has no symmetric weights.
+- **Standard error of equipercentile equating.** `equate(..., standard_error="analytic")` is
+  Lord's (1982) formula, as in `equate`. `standard_error_of_difference()` uses the delta method
+  on the score probabilities, which gives a slightly smaller value.
 
 ## References
 
@@ -848,6 +975,8 @@ published formulas where the packages differ from them. To reproduce the R resul
   equating. *Journal of Educational Measurement, 51*, 223–238.
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628.
+- Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
+  Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -865,5 +994,8 @@ published formulas where the packages differ from them. To reproduce the R resul
   *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
+- Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
+  extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
+  779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
