@@ -14,9 +14,10 @@ flexpyequate で得点分布を作り、等化し、結果を読む手順をま�
 7. [等化の標準誤差](#7-等化の標準誤差)
 8. [対数線形モデルによる事前平滑化](#8-対数線形モデルによる事前平滑化)
 9. [カーネル等化](#9-カーネル等化)
-10. [等化関数の評価](#10-等化関数の評価)
-11. [エラーと警告](#11-エラーと警告)
-12. [R パッケージとの違い](#12-r-パッケージとの違い)
+10. [ベイズ・ノンパラメトリック等化](#10-ベイズノンパラメトリック等化)
+11. [等化関数の評価](#11-等化関数の評価)
+12. [エラーと警告](#12-エラーと警告)
+13. [R パッケージとの違い](#13-r-パッケージとの違い)
 
 ## 1. 準備とデータ
 
@@ -852,7 +853,113 @@ covariate_kernel.table.head(3)  # score、equated、see
 使える。一方の母集団に現れる共変量の組み合わせは、もう一方にも現れなければならない。事前平滑化をすれば
 そうなる。共変量が多いと組み合わせごとの人数が少なくなるので、共変量を少なくするか、水準をまとめる。
 
-## 10. 等化関数の評価
+## 10. ベイズ・ノンパラメトリック等化
+
+等価群を、得点分布のベイズ・ノンパラメトリックモデルで等化する関数が 2 つある。どちらも、点推定だけでなく
+等化後得点の事後分布を返す。CRAN の R パッケージには、どちらにも対応する実装がない。
+
+### 独立なディリクレ過程
+
+`dirichlet_process_equate()` は Karabatsos & Walker (2009) の IDP モデルを実装している。2 つのフォームの
+分布関数に、独立なディリクレ過程の事前分布 $F_X \sim \mathrm{DP}(m_X, G_{0X})$、
+$F_Y \sim \mathrm{DP}(m_Y, G_{0Y})$ を置く。基準分布 $G_0$ は分布についての事前の見込みで、精度 $m$ は
+その見込みが観測何個ぶんに当たるかを表す。大きさ $n$ の標本の経験分布関数を $\hat F$ とすると
+
+$$
+F(t) \mid \text{データ} \sim \mathrm{Beta}\bigl(m G_0(t) + n \hat F(t),\;
+m [1 - G_0(t)] + n [1 - \hat F(t)]\bigr)
+$$
+
+で、等化関数は $e_Y(x) = F_Y^{-1}(F_X(x))$ である。精度と基準分布に既定値はない。
+
+```python
+idp = fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
+    base_x=fe.NormalBase.from_distribution(x),
+    base_y=fe.NormalBase.from_distribution(y),
+)
+idp.table  # score, equated（事後平均）, median, lower, upper
+idp.posterior_cdf(20.0, [18.0, 20.0, 22.0])  # Pr(得点 20 の等化後得点 <= 値 | データ)
+```
+
+`equated` は事後平均で、論文の点推定に当たる。事後中央値と等裾の信用区間（`credible_level`、既定 0.95）は
+追加したものである。乱数は使わない。等化後得点の事後分布関数 $\Pr(e_Y(x) \le y \mid \text{データ})$ を
+数値積分で計算し、`posterior_cdf()` がそれを返す。この関数は、フォーム Y の観測得点で跳び、そのあいだは
+連続である（連続の部分は基準分布から来る）。
+
+`NormalBase(mean, sd)` は正規分布。`UniformMixtureBase(scores, probabilities)` は、とりうる得点のそれぞれを、
+両側に増分の半分ずつの区間の上に一様に広げる。どちらにも `from_distribution()` があり、
+`ScoreDistribution` のモーメントまたは相対度数を取る。精度が大きいときは、基準分布の選び方で結果が決まる
+（論文の定理 1）。正規分布なら線形等化（2 つの標準偏差が等しければ平均等化）に、一様分布の混合なら
+等パーセンタイル等化に近づく。精度が 0 に近いときは、2 つの標本のベイズ流ブートストラップになる。
+
+```python
+fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=100.0,
+    precision_y=100.0,
+    base_x=fe.UniformMixtureBase.from_distribution(smooth_x.distribution),
+    base_y=fe.UniformMixtureBase.from_distribution(smooth_y.distribution),
+    credible_level=0.9,
+).table
+```
+
+フォーム X のとりうる得点について、その得点以下（またはそれより上）に受験者がおらず事前確率もないと、
+そこで $F_X$ は確実に 0（または 1）になり、等化後得点が定義できない。このとき `SpecificationError` になる。
+端の得点が観測されていない標本から一様分布の混合を作ると、こうなる。上の例のように事前平滑化した分布を
+使うか、正規分布の基準分布を使えば、こうならない。最高点と最低点では、精度が小さくても結果は基準分布の
+裾に依存する。
+
+### 潜在変数の混合モデル
+
+`latent_equate()` は Varas, González & Quintana (2020) のモデルを実装している。$C + 1$ 個のカテゴリを持つ
+得点を、連続な潜在変数 $Z$ の区間とみなす。しきい値は固定で、$(-10, 10)$ の上に等間隔に置く（両端の区間は
+無限に伸びる）。$Z$ は、ディリクレ過程による正規分布の混合に従う（成分は $C + 1$ 個で打ち切る）。フォーム
+ごとに Gibbs サンプラーで当てはめる。抽出ごとに、2 つの潜在分布のあいだの等パーセンタイル関数
+$\varphi = F_{Z_Y}^{-1} \circ F_{Z_X}$ を、フォーム X の各得点の潜在尺度の上の位置で評価する。
+
+```python
+with warnings.catch_warnings():
+    # 呼び出し方を示すだけの短い実行。実際には既定の設定か、それより長くする。
+    warnings.simplefilter("ignore", errors.ConvergenceWarning)
+    latent = fe.latent_equate(x, y, rng=1, n_iterations=300, n_burn_in=150, thinning=1, n_chains=2)
+
+latent.table[["score", "equated", "latent_equated", "see", "see_score", "lower", "upper"]]
+latent.table[["r_hat", "effective_sample_size"]]  # 収束診断
+latent.x_probabilities  # フォーム X の得点の確率（当てはめ値）
+latent.draws.shape  # (連鎖, 連鎖ごとの抽出, 得点)
+
+fe.LatentPrior(C0=10.0)  # ほかのハイパーパラメータ: latent_equate(..., prior=...)
+```
+
+| 列 | 意味 |
+|---|---|
+| `equated` | $\varphi$ の抽出がいちばん多く入る区間の、フォーム Y の得点。同数のときは小さいほうの得点 |
+| `latent_score`, `latent_equated` | 潜在尺度の上での得点の位置と、そこでの $\varphi$ の抽出の平均 |
+| `see` | 抽出の標準偏差（潜在尺度） |
+| `see_score` | `see` をフォーム Y の得点の単位に直した値。潜在尺度の上で、1 カテゴリの幅は $20 / (C + 1)$ |
+| `lower`, `upper` | $\varphi$ の最高事後密度区間（`credible_level`、既定 0.95） |
+| `r_hat`, `effective_sample_size` | 抽出の $\hat R$（連鎖を半分に分けて計算）と有効標本サイズ |
+
+- 2 つのフォームのとりうる得点の数は同じでなければならない。度数は整数でなければならない。
+- `rng` は必須。同じシードなら同じ結果になる。
+- 既定は 3 連鎖 × 6,000 反復で、最初の 3,000 を捨て、5 個ごとに 1 個を残す。論文のシミュレーション
+  （60,000、30,000、25 個ごと）より少ないので、`r_hat` と `effective_sample_size` を確かめる。どこかの得点で
+  `r_hat` が 1.1 を超えると `ConvergenceWarning` が出る。41 得点、フォームあたり 2,000 人では、既定の設定で
+  1 分ほどかかる。
+- `position="midpoint"`（既定）は得点をその区間の中点に置く。`position="left"` は左端に置く（論文に印刷されて
+  いる式）。左端では、2 つの分布が同じとき、潜在の等化後得点が 2 つの得点の境界に乗り、`equated` はほぼ
+  偶然で決まる。
+- 等化後得点は、得点について単調に増えるとは限らない。
+- サンプラーの 3 つのステップでは、論文の付録に印刷されている式ではなく、モデルの条件つき分布を使う
+  （成分の平均の分散、成分の精度の更新、ディリクレ過程の精度の更新）。
+- `LatentPrior` がハイパーパラメータを持つ。既定は論文の値（論文は `C0` に 2 と 10 の 2 つの値を挙げており、
+  既定は 2）。
+## 11. 等化関数の評価
 
 ### 2 つの手法の差
 
@@ -964,7 +1071,7 @@ fe.compose_equatings([linear, fe.equate(y, z, method="mean")]).slope
 
 平均の重みは非負で、合計は 1 である。平均と連鎖の標準誤差は提供しない。
 
-## 11. エラーと警告
+## 12. エラーと警告
 
 例外と警告のクラスは `flexpyequate.errors` にある。
 
@@ -1008,7 +1115,7 @@ print(caught[0].category.__name__)
 # SparseDataWarning
 ```
 
-## 12. R パッケージとの違い
+## 13. R パッケージとの違い
 
 flexpyequate は R `equate`・`kequate`・`SNSequate`・`betafunctions` と照合しているが、これらのパッケージが公刊された式と
 異なるところでは、公刊された式に従う。R の結果を再現するには次のようにする。
@@ -1094,5 +1201,14 @@ flexpyequate は R `equate`・`kequate`・`SNSequate`・`betafunctions` と照�
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
+- Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
+  *Journal of the American Statistical Association, 96*(453), 161–173.
+- Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013).
+  *Bayesian data analysis* (3rd ed.). CRC Press.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
   covariates design. *Applied Psychological Measurement, 39*(5), 349–361.

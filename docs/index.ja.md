@@ -58,6 +58,7 @@ linear.slope, linear.intercept
 | 多項式対数線形モデル、または 4 母数ベータ二項モデルで分布を平滑化する | `presmooth()`、`presmooth_beta_binomial()` |
 | 6 つのデザインでのカーネル等化（アンカーテストの代わりに共変量を使うものを含む）と標準誤差 | `kernel_equate()` |
 | 2 つの手法を比べる（差の標準誤差）、母集団不変性を調べる、等化関数を平均する・連鎖させる | `standard_error_of_difference()`、`population_invariance()`、`average_equatings()`、`compose_equatings()` |
+| 等価群のベイズ・ノンパラメトリック等化: ディリクレ過程の事前分布、または Gibbs サンプラーで当てはめる潜在変数の混合モデル | `dirichlet_process_equate()`, `latent_equate()` |
 
 ## 次に読むもの
 

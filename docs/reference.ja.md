@@ -14,6 +14,7 @@ flexpyequate の公開 API（`from flexpyequate import ...` で使えるもの�
 - 等化関数の評価: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
 - 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection), [`presmooth_beta_binomial`](#presmooth_beta_binomial), [`BetaBinomialResult`](#betabinomialresult)
 - カーネル等化: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
+- ベイズ・ノンパラメトリック等化: [`dirichlet_process_equate`](#dirichlet_process_equate), [`DirichletProcessEquatingResult`](#dirichletprocessequatingresult), [`NormalBase`](#normalbase), [`UniformMixtureBase`](#uniformmixturebase), [`latent_equate`](#latent_equate), [`LatentEquatingResult`](#latentequatingresult), [`LatentPrior`](#latentprior)
 - 例外と警告: [`flexpyequate.errors`](#flexpyequateerrors)
 - バージョン: [`__version__`](#__version__)
 
@@ -1145,6 +1146,208 @@ $w$ は得点の刻み幅の 4 分の 1 である。ペナルティは得点を�
 
 ---
 
+## ベイズ・ノンパラメトリック等化
+
+### `dirichlet_process_equate`
+
+```python
+dirichlet_process_equate(
+    x, y, *, precision_x, precision_y, base_x, base_y, credible_level=0.95
+)
+```
+
+2 つの分布関数に独立なディリクレ過程の事前分布を置いて、フォーム X をフォーム Y に等化する
+（Karabatsos & Walker, 2009 の IDP モデル）。独立な 2 標本のためのもの。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `x`, `y` | `ScoreDistribution` | 2 つの標本の得点分布 |
+| `precision_x`, `precision_y` | float | 事前分布の精度 $m_X > 0$、$m_Y > 0$（事前の標本サイズ）。既定値なし |
+| `base_x`, `base_y` | [`NormalBase`](#normalbase) または [`UniformMixtureBase`](#uniformmixturebase) | 得点の尺度の上の基準分布 $G_{0X}$、$G_{0Y}$。既定値なし |
+| `credible_level` | float | 等裾の信用区間が含む確率。既定 0.95 |
+
+[`DirichletProcessEquatingResult`](#dirichletprocessequatingresult) を返す。
+
+事前分布を $F_X \sim \mathrm{DP}(m_X, G_{0X})$、$F_Y \sim \mathrm{DP}(m_Y, G_{0Y})$、標本サイズを
+$n_X$、$n_Y$、経験分布関数を $\hat F_X$、$\hat F_Y$ とすると
+
+$$
+F_X(x) \mid \text{データ} \sim \mathrm{Beta}\bigl(a_X(x), b_X(x)\bigr), \qquad
+a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x), \quad
+b_X(x) = m_X [1 - G_{0X}(x)] + n_X [1 - \hat F_X(x)]
+$$
+
+で、$F_Y(y)$ も同様で独立である。等化関数は $e_Y(x) = F_Y^{-1}(F_X(x))$、
+$F_Y^{-1}(u) = \inf\{y : F_Y(y) \ge u\}$ で、その事後分布関数は
+
+$$
+H_x(y) = \Pr\bigl(e_Y(x) \le y \mid \text{データ}\bigr)
+= \int_0^1 \bigl[1 - I_u(a_Y(y), b_Y(y))\bigr]\, \beta\bigl(u; a_X(x), b_X(x)\bigr)\, du
+$$
+
+である。$I$ は正則化不完全ベータ関数、$\beta$ はベータ分布の密度。事後平均は
+$y_{\min} + \int [1 - H_x(y)]\, dy$、分位点は $\inf\{y : H_x(y) \ge p\}$ で、どちらも数値的に計算する
+（Gauss–Legendre 求積と二分法）。乱数は使わない。論文は $H_x$ の条件つきの形を与えたうえで標本抽出の手順を
+示すが、その手順は分布の連続部分が抜けているので使わない。事後中央値と信用区間は論文にない。
+
+精度が大きいと事後分布は基準分布に集中する（論文の定理 1）。基準分布が正規分布なら線形等化（標準偏差が
+等しければ平均等化）に、一様分布の混合なら等パーセンタイル等化になる。精度が 0 に近いと、事後分布は
+2 つの標本のベイズ流ブートストラップになる。
+
+引数の型や範囲が正しくないとき、またはフォーム X のとりうる得点で $F_X$ が確実に 0 か 1 になるとき
+（$a_X(x) = 0$ または $b_X(x) = 0$）、`SpecificationError` を出す。
+
+### `DirichletProcessEquatingResult`
+
+[`dirichlet_process_equate`](#dirichlet_process_equate) が返す。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `table` | `pandas.DataFrame` | フォーム X のとりうる得点ごとに 1 行。`score`、`equated`（等化後得点の事後平均）、`median`（事後中央値）、`lower` と `upper`（等裾の信用区間の両端） |
+| `x`, `y` | `ScoreDistribution` | 2 つの標本 |
+| `precision_x`, `precision_y` | float | 精度 |
+| `base_x`, `base_y` | `NormalBase` または `UniformMixtureBase` | 基準分布 |
+| `credible_level` | float | 信用区間が含む確率 |
+
+| メソッド | 戻り値 | 説明 |
+|---|---|---|
+| `posterior_cdf(score, values)` | `numpy.ndarray` | $H_x(y)$: `score`（任意の実数）の等化後得点が `values` の各値以下である事後確率 |
+
+### `NormalBase`
+
+```python
+NormalBase(mean, sd)
+NormalBase.from_distribution(distribution, *, ddof=0)
+```
+
+得点の尺度の上の正規分布 $N(\mu, \sigma^2)$ の基準分布。`sd` は正でなければならない。
+`from_distribution()` は `ScoreDistribution` の平均と標準偏差を取る（分散の除数は $n$ − `ddof`）。
+`cdf(values)` は分布関数を返す。
+
+### `UniformMixtureBase`
+
+```python
+UniformMixtureBase(scores, probabilities)
+UniformMixtureBase.from_distribution(distribution)
+```
+
+とりうる得点のそれぞれを、その区間の上に一様に広げた基準分布:
+
+$$
+G_0 = \sum_k g_k\, \mathrm{Uniform}\bigl(s_k - d/2,\ s_k + d/2\bigr) .
+$$
+
+$s_k$ は `scores`（狭義に増加し、増分 $d$ で等間隔）、$g_k$ は `probabilities`（負でなく、合計が 1）。
+`from_distribution()` は `ScoreDistribution` のとりうる得点と相対度数を取る。`cdf(values)` は分布関数
+（区分的に線形）を返す。
+
+### `latent_equate`
+
+```python
+latent_equate(
+    x, y, *, rng, prior=None, position="midpoint", n_iterations=6000, n_burn_in=3000,
+    thinning=5, n_chains=3, credible_level=0.95
+)
+```
+
+Varas, González & Quintana (2020) のベイズ・ノンパラメトリック潜在変数モデルで、フォーム X をフォーム Y に
+等化する。等価群のためのもの。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `x`, `y` | `ScoreDistribution` | 2 つの群の得点分布。度数は整数で、とりうる得点の数は同じ |
+| `rng` | `numpy.random.Generator` または int | 乱数生成器またはシード。必須 |
+| `prior` | [`LatentPrior`](#latentprior) または `None` | ハイパーパラメータ。既定は論文の値 |
+| `position` | str | `"midpoint"`（既定）: フォーム X の得点を、潜在尺度の上のその区間の中点に置く。`"left"`: 左端に置く（論文に印刷されている式） |
+| `n_iterations` | int | 連鎖ごとの反復数（バーンインを含む）。既定 6000 |
+| `n_burn_in` | int | 連鎖の最初に捨てる反復数。既定 3000 |
+| `thinning` | int | バーンインのあと、`thinning` 個ごとに 1 個を残す。既定 5 |
+| `n_chains` | int | フォームごとの連鎖の数。フォーム X の連鎖 $c$ とフォーム Y の連鎖 $c$ を対にする。既定 3 |
+| `credible_level` | float | 最高事後密度区間が含む確率。既定 0.95 |
+
+[`LatentEquatingResult`](#latentequatingresult) を返す。
+
+カテゴリ $\delta_0 < \dots < \delta_C$ を持つ得点は、連続な潜在変数の区間である:
+$X = \delta_h \iff Z \in (\gamma_h, \gamma_{h+1}]$。しきい値は固定で $\gamma_k = -10 + 20k / (C + 1)$。
+尤度では、両端のしきい値を $\mp\infty$ とする。$Z$ は、$N = C + 1$ 成分で打ち切ったディリクレ過程による
+正規混合に従う。
+
+$$
+F_Z(z) = \sum_{k=1}^{N} p_k\, \Phi\bigl((z - \mu_k) \sqrt{s_k}\bigr), \qquad
+p_k = V_k \prod_{l < k} (1 - V_l), \quad V_l \sim \mathrm{Beta}(1, M),\ V_N = 1 .
+$$
+
+事前分布は [`LatentPrior`](#latentprior) のとおり。フォームごとに、ブロック化 Gibbs サンプラー
+（Ishwaran & James, 2001。論文の付録 G）で当てはめる。抽出 $t$ について
+$\varphi^{(t)}(z) = F_{Z_Y}^{-1(t)}\bigl(F_{Z_X}^{(t)}(z)\bigr)$ を、フォーム X の各得点の位置
+$\delta^*_h$ で評価する。位置は $(\gamma_h + \gamma_{h+1}) / 2$、`position="left"` では $\gamma_h$。
+離散の等化後得点は、$\varphi^{(t)}(\delta^*_h)$ の値がいちばん多く入る区間 $(\gamma_k, \gamma_{k+1}]$ の
+フォーム Y の得点で、等化の標準誤差はそれらの値の標準偏差である。
+
+サンプラーの 3 つのステップでは、付録に印刷されている式ではなく、モデルの条件つき分布を使う。成分 $l$ の
+観測数を $n_l$、その平均を $\bar z_l$、偏差平方和を $SS_l$ とすると
+
+$$
+s_l \sim \mathrm{Gamma}\Bigl(\alpha_0 + \frac{n_l}{2},\
+\beta + \frac{SS_l}{2} + \frac{n_l (\bar z_l - \lambda)^2}{2 (n_l \tau + 1)}\Bigr), \qquad
+\mu_l \mid s_l \sim N\Bigl(\frac{\lambda / \tau + n_l \bar z_l}{n_l + 1 / \tau},\
+\frac{1}{s_l (n_l + 1 / \tau)}\Bigr),
+$$
+
+$$
+M \sim \mathrm{Gamma}\Bigl(a_0 + N - 1,\ b_0 - \sum_{k < N} \log(1 - V_k)\Bigr) .
+$$
+
+2 つのフォームのとりうる得点の数が違うとき、度数が整数でないとき、引数が範囲外のとき、
+`SpecificationError` を出す。どこかの得点で `r_hat` が 1.1 を超えると `ConvergenceWarning` を出す。
+
+### `LatentEquatingResult`
+
+[`latent_equate`](#latent_equate) が返す。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `table` | `pandas.DataFrame` | フォーム X の得点ごとに 1 行。列は下の表 |
+| `draws` | 形 (連鎖, 抽出, 得点) の `numpy.ndarray` | $\varphi(\delta^*_h)$ の抽出 |
+| `x_probabilities`, `y_probabilities` | `numpy.ndarray` | モデルのもとでの得点の確率の事後平均 |
+| `x`, `y` | `ScoreDistribution` | 2 つの標本 |
+| `prior` | `LatentPrior` | ハイパーパラメータ |
+| `position` | str | `"midpoint"` または `"left"` |
+| `credible_level` | float | 区間が含む確率 |
+| `n_iterations`, `n_burn_in`, `thinning`, `n_chains` | int | サンプラーの設定 |
+
+| `table` の列 | 説明 |
+|---|---|
+| `score` | フォーム X の得点 |
+| `equated` | 抽出がいちばん多く入る区間の、フォーム Y の得点。同数のときは小さいほうの得点 |
+| `latent_score` | 潜在尺度の上での得点の位置 $\delta^*_h$ |
+| `latent_equated` | $\varphi(\delta^*_h)$ の抽出の平均 |
+| `see` | 抽出の標準偏差（除数は抽出の数 − 1）。潜在尺度の上の値 |
+| `see_score` | `see` に、フォーム Y の得点の増分を $20 / (C + 1)$（潜在尺度の上での 1 カテゴリの幅）で割った値を掛けたもの |
+| `lower`, `upper` | 最高事後密度区間: 抽出のうち `credible_level` の割合を含む最短の区間 |
+| `r_hat` | 抽出の $\hat R$。各連鎖を半分に分けて計算する（Gelman et al., 2013） |
+| `effective_sample_size` | 抽出の有効標本サイズ（Gelman et al., 2013） |
+
+### `LatentPrior`
+
+```python
+LatentPrior(alpha0=3.0, q0=0.0, Q0=49.0, w0=3.0, W0=49.0, c0=20.0, C0=2.0, a0=4.0, b0=2.0)
+```
+
+[`latent_equate`](#latent_equate) のハイパーパラメータ:
+
+$$
+\mu_l \mid s_l \sim N(\lambda, \tau / s_l), \quad s_l \sim \mathrm{Gamma}(\alpha_0, \beta), \quad
+\lambda \sim N(q_0, Q_0), \quad \tau \sim \mathrm{IG}(w_0, W_0), \quad
+\beta \sim \mathrm{Gamma}(c_0, C_0), \quad M \sim \mathrm{Gamma}(a_0, b_0) .
+$$
+
+$s_l$ は成分 $l$ の精度、$N$ の第 2 引数は分散、Gamma は形状とレート、IG（逆ガンマ）は形状と尺度。既定は
+Varas, González & Quintana (2020) の値。論文は $C_0$ を、モデルの節で 2、適用例で 10 としている。`q0` 以外は
+正でなければならない。
+
+---
+
 ## `flexpyequate.errors`
 
 例外と警告のクラス。ライブラリが意図して送出するエラーはすべて `FlexpyequateError` を、警告はすべて
@@ -1207,6 +1410,8 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   (pp. 9–49). Academic Press.
 - Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
+- Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013).
+  *Bayesian data analysis* (3rd ed.). CRC Press.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
@@ -1216,6 +1421,10 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
+  *Journal of the American Statistical Association, 96*(453), 161–173.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
 - Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
   common-item design. *Journal of Educational Measurement, 47*, 286–298.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
@@ -1242,6 +1451,9 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
   extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
   779–803.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with

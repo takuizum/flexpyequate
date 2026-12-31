@@ -15,6 +15,7 @@ and results are read-only.
 - Evaluation: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
 - Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection), [`presmooth_beta_binomial`](#presmooth_beta_binomial), [`BetaBinomialResult`](#betabinomialresult)
 - Kernel equating: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
+- Bayesian nonparametric equating: [`dirichlet_process_equate`](#dirichlet_process_equate), [`DirichletProcessEquatingResult`](#dirichletprocessequatingresult), [`NormalBase`](#normalbase), [`UniformMixtureBase`](#uniformmixturebase), [`latent_equate`](#latent_equate), [`LatentEquatingResult`](#latentequatingresult), [`LatentPrior`](#latentprior)
 - Exceptions and warnings: [`flexpyequate.errors`](#flexpyequateerrors)
 - Version: [`__version__`](#__version__)
 
@@ -1205,6 +1206,218 @@ implementation.
 
 ---
 
+## Bayesian nonparametric equating
+
+### `dirichlet_process_equate`
+
+```python
+dirichlet_process_equate(
+    x, y, *, precision_x, precision_y, base_x, base_y, credible_level=0.95
+)
+```
+
+Equate form X to form Y with independent Dirichlet process priors on the two distribution
+functions (the IDP model of Karabatsos & Walker, 2009), for two independent samples.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `x`, `y` | `ScoreDistribution` | Score distributions of the two samples |
+| `precision_x`, `precision_y` | float | Precisions $m_X > 0$, $m_Y > 0$ of the priors (prior sample sizes). No default |
+| `base_x`, `base_y` | [`NormalBase`](#normalbase) or [`UniformMixtureBase`](#uniformmixturebase) | Base distributions $G_{0X}$, $G_{0Y}$ on the score scales. No default |
+| `credible_level` | float | Probability content of the equal-tailed credible interval. Default 0.95 |
+
+Returns a [`DirichletProcessEquatingResult`](#dirichletprocessequatingresult).
+
+With priors $F_X \sim \mathrm{DP}(m_X, G_{0X})$ and $F_Y \sim \mathrm{DP}(m_Y, G_{0Y})$, sample
+sizes $n_X$, $n_Y$ and empirical distribution functions $\hat F_X$, $\hat F_Y$,
+
+$$
+F_X(x) \mid \text{data} \sim \mathrm{Beta}\bigl(a_X(x), b_X(x)\bigr), \qquad
+a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x), \quad
+b_X(x) = m_X [1 - G_{0X}(x)] + n_X [1 - \hat F_X(x)],
+$$
+
+and likewise for $F_Y(y)$, independently. The equating function is
+$e_Y(x) = F_Y^{-1}(F_X(x))$ with $F_Y^{-1}(u) = \inf\{y : F_Y(y) \ge u\}$, and its posterior
+distribution function is
+
+$$
+H_x(y) = \Pr\bigl(e_Y(x) \le y \mid \text{data}\bigr)
+= \int_0^1 \bigl[1 - I_u(a_Y(y), b_Y(y))\bigr]\, \beta\bigl(u; a_X(x), b_X(x)\bigr)\, du,
+$$
+
+with $I$ the regularised incomplete beta function and $\beta$ the beta density. The posterior
+mean is $y_{\min} + \int [1 - H_x(y)]\, dy$ and the quantiles are $\inf\{y : H_x(y) \ge p\}$;
+both are computed numerically (Gauss–Legendre quadrature and bisection), without random
+numbers. The article gives the conditional form of $H_x$ and describes a sampling procedure,
+which leaves out the continuous part of the distribution; that procedure is not used. The
+posterior median and the credible interval are not in the article.
+
+With large precisions the posterior concentrates on the base distributions (Theorem 1 of the
+article): normal base distributions give linear equating (mean equating if their standard
+deviations are equal), uniform mixtures give equipercentile equating. With precisions near 0
+the posterior is the Bayesian bootstrap of the two samples.
+
+Raises `SpecificationError` if an argument is of the wrong type or out of range, or if $F_X$
+is 0 or 1 with certainty at a possible score of form X ($a_X(x) = 0$ or $b_X(x) = 0$).
+
+### `DirichletProcessEquatingResult`
+
+Returned by [`dirichlet_process_equate`](#dirichlet_process_equate).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `table` | `pandas.DataFrame` | One row per possible score of form X: `score`; `equated`, the posterior mean of the equated score; `median`, the posterior median; `lower` and `upper`, the ends of the equal-tailed credible interval |
+| `x`, `y` | `ScoreDistribution` | The two samples |
+| `precision_x`, `precision_y` | float | The precisions |
+| `base_x`, `base_y` | `NormalBase` or `UniformMixtureBase` | The base distributions |
+| `credible_level` | float | Probability content of the credible interval |
+
+| Method | Returns | Description |
+|---|---|---|
+| `posterior_cdf(score, values)` | `numpy.ndarray` | $H_x(y)$: the posterior probability that the equated score of `score` (any real number) is at most each of `values` |
+
+### `NormalBase`
+
+```python
+NormalBase(mean, sd)
+NormalBase.from_distribution(distribution, *, ddof=0)
+```
+
+A normal base distribution $N(\mu, \sigma^2)$ on the score scale; `sd` must be positive.
+`from_distribution()` takes the mean and the standard deviation of a `ScoreDistribution`
+(variance divided by $n$ − `ddof`). `cdf(values)` returns the distribution function.
+
+### `UniformMixtureBase`
+
+```python
+UniformMixtureBase(scores, probabilities)
+UniformMixtureBase.from_distribution(distribution)
+```
+
+A base distribution that spreads each possible score uniformly over its interval,
+
+$$
+G_0 = \sum_k g_k\, \mathrm{Uniform}\bigl(s_k - d/2,\ s_k + d/2\bigr),
+$$
+
+with $s_k$ the `scores` (strictly increasing, equally spaced with increment $d$) and $g_k$ the
+`probabilities` (not negative, summing to 1). `from_distribution()` takes the possible scores
+and the relative frequencies of a `ScoreDistribution`. `cdf(values)` returns the distribution
+function, which is piecewise linear.
+
+### `latent_equate`
+
+```python
+latent_equate(
+    x, y, *, rng, prior=None, position="midpoint", n_iterations=6000, n_burn_in=3000,
+    thinning=5, n_chains=3, credible_level=0.95
+)
+```
+
+Equate form X to form Y with the Bayesian nonparametric latent model of Varas, González &
+Quintana (2020), for equivalent groups.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `x`, `y` | `ScoreDistribution` | Score distributions of the two groups, with integer frequencies and the same number of possible scores |
+| `rng` | `numpy.random.Generator` or int | Random number generator or seed. Required |
+| `prior` | [`LatentPrior`](#latentprior) or `None` | Hyperparameters. Default: the values of the article |
+| `position` | str | `"midpoint"` (default): a score of form X is placed at the midpoint of its interval of the latent scale. `"left"`: at the left end, the formula printed in the article |
+| `n_iterations` | int | Iterations of each chain, burn-in included. Default 6000 |
+| `n_burn_in` | int | Iterations discarded at the start of each chain. Default 3000 |
+| `thinning` | int | Every `thinning`-th iteration after the burn-in is kept. Default 5 |
+| `n_chains` | int | Chains per form; chain $c$ of form X is paired with chain $c$ of form Y. Default 3 |
+| `credible_level` | float | Probability content of the highest posterior density interval. Default 0.95 |
+
+Returns a [`LatentEquatingResult`](#latentequatingresult).
+
+A score with categories $\delta_0 < \dots < \delta_C$ is an interval of a continuous latent
+variable, $X = \delta_h \iff Z \in (\gamma_h, \gamma_{h+1}]$, with fixed thresholds
+$\gamma_k = -10 + 20k / (C + 1)$; in the likelihood the two outer thresholds are
+$\mp\infty$. $Z$ has a Dirichlet process mixture of normals truncated to $N = C + 1$
+components,
+
+$$
+F_Z(z) = \sum_{k=1}^{N} p_k\, \Phi\bigl((z - \mu_k) \sqrt{s_k}\bigr), \qquad
+p_k = V_k \prod_{l < k} (1 - V_l), \quad V_l \sim \mathrm{Beta}(1, M),\ V_N = 1,
+$$
+
+with the priors of [`LatentPrior`](#latentprior). Each form is fitted separately with a
+blocked Gibbs sampler (Ishwaran & James, 2001; appendix G of the article). For draw $t$,
+$\varphi^{(t)}(z) = F_{Z_Y}^{-1(t)}\bigl(F_{Z_X}^{(t)}(z)\bigr)$ is evaluated at the position
+$\delta^*_h$ of every score of form X: $(\gamma_h + \gamma_{h+1}) / 2$, or $\gamma_h$ with
+`position="left"`. The discrete equated score is the score of form Y whose interval
+$(\gamma_k, \gamma_{k+1}]$ holds most of the values $\varphi^{(t)}(\delta^*_h)$, and the
+standard error of equating is their standard deviation.
+
+Three steps of the sampler use the conditional distributions of the model where the appendix
+prints other formulas. With $n_l$ observations in component $l$, their mean $\bar z_l$ and sum
+of squared deviations $SS_l$:
+
+$$
+s_l \sim \mathrm{Gamma}\Bigl(\alpha_0 + \frac{n_l}{2},\
+\beta + \frac{SS_l}{2} + \frac{n_l (\bar z_l - \lambda)^2}{2 (n_l \tau + 1)}\Bigr), \qquad
+\mu_l \mid s_l \sim N\Bigl(\frac{\lambda / \tau + n_l \bar z_l}{n_l + 1 / \tau},\
+\frac{1}{s_l (n_l + 1 / \tau)}\Bigr),
+$$
+
+$$
+M \sim \mathrm{Gamma}\Bigl(a_0 + N - 1,\ b_0 - \sum_{k < N} \log(1 - V_k)\Bigr) .
+$$
+
+Raises `SpecificationError` if the two forms have different numbers of possible scores, a
+frequency is not an integer, or an argument is out of range. Issues a `ConvergenceWarning` if
+`r_hat` is above 1.1 at some score.
+
+### `LatentEquatingResult`
+
+Returned by [`latent_equate`](#latent_equate).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `table` | `pandas.DataFrame` | One row per score of form X; the columns are below |
+| `draws` | `numpy.ndarray` of shape (chains, draws, scores) | The draws of $\varphi(\delta^*_h)$ |
+| `x_probabilities`, `y_probabilities` | `numpy.ndarray` | Posterior means of the probabilities of the scores under the model |
+| `x`, `y` | `ScoreDistribution` | The two samples |
+| `prior` | `LatentPrior` | The hyperparameters |
+| `position` | str | `"midpoint"` or `"left"` |
+| `credible_level` | float | Probability content of the interval |
+| `n_iterations`, `n_burn_in`, `thinning`, `n_chains` | int | Settings of the sampler |
+
+| Column of `table` | Description |
+|---|---|
+| `score` | Score of form X |
+| `equated` | Score of form Y whose interval holds most of the draws; ties go to the lower score |
+| `latent_score` | Position $\delta^*_h$ of the score on the latent scale |
+| `latent_equated` | Mean of the draws of $\varphi(\delta^*_h)$ |
+| `see` | Standard deviation of the draws (divisor: number of draws − 1), on the latent scale |
+| `see_score` | `see` times the increment of the scores of form Y over $20 / (C + 1)$, the width of a category on the latent scale |
+| `lower`, `upper` | Highest posterior density interval: the shortest interval that holds the share `credible_level` of the draws |
+| `r_hat` | Potential scale reduction factor of the draws, with every chain split in two (Gelman et al., 2013) |
+| `effective_sample_size` | Effective sample size of the draws (Gelman et al., 2013) |
+
+### `LatentPrior`
+
+```python
+LatentPrior(alpha0=3.0, q0=0.0, Q0=49.0, w0=3.0, W0=49.0, c0=20.0, C0=2.0, a0=4.0, b0=2.0)
+```
+
+Hyperparameters of [`latent_equate`](#latent_equate):
+
+$$
+\mu_l \mid s_l \sim N(\lambda, \tau / s_l), \quad s_l \sim \mathrm{Gamma}(\alpha_0, \beta), \quad
+\lambda \sim N(q_0, Q_0), \quad \tau \sim \mathrm{IG}(w_0, W_0), \quad
+\beta \sim \mathrm{Gamma}(c_0, C_0), \quad M \sim \mathrm{Gamma}(a_0, b_0),
+$$
+
+with $s_l$ the precision of component $l$, the second argument of $N$ a variance, Gamma with
+shape and rate, and IG (inverse gamma) with shape and scale. The defaults are the values of
+Varas, González & Quintana (2020); the article gives $C_0 = 2$ with the model and $C_0 = 10$ in
+its application. All values except `q0` must be positive.
+
+---
+
 ## `flexpyequate.errors`
 
 Exception and warning classes. All errors raised intentionally by the library derive from
@@ -1273,6 +1486,8 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   (pp. 9–49). Academic Press.
 - Dorans, N. J., & Holland, P. W. (2000). Population invariance and the equatability of tests:
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
+- Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013).
+  *Bayesian data analysis* (3rd ed.). CRC Press.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
 - Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
@@ -1282,6 +1497,10 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Ishwaran, H., & James, L. F. (2001). Gibbs sampling methods for stick-breaking priors.
+  *Journal of the American Statistical Association, 96*(453), 161–173.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
 - Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
   common-item design. *Journal of Educational Measurement, 47*, 286–298.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
@@ -1308,6 +1527,9 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
 - Moses, T., & Zhang, W. (2011). Standard errors of equating differences: Prior developments,
   extensions, and simulations. *Journal of Educational and Behavioral Statistics, 36*(6),
   779–803.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with

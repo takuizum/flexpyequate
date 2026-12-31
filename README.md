@@ -37,6 +37,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Standard errors of equating | `equate(..., standard_error="analytic")`: delta method for mean, linear, Tucker, Levine, chained linear and Braun–Holland equating (distribution-free, or `"analytic_normal"`), Lord's (1982) formula for equipercentile equating of equivalent groups; `standard_error=Bootstrap(rng=..., n_replications=...)` for every method | R `equate` (analytic); independent R implementation; bootstrap: statistical agreement with `equate::bootstrap` and with the analytic values |
 | Small-sample methods | `equate(xa, ya, method="nominal_weights")` (nominal weights mean equating; Babcock, Albano & Raymond, 2012); `method="circle_arc"` or `method=CircleArc(...)` (Livingston & Kim, 2009) in every design, simplified or symmetric arc, end points at the score range or given, middle point with an anchor test from the nominal weights, Tucker, Levine, Braun–Holland or chained methods; `identity_weight` averages any equating function with the identity (the synthetic function of Kim, von Davier & Haberman, 2008); analytic (delta method) and bootstrap standard errors | R `equate`; independent R implementation of the published formulas; bootstrap: statistical agreement with `equate::bootstrap`; analytic standard errors: closed forms, an independent numerical delta method and simulation |
 | Evaluation of equating functions | `standard_error_of_difference(x, y, methods=(a, b))`: standard error of the difference between two methods on the same data (delta method for the methods that depend on moments, and for equipercentile equating of equivalent groups, Moses & Zhang, 2011; bootstrap for every pair); `Bootstrap(criterion=...)`: bootstrap bias and RMSE; `population_invariance()`: RMSD and REMSD of Dorans & Holland (2000); `average_equatings()` and `compose_equatings()`: weighted averages and chains of equating functions | R `equate` (bootstrap, averages, chains); the formulas of Dorans & Holland written out in R; the analytic SEED, for which R has no reference, against a numerical delta method on the cell probabilities, simulation and the bootstrap |
+| Bayesian nonparametric equating | `dirichlet_process_equate()`: independent Dirichlet process priors on the two score distributions (Karabatsos & Walker, 2009), with the posterior mean, median and credible interval of the equated score computed by numerical integration; normal base distributions or base distributions that spread each score over its interval. `latent_equate()`: the latent model of Varas, González & Quintana (2020), a Dirichlet process mixture of normals behind the scores, fitted with a Gibbs sampler; discrete equated scores, standard errors, convergence diagnostics | No implementation in R on CRAN. Theory (the conditional distributions of the sampler against numerical normalisation, a joint-distribution test of the sampler, the posterior against simulation, the limits that give linear and equipercentile equating) and recovery of known distributions from simulated data |
 
 ## Installation
 
@@ -209,6 +210,19 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # single group
 xc_fit = fe.presmooth(xc, degree=(4, 0), cross_terms=(), additional_terms=terms_x)
 yc_fit = fe.presmooth(yc, degree=(4, 0), cross_terms=(), additional_terms=terms_y)
 fe.kernel_equate(xc_fit, yc_fit, design="covariates")
+
+# Bayesian nonparametric equating (equivalent groups)
+idp = fe.dirichlet_process_equate(
+    x,
+    y,
+    precision_x=5.0,
+    precision_y=5.0,
+    base_x=fe.NormalBase.from_distribution(x),
+    base_y=fe.NormalBase.from_distribution(y),
+)
+idp.table  # score, equated (posterior mean), median, lower, upper
+latent = fe.latent_equate(x, y, rng=1)  # Gibbs sampler; x and y with equally many scores
+latent.table  # score, equated, latent_equated, see, see_score, lower, upper, r_hat, ...
 ```
 
 ## Notes on agreement with R
@@ -267,6 +281,15 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   of the true score is outside [0, 1]; flexpyequate then fits three moments (Hanson, 1991), as
   `BB.smooth` does.
 
+- The Bayesian nonparametric models have no counterpart on CRAN (`SNSequate::BNP.eq` is an empty
+  stub there), so they are checked against theory and simulated data only. They differ from
+  the articles in documented points: `dirichlet_process_equate()` integrates the posterior
+  distribution of the equated score numerically, where Karabatsos & Walker (2009) describe a
+  sampling procedure that leaves out its continuous part; `latent_equate()` uses the
+  conditional distributions of the model in three steps of the sampler where the appendix of
+  Varas, González & Quintana (2020) prints other formulas, takes the two outer thresholds as
+  infinite, and by default places a score at the midpoint of its interval (`position="left"`
+  gives the printed formula).
 ## References
 
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
@@ -292,6 +315,11 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   779–803.
 - Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
   covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
+- Karabatsos, G., & Walker, S. G. (2009). A Bayesian nonparametric approach to test equating.
+  *Psychometrika, 74*(2), 211–232.
+- Varas, I. M., González, J., & Quintana, F. A. (2020). A Bayesian nonparametric latent approach
+  for score distributions in test equating. *Journal of Educational and Behavioral Statistics,
+  45*(6), 639–666.
 - Albano, A. D. (2016). equate: An R package for observed-score linking and equating. *Journal of
   Statistical Software, 74*(8).
 - Andersson, B., Bränberg, K., & Wiberg, M. (2013). Performing the kernel method of test equating

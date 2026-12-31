@@ -61,6 +61,7 @@ linear.slope, linear.intercept
 | Smooth a distribution with a polynomial log-linear model, or with the four-parameter beta binomial model | `presmooth()`, `presmooth_beta_binomial()` |
 | Kernel equating in six designs (also with covariates in place of an anchor test), with standard errors | `kernel_equate()` |
 | Compare two methods (standard error of the difference), check population invariance, average or chain equating functions | `standard_error_of_difference()`, `population_invariance()`, `average_equatings()`, `compose_equatings()` |
+| Bayesian nonparametric equating of equivalent groups: Dirichlet process priors, or a latent mixture model fitted by a Gibbs sampler | `dirichlet_process_equate()`, `latent_equate()` |
 
 ## Where to go next
 
