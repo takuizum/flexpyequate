@@ -3,7 +3,8 @@
 [English](guide.md) | 日本語
 
 flexpyequate で得点分布を作り、等化し、結果を読む手順をまとめる。このページのコード例は上から順に 1 つの
-スクリプトとして実行できる。関数ごとの引数は [API リファレンス](reference.ja.md) を参照。
+スクリプトとして実行できる。関数ごとの引数は [API リファレンス](reference.ja.md)、定義と式は
+[理論](theory.ja.md) を参照。
 
 1. [準備とデータ](#1-準備とデータ)
 2. [得点分布](#2-得点分布)
@@ -1136,7 +1137,9 @@ print(caught[0].category.__name__)
 ## 13. R パッケージとの違い
 
 flexpyequate は R `equate`・`kequate`・`SNSequate`・`betafunctions` と照合しているが、これらのパッケージが公刊された式と
-異なるところでは、公刊された式に従う。R の結果を再現するには次のようにする。
+異なるところでは、公刊された式に従う。R の関数・引数と flexpyequate の対応は
+[R ユーザーのために](r-users.ja.md) に、違いの全体と実測した大きさは
+[精度と検証](accuracy.ja.md#r-パッケージとの既知の違い) にまとめてある。R の結果を再現するには次のようにする。
 
 - **分散。** R `equate` は分散を $N - 1$ で割る。flexpyequate の既定は Kolen & Brennan の母集団形である。
   `ddof=1` を指定すると `equate` の線形等化と一致する。

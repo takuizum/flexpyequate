@@ -4,7 +4,7 @@ English | [日本語](guide.ja.md)
 
 How to describe score distributions, equate them and read the results with flexpyequate. The code
 blocks on this page run top to bottom as one script. For the arguments of each function see the
-[API reference](reference.md).
+[API reference](reference.md), and for the definitions and formulas [theory](theory.md).
 
 1. [Setup and data](#1-setup-and-data)
 2. [Score distributions](#2-score-distributions)
@@ -1207,7 +1207,10 @@ print(caught[0].category.__name__)
 ## 13. Differences from the R packages
 
 flexpyequate is checked against R `equate`, `kequate`, `SNSequate` and `betafunctions`, but it
-follows the published formulas where the packages differ from them. To reproduce the R results:
+follows the published formulas where the packages differ from them. The page
+[for R users](r-users.md) lists the R functions and arguments with their counterparts here, and
+[accuracy and validation](accuracy.md#known-differences-from-the-r-packages) has the full list
+of differences with the measured sizes. To reproduce the R results:
 
 - **Variances.** R `equate` divides variances by $N - 1$; flexpyequate uses the population form of
   Kolen & Brennan by default. Pass `ddof=1` to reproduce `equate`'s linear equating.

@@ -103,7 +103,10 @@ kernel.bandwidth_x, kernel.bandwidth_y  # 0.5083, 0.4859
 
 - [ユーザーガイド](guide.ja.md): 得点分布、デザインと手法、標準誤差、事前平滑化、カーネル等化、結果の読み方。
 - [機能一覧](features.ja.md): flexpyequate でできることを分野ごとに。未対応の機能も載せている。
+- [理論](theory.ja.md): 各手法とその標準誤差の定義と式の要約。
 - [API リファレンス](reference.ja.md): 公開しているクラスと関数のすべて。
 - [精度と検証](accuracy.ja.md): R との照合の方法、許容誤差、R パッケージとの既知の違い。
+- [R ユーザーのために](r-users.ja.md): `equate`・`kequate`・`SNSequate`・`betafunctions` の関数・引数と
+  flexpyequate の対応。
 - [flexpyequate の引用](citation.ja.md): APA 形式と BibTeX の例。
 - ソースコード、issue、リリース: [GitHub](https://github.com/takuizum/flexpyequate)。

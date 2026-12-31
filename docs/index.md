@@ -110,8 +110,12 @@ depends on neither.
   presmoothing, kernel equating, and how to read the results.
 - [Features](features.md): everything flexpyequate can do, by topic, and what is not supported
   yet.
+- [Theory](theory.md): the definitions and formulas of the methods and of their standard
+  errors, in brief.
 - [API reference](reference.md): every public class and function.
 - [Accuracy and validation](accuracy.md): how results are checked against R, tolerances, and
   known differences from the R packages.
+- [For R users](r-users.md): functions and arguments of `equate`, `kequate`, `SNSequate` and
+  `betafunctions` and their flexpyequate counterparts.
 - [Citing flexpyequate](citation.md): APA and BibTeX entries.
 - Source code, issues and releases: [GitHub](https://github.com/takuizum/flexpyequate).
