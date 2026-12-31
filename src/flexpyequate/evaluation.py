@@ -80,6 +80,13 @@ class CompositeEquatingResult:
         numpy.ndarray
             The weighted average of the components' equivalents, or the equivalents passed
             through the links of the chain; same shape as ``values``.
+
+        Notes
+        -----
+        Every component is evaluated with its own ``transform``, so scores outside the score
+        range are treated as each component treats them (see
+        :meth:`flexpyequate.EquatingResult.transform`): a linear component continues its line,
+        an equipercentile component returns the equivalent of percentile rank 0 or 100.
         """
         points = np.asarray(values, dtype=np.float64)
         if self.kind == "chain":

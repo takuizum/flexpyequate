@@ -680,3 +680,20 @@ def test_sparse_bootstrap_warning_reaches_the_caller() -> None:
         )
     assert any(issubclass(item.category, SparseDataWarning) for item in caught)
     assert all("test_evaluation" in str(item.filename) for item in caught)
+
+
+def test_composite_transform_outside_the_score_range_follows_the_components() -> None:
+    """Issue #7: an average or a chain treats scores outside the range as its components do."""
+    x = ScoreDistribution.from_frequencies(scores=range(5), frequencies=[4, 6, 6, 3, 1])
+    y = ScoreDistribution.from_frequencies(scores=range(5), frequencies=[2, 4, 6, 4, 4])
+    linear = equate(x, y, method="linear")
+    equipercentile = equate(x, y, method="equipercentile")
+    outside = np.array([-3.0, 9.0])
+    average = average_equatings([linear, equipercentile], weights=[0.25, 0.75])
+    expected = 0.25 * (linear.intercept + linear.slope * outside) + 0.75 * np.array([-0.5, 4.5])
+    np.testing.assert_allclose(average.transform(outside), expected, rtol=1e-14)
+    chain = compose_equatings([equipercentile, equate(y, x, method="linear")])
+    back = equate(y, x, method="linear")
+    np.testing.assert_allclose(
+        chain.transform(outside), back.intercept + back.slope * np.array([-0.5, 4.5]), rtol=1e-14
+    )
