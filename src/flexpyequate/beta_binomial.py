@@ -45,7 +45,9 @@ class BetaBinomialResult:
     n_moments_fitted : int
         4 if the fitted distribution has the first four moments of the observed one; 3 if the
         four-moment solution does not exist or is not valid, and the lower limit was chosen to
-        bring the kurtosis of the true score as close as possible to its estimate.
+        bring the kurtosis of the true score as close as possible to its estimate. Where the
+        four-moment solution has its lower limit exactly at 0 or its upper limit exactly at 1,
+        rounding decides between 4 and 3; the fitted distribution is the same in both cases.
     true_score_moments : pandas.Series
         ``mean``, ``variance``, ``skewness`` and ``kurtosis`` of the proportion-correct true
         score, estimated from the observed moments (not those of the fitted true-score

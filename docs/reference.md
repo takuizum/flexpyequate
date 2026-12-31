@@ -1028,7 +1028,7 @@ A fitted four-parameter beta binomial model, returned by
 | `alpha`, `beta` | float | Shape parameters of the true-score distribution |
 | `lower`, `upper` | float | Lower and upper limit of the proportion-correct true score, $0 \le l < u \le 1$ |
 | `lord_k` | float | Lord's $k$ of the conditional distribution; 0 is the binomial |
-| `n_moments_fitted` | int | 4 if the fitted distribution has the first four moments of the observed one; 3 if the four-moment solution does not exist or is not valid |
+| `n_moments_fitted` | int | 4 if the fitted distribution has the first four moments of the observed one; 3 if the four-moment solution does not exist or is not valid. Where that solution has its lower limit exactly at 0 or its upper limit exactly at 1, rounding decides between 4 and 3; the fitted distribution is the same in both cases |
 | `true_score_moments` | `pandas.Series` | `mean`, `variance`, `skewness` and `kurtosis` of the proportion-correct true score, estimated from the observed moments |
 
 | Property | Returns | Description |

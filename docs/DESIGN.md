@@ -1292,6 +1292,10 @@ no cancellation and is not negative for $r > -1$, so no tolerance is needed. The
 conditions ($l \ge 0$, $u \le 1$, $\alpha > 0$, $\beta > 0$) are kept exact, without a
 tolerance: at such a border the three-moment solution with $l = 0$ or $u = 1$ is a candidate
 and the fitted distribution changes continuously, only `n_moments_fitted` changes.
+**Decision** (owner, 2026-12-31): this is left as it is. For a distribution whose four-moment
+solution has $l = 0$ or $u = 1$ exactly, `n_moments_fitted` can be 4 on one machine and 3 on
+another, with the same fitted distribution (difference of the probabilities below $10^{-7}$,
+tested); stopping it would need a tolerance. The docstring and the reference say so.
 
 **Three moments** (eqs. 14–24). The solution above does not exist when the roots are not real,
 and is invalid when $l < 0$, $u > 1$, $\alpha \le 0$ or $\beta \le 0$. Then the first three
