@@ -113,7 +113,9 @@ def _check(
             linear.equated, book["linear_equated"], rtol=0, atol=LINEAR_EQUATED_TOL
         )
         np.testing.assert_allclose(linear.see, book["linear_see"], rtol=SEED_RTOL)
-        np.testing.assert_allclose(result.seed(linear)["seed"], book["seed_linear"], rtol=SEED_RTOL)
+        np.testing.assert_allclose(
+            result.standard_error_of_difference(linear)["seed"], book["seed_linear"], rtol=SEED_RTOL
+        )
     if "kequate_default" in case:
         default = case["kequate_default"]
         np.testing.assert_allclose(

@@ -16,8 +16,9 @@
 
 ## 最優先の原則
 
-1. **正しさ > 速さ > 機能の多さ。** 各機能は R（equate・kequate・SNSequate）と数値照合するテストが通るまで「完成」と
-   しない。R の焼き直しではなく数式から実装し、R は検証の参照値としてのみ使う。
+1. **正しさ > 速さ > 機能の多さ。** 各機能は、R（equate・kequate・SNSequate）との数値照合か、R に照合先がない場合は
+   理論値（閉じた式、既知の特殊ケース・極限、文献の数値例）または人工データによる検証のテストが通るまで「完成」と
+   しない。R に照合先がある機能は R と照合する。R の焼き直しではなく数式から実装し、R は検証の参照値としてのみ使う。
 2. **機能を水増ししない。** 未検証の機能を README に載せない。
 3. **JAX も flexpyirt も flexpyctt も import しない。** 乱数は `rng`（`numpy.random.Generator` または整数のシード）で
    受け取る。
@@ -42,8 +43,16 @@
 ## 開発フロー（CONTRIBUTING.md）
 
 - `feature/<slug>` と `fix/<issue番号>-<slug>` を `develop` から切り、`develop` へ PR。fix は issue 必須（`Closes #N`）。
-- リリースは `develop` → `main` の PR。タイトル `release(major|minor|patch): ...` で上げ方を決め、マージ後にオーナーが
-  `release` 環境を承認するとタグ `vX.Y.Z` と GitHub Release ができ、`pypi` ジョブが PyPI に公開する
-  （Trusted Publishing）。バージョンは git タグから（hatch-vcs、`pyproject.toml` に書かない）。最初のリリースは v0.1.0。
+- リリースは `develop` → `main` の PR。タイトル `release(major|minor|patch): ...` で上げ方を決め、マージするとすぐに
+  タグ `vX.Y.Z` と GitHub Release ができ（承認なし）、`pypi` ジョブはオーナーが `pypi` 環境を承認したあとに PyPI に
+  公開する（Trusted Publishing）。バージョンは git タグから（hatch-vcs、`pyproject.toml` に書かない）。最初のリリースは v0.1.0。
 - `README*.md` は PyPI にも表示されるのでリンクは絶対 URL。開発関連の情報は書かない。
+- `docs/`（`DESIGN*.md` を除く）はユーザー向けのドキュメントサイト（MkDocs、英日。`docs.yml` が `main` から
+  GitHub Pages に公開）。`index`・`guide`・`reference` の 3 ページ。プレビューは
+  `uv run --group docs mkdocs serve`、CI と同じ検査は `uv run --group docs mkdocs build --strict`。
+  - サイトのページにはマイルストーン、DESIGN の節番号、検証ケースの ID、開発の手順を書かない。
+  - `docs/` 内のリンクは相対リンク（日本語ページからは `*.ja.md` へ）。`DESIGN.md` へはサイトのページから
+    相対リンクを張らない（サイトに含まれない。必要なら GitHub の URL）。
+  - `docs/index.md` と `docs/guide.md` の Python ブロックは `tests/test_docs.py` が実行する。公開 API を
+    変えたら `docs/reference.md` と `docs/guide.md`（と `.ja.md`）も直す。
 - **PR はオーナーがレビューしてマージする。Claude は PR を作るまでで、マージしない。**

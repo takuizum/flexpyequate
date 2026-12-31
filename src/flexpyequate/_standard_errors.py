@@ -24,7 +24,7 @@ from typing import Literal
 import numpy as np
 
 from flexpyequate._neat import Anchor, GroupMoments
-from flexpyequate.distributions import FloatArray, percentile_rank_proportion
+from flexpyequate.distributions import FloatArray, _percentile_rank_proportion
 
 # Position of each moment of one sample in its moment vector.
 MEAN_FIRST, MEAN_SECOND, VAR_FIRST, COVARIANCE, VAR_SECOND = range(5)
@@ -147,6 +147,12 @@ def quadratic_form_se(
     return np.asarray(np.sqrt(np.maximum(variance, 0.0)), dtype=np.float64)
 
 
+def gradient_se(gradient: FloatArray, omega: FloatArray) -> FloatArray:
+    r"""Return :math:`\sqrt{g_i^\top \Omega\, g_i}` for each row :math:`g_i` of ``gradient``."""
+    variance = np.einsum("ik,kl,il->i", gradient, omega, gradient)
+    return np.asarray(np.sqrt(np.maximum(variance, 0.0)), dtype=np.float64)
+
+
 def mean_linear_gradients(
     method: Literal["mean", "linear"],
     mean_x: float,
@@ -265,6 +271,75 @@ def _embed(gradient: FloatArray, group: int) -> FloatArray:
     vector = np.zeros(2 * N_MOMENTS)
     vector[group * N_MOMENTS : (group + 1) * N_MOMENTS] = gradient
     return vector
+
+
+MiddlePoint = Literal[
+    "nominal_weights", "tucker", "levine_observed", "chained_mean", "chained_linear"
+]
+
+
+def middle_point_gradients(
+    source: MiddlePoint,
+    group_1: GroupMoments,
+    group_2: GroupMoments,
+    weight_1: float | None,
+    anchor: Anchor | None,
+    nominal_gamma: tuple[float, float] | None,
+) -> tuple[FloatArray, FloatArray]:
+    r"""Gradients of the point :math:`(x_M, y_M)` that an anchor-test method assigns to the means.
+
+    The ten moments are ordered as in :func:`anchor_linear_gradients`. With
+    :math:`\Delta_\mu = \mu_1(V) - \mu_2(V)`:
+
+    **Methods with a synthetic population** (:math:`x_M = \mu_s(X)`, :math:`y_M = \mu_s(Y)`),
+
+    .. math::
+
+        d\mu_s(X) &= d\mu_1(X) - w_2 \Delta_\mu\, d\gamma_1 - w_2 \gamma_1\, d\Delta_\mu \\
+        d\mu_s(Y) &= d\mu_2(Y) + w_1 \Delta_\mu\, d\gamma_2 + w_1 \gamma_2\, d\Delta_\mu,
+
+    with :math:`d\gamma = 0` for the nominal weights (the :math:`\gamma` are constants, so the
+    point is linear in the sample means and its covariance matrix is exact) and
+    :math:`d\gamma` of the Tucker or Levine method otherwise.
+
+    **Chained** (:math:`x_M = \mu_1(X)`, :math:`y_M = \mu_2(Y) + k \Delta_\mu`): :math:`k = 1`
+    for chained mean equating and :math:`k = \sigma_2(Y)/\sigma_2(V)` with
+    :math:`dk = \frac{k}{2}\bigl[d\sigma_2^2(Y)/\sigma_2^2(Y) - d\sigma_2^2(V)/\sigma_2^2(V)\bigr]`
+    for chained linear equating.
+
+    Returns
+    -------
+    x_gradient, y_gradient : numpy.ndarray of shape (10,)
+    """
+    mean_gap = group_1.mean_anchor - group_2.mean_anchor
+    d_mean_gap = _unit(MEAN_SECOND, 0) - _unit(MEAN_SECOND, 1)
+    if source in ("chained_mean", "chained_linear"):
+        d_y = _unit(MEAN_FIRST, 1) + d_mean_gap
+        if source == "chained_linear":
+            anchor_to_y = float(np.sqrt(group_2.variance_total / group_2.variance_anchor))
+            d_anchor_to_y = (anchor_to_y / 2) * (
+                _unit(VAR_FIRST, 1) / group_2.variance_total
+                - _unit(VAR_SECOND, 1) / group_2.variance_anchor
+            )
+            d_y = _unit(MEAN_FIRST, 1) + mean_gap * d_anchor_to_y + anchor_to_y * d_mean_gap
+        return _unit(MEAN_FIRST, 0), d_y
+
+    assert weight_1 is not None
+    weight_2 = 1.0 - weight_1
+    if source == "nominal_weights":
+        assert nominal_gamma is not None
+        g1, g2 = nominal_gamma
+        d_gamma_1 = d_gamma_2 = np.zeros(2 * N_MOMENTS)
+    else:
+        gamma_method: GammaMethod = "tucker" if source == "tucker" else "levine"
+        gamma_1 = _gamma(group_1, gamma_method, anchor)
+        gamma_2 = _gamma(group_2, gamma_method, anchor)
+        g1, g2 = gamma_1.value, gamma_2.value
+        d_gamma_1 = _embed(gamma_1.gradient, 0)
+        d_gamma_2 = _embed(gamma_2.gradient, 1)
+    d_x = _unit(MEAN_FIRST, 0) - weight_2 * mean_gap * d_gamma_1 - weight_2 * g1 * d_mean_gap
+    d_y = _unit(MEAN_FIRST, 1) + weight_1 * mean_gap * d_gamma_2 + weight_1 * g2 * d_mean_gap
+    return d_x, d_y
 
 
 def anchor_linear_gradients(
@@ -429,18 +504,10 @@ def braun_holland_se(
         Standard errors at ``x_scores``; ``None`` if an anchor score has probability zero in
         exactly one population, where the derivative does not exist.
     """
-    anchor_1 = joint_1.sum(axis=0)
-    anchor_2 = joint_2.sum(axis=0)
-    used = (anchor_1 > 0) | (anchor_2 > 0)
-    if np.any(used & ((anchor_1 <= 0) | (anchor_2 <= 0))):
+    stratified = _PostStratification.of(joint_1, joint_2, weight_1)
+    if stratified is None:
         return None
-    p, q = joint_1[:, used], joint_2[:, used]
-    h1, h2 = anchor_1[used], anchor_2[used]
-    weight_2 = 1.0 - weight_1
-    factor_p = weight_1 + weight_2 * h2 / h1
-    factor_q = weight_2 + weight_1 * h1 / h2
-    synthetic_x = p @ factor_p
-    synthetic_y = q @ factor_q
+    synthetic_x, synthetic_y = stratified.synthetic_x, stratified.synthetic_y
     mean_x = float(synthetic_x @ x_scores)
     mean_y = float(synthetic_y @ y_scores)
     variance_x = float(synthetic_x @ (x_scores - mean_x) ** 2)
@@ -452,24 +519,104 @@ def braun_holland_se(
         2 * variance_x
     )
     b = y_scores[None, :] + slope * np.outer(deviation, (y_scores - mean_y) ** 2) / (2 * variance_y)
-    a_bar = a @ p  # (n_scores, n_anchor)
-    b_bar = b @ q
-    gradient_p = (
-        a[:, :, None] * factor_p[None, None, :]
-        + (-weight_2 * h2 / h1**2 * a_bar + weight_1 * b_bar / h2)[:, None, :]
-    )
-    gradient_q = (
-        b[:, :, None] * factor_q[None, None, :]
-        + (-weight_1 * h1 / h2**2 * b_bar + weight_2 * a_bar / h1)[:, None, :]
-    )
+    return stratified.standard_error(a, b, n_1, n_2)
 
-    def multinomial_variance(gradient: FloatArray, cells: FloatArray, n: float) -> FloatArray:
-        first = np.einsum("ijl,jl->i", gradient, cells)
-        second = np.einsum("ijl,jl->i", gradient**2, cells)
-        return np.asarray((second - first**2) / n, dtype=np.float64)
 
-    variance = multinomial_variance(gradient_p, p, n_1) + multinomial_variance(gradient_q, q, n_2)
-    return np.asarray(np.sqrt(np.maximum(variance, 0.0)), dtype=np.float64)
+def post_stratified_mean_se(
+    x_scores: FloatArray,
+    y_scores: FloatArray,
+    joint_1: FloatArray,
+    joint_2: FloatArray,
+    n_1: float,
+    n_2: float,
+    weight_1: float,
+    gradient: FloatArray,
+) -> FloatArray | None:
+    r"""Return the standard error of a function of the post-stratified means.
+
+    For :math:`e = e(\mu_s(X), \mu_s(Y))` with derivatives :math:`(e_x, e_y)` (one row of
+    ``gradient`` per equated score), :math:`de = \sum_j e_x x_j\, df_s(x_j) +
+    \sum_k e_y y_k\, dg_s(y_k)`: the coefficients :math:`A_j = e_x x_j` and
+    :math:`B_k = e_y y_k` in the derivation of :func:`braun_holland_se`.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        ``None`` if an anchor score has probability zero in exactly one population.
+    """
+    stratified = _PostStratification.of(joint_1, joint_2, weight_1)
+    if stratified is None:
+        return None
+    a = gradient[:, :1] * x_scores[None, :]
+    b = gradient[:, 1:] * y_scores[None, :]
+    return stratified.standard_error(a, b, n_1, n_2)
+
+
+@dataclass(frozen=True)
+class _PostStratification:
+    """Joint probabilities restricted to the observed anchor scores, and the synthetic margins."""
+
+    p: FloatArray
+    q: FloatArray
+    h1: FloatArray
+    h2: FloatArray
+    weight_1: float
+
+    @classmethod
+    def of(
+        cls, joint_1: FloatArray, joint_2: FloatArray, weight_1: float
+    ) -> _PostStratification | None:
+        anchor_1 = joint_1.sum(axis=0)
+        anchor_2 = joint_2.sum(axis=0)
+        used = (anchor_1 > 0) | (anchor_2 > 0)
+        if np.any(used & ((anchor_1 <= 0) | (anchor_2 <= 0))):
+            return None
+        return cls(joint_1[:, used], joint_2[:, used], anchor_1[used], anchor_2[used], weight_1)
+
+    @property
+    def factor_p(self) -> FloatArray:
+        return np.asarray(self.weight_1 + (1.0 - self.weight_1) * self.h2 / self.h1)
+
+    @property
+    def factor_q(self) -> FloatArray:
+        return np.asarray((1.0 - self.weight_1) + self.weight_1 * self.h1 / self.h2)
+
+    @property
+    def synthetic_x(self) -> FloatArray:
+        return np.asarray(self.p @ self.factor_p)
+
+    @property
+    def synthetic_y(self) -> FloatArray:
+        return np.asarray(self.q @ self.factor_q)
+
+    def standard_error(self, a: FloatArray, b: FloatArray, n_1: float, n_2: float) -> FloatArray:
+        """Delta-method standard error of ``sum_j a_j df_s(x_j) + sum_k b_k dg_s(y_k)``.
+
+        ``a`` and ``b`` hold one row of coefficients per equated score; see
+        :func:`braun_holland_se` for the derivatives with respect to the cell probabilities.
+        """
+        p, q, h1, h2 = self.p, self.q, self.h1, self.h2
+        weight_1, weight_2 = self.weight_1, 1.0 - self.weight_1
+        a_bar = a @ p  # (n_scores, n_anchor)
+        b_bar = b @ q
+        gradient_p = (
+            a[:, :, None] * self.factor_p[None, None, :]
+            + (-weight_2 * h2 / h1**2 * a_bar + weight_1 * b_bar / h2)[:, None, :]
+        )
+        gradient_q = (
+            b[:, :, None] * self.factor_q[None, None, :]
+            + (-weight_1 * h1 / h2**2 * b_bar + weight_2 * a_bar / h1)[:, None, :]
+        )
+
+        def multinomial_variance(gradient: FloatArray, cells: FloatArray, n: float) -> FloatArray:
+            first = np.einsum("ijl,jl->i", gradient, cells)
+            second = np.einsum("ijl,jl->i", gradient**2, cells)
+            return np.asarray((second - first**2) / n, dtype=np.float64)
+
+        variance = multinomial_variance(gradient_p, p, n_1) + multinomial_variance(
+            gradient_q, q, n_2
+        )
+        return np.asarray(np.sqrt(np.maximum(variance, 0.0)), dtype=np.float64)
 
 
 def lord_equipercentile_se(
@@ -497,7 +644,7 @@ def lord_equipercentile_se(
     expression). The standard error is 0 where :math:`p` is 0 or 1.
     """
     increment = float(y_scores[1] - y_scores[0])
-    rank = percentile_rank_proportion(x_scores, x_cumulative, x_scores)
+    rank = _percentile_rank_proportion(x_scores, x_cumulative, x_scores)
     extended = np.concatenate(([0.0], y_cumulative))
     first_above = np.searchsorted(y_cumulative, rank, side="right")
     inside = (rank > 0) & (first_above < y_scores.size)

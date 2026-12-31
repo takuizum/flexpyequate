@@ -7,7 +7,7 @@ import pytest
 
 from flexpyequate import BivariateScoreDistribution, ScoreDistribution, presmooth
 from flexpyequate.errors import ConvergenceWarning, SpecificationError
-from flexpyequate.presmoothing import saturated_c_matrix
+from flexpyequate.presmoothing import _saturated_c_matrix
 
 
 def _univariate(seed: int = 0, n: int = 1500) -> ScoreDistribution:
@@ -75,6 +75,8 @@ def test_fit_statistics_and_nested_models() -> None:
         "n_parameters",
         "log_likelihood",
         "aic",
+        "bic",
+        "caic",
     }
 
 
@@ -166,7 +168,7 @@ def test_c_matrix_matches_a_parametric_bootstrap() -> None:
 
 def test_saturated_c_matrix_is_the_multinomial_covariance() -> None:
     probabilities = _univariate().probabilities
-    c_matrix = saturated_c_matrix(probabilities)
+    c_matrix = _saturated_c_matrix(probabilities)
     np.testing.assert_allclose(
         c_matrix @ c_matrix.T,
         np.diag(probabilities) - np.outer(probabilities, probabilities),

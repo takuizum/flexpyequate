@@ -120,7 +120,7 @@ def test_specification_errors() -> None:
         x_scores=[0, 1], y_scores=[0, 1], frequencies=[[2, 1], [1, 2]]
     )
     with pytest.raises(SpecificationError, match="Unknown method"):
-        equate(x, y, method="circle_arc")  # type: ignore[arg-type]
+        equate(x, y, method="kernel")  # type: ignore[arg-type]
     with pytest.raises(SpecificationError, match="not a bivariate and a univariate"):
         equate(joint, y)
     with pytest.raises(SpecificationError, match="two ScoreDistribution"):
@@ -138,3 +138,54 @@ def test_result_is_immutable() -> None:
     with pytest.raises(ValueError, match="read-only"):
         result.equated[0] = 0.0
     assert "equipercentile" in repr(result)
+
+
+def test_transform_outside_the_score_range() -> None:
+    """Issue #7: what ``transform`` returns outside the range, from the definitions.
+
+    Linear methods continue their line. Equipercentile equating returns the equivalent of
+    percentile rank 0 or 100, the mean of the upper and lower percentiles of form Y (Kolen &
+    Brennan, 2014, ch. 2): the end of the form-Y range when form Y has observations at its
+    lowest and highest possible scores.
+    """
+    x, y = _pair()
+    outside = np.array([-3.0, -0.5, 4.5, 9.0])
+    linear = equate(x, y, method="linear")
+    assert linear.slope is not None and linear.intercept is not None
+    np.testing.assert_allclose(
+        linear.transform(outside), linear.intercept + linear.slope * outside, rtol=1e-14
+    )
+    mean = equate(x, y, method="mean")
+    np.testing.assert_allclose(mean.transform(outside), outside + y.mean - x.mean, rtol=1e-14)
+    equipercentile = equate(x, y, method="equipercentile")
+    np.testing.assert_allclose(equipercentile.transform(outside), [-0.5, -0.5, 4.5, 4.5])
+    # Just inside the range the function is not yet constant.
+    assert equipercentile.transform([-0.4])[0] > -0.5
+    assert equipercentile.transform([4.4])[0] < 4.5
+
+
+def test_transform_at_rank_0_and_100_when_form_y_has_no_observations_at_its_ends() -> None:
+    """Issue #7: the middle of the stretch of form Y without observations, not its end.
+
+    Scores 0..10 with increment 1. Form Y has observations at 3..7 only, so at rank 0 the upper
+    percentile is 3 - 1/2 and the lower one 0 - 1/2 (mean 1), and at rank 100 they are
+    10 + 1/2 and 7 + 1/2 (mean 9). R ``equate`` returns -0.5 and 10.5 (a known difference).
+    Form X has observations at 2..8, so its scores 0 and 10 have ranks 0 and 100 as well.
+    """
+    scores = range(11)
+    x = ScoreDistribution.from_frequencies(
+        scores=scores, frequencies=[0, 0, 3, 5, 8, 9, 8, 5, 3, 0, 0]
+    )
+    y = ScoreDistribution.from_frequencies(
+        scores=scores, frequencies=[0, 0, 0, 6, 9, 11, 9, 6, 0, 0, 0]
+    )
+    result = equate(x, y, method="equipercentile")
+    low, high = 0.5 * (2.5 - 0.5), 0.5 * (10.5 + 7.5)
+    np.testing.assert_allclose(result.transform([-4.0, -0.5, 0.0, 1.0, 1.5]), low, rtol=1e-14)
+    np.testing.assert_allclose(result.transform([8.5, 9.0, 10.0, 10.5, 15.0]), high, rtol=1e-14)
+    np.testing.assert_allclose(result.equated[[0, 1, 9, 10]], [low, low, high, high], rtol=1e-14)
+    # With the identity the equivalent is averaged with the score itself, also outside the range.
+    half = equate(x, y, method="equipercentile", identity_weight=0.5)
+    np.testing.assert_allclose(
+        half.transform([-4.0, 15.0]), [0.5 * (-4.0 + low), 0.5 * (15.0 + high)], rtol=1e-14
+    )

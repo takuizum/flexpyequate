@@ -3,8 +3,20 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
+
+from flexpyequate import (
+    Bootstrap,
+    CircleArc,
+    EquatingResult,
+    LevineObserved,
+    LevineTrue,
+    NominalWeights,
+    equate,
+)
+from flexpyequate.methods import CircleArcDetails
 
 REFERENCE_DIR = Path(__file__).parent / "reference"
 
@@ -19,3 +31,67 @@ def load_reference(name: str) -> dict[str, Any]:
 def cases_by_name(name: str) -> dict[str, dict[str, Any]]:
     """Return the cases of a reference file keyed by their ``name``."""
     return {case["name"]: case for case in load_reference(name)["cases"]}
+
+
+def with_method_object(options: dict[str, Any]) -> dict[str, Any]:
+    """Turn a flat test case into keyword arguments of ``equate``.
+
+    Test cases are written as flat dictionaries, ``{"method": "circle_arc", "arc": "symmetric",
+    "midpoint": "tucker"}``. The options of a method (``arc``, ``midpoint``, ``low_point``,
+    ``high_point``; ``n_items`` as a triple) are moved into the ``CircleArc`` or
+    ``NominalWeights`` object that ``equate`` takes as ``method``. ``anchor`` goes into a
+    ``LevineObserved`` or ``LevineTrue`` object (and is dropped for the methods that have no
+    use for it), and ``standard_error="bootstrap"`` with ``n_replications`` and ``rng`` becomes a
+    ``Bootstrap`` object.
+    """
+    options = dict(options)
+    anchor = options.pop("anchor", None)
+    replications = options.pop("n_replications", None)
+    rng = options.pop("rng", None)
+    if options.get("standard_error") == "bootstrap":
+        settings = {} if replications is None else {"n_replications": replications}
+        options["standard_error"] = Bootstrap(rng=rng, **settings)
+    if anchor is not None:
+        if options.get("method") == "levine_observed":
+            options["method"] = LevineObserved(anchor=anchor)
+        elif options.get("method") == "levine_true":
+            options["method"] = LevineTrue(anchor=anchor)
+        elif options.get("midpoint") == "levine_observed":
+            options["midpoint"] = LevineObserved(anchor=anchor)
+        elif (
+            isinstance(options.get("method"), CircleArc)
+            and options["method"].midpoint == "levine_observed"
+        ):
+            options["method"] = replace(options["method"], midpoint=LevineObserved(anchor=anchor))
+    arc_options = {
+        key: options.pop(key)
+        for key in ("arc", "midpoint", "low_point", "high_point")
+        if key in options
+    }
+    items = options.pop("n_items", None)
+    nominal = None
+    if items is not None:
+        nominal = NominalWeights(n_items_x=items[0], n_items_y=items[1], n_items_anchor=items[2])
+    if options.get("method") == "circle_arc":
+        if nominal is not None and arc_options.get("midpoint") == "nominal_weights":
+            arc_options["midpoint"] = nominal
+        options["method"] = CircleArc(**arc_options)
+    elif nominal is not None:
+        options["method"] = nominal
+    return options
+
+
+def equate_flat(*data: Any, **options: Any) -> EquatingResult:
+    """Call ``equate`` with a flat test case (see :func:`with_method_object`)."""
+    return equate(*data, **with_method_object(options))
+
+
+def detail(result: EquatingResult, name: str) -> Any:
+    """Return the field ``name`` of ``result.details``, or ``None`` if the method has none.
+
+    For circle-arc equating the field is that of the method of the middle point.
+    """
+    details: object = result.details
+    if isinstance(details, CircleArcDetails):
+        details = details.midpoint_details
+    return getattr(details, name, None)

@@ -5,10 +5,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from flexpyequate import BivariateScoreDistribution, equate, presmooth
+from flexpyequate import (
+    BivariateScoreDistribution,
+    equate,
+    presmooth,
+)
 from flexpyequate.equating import EquatingMethod
 from flexpyequate.errors import SparseDataWarning, SpecificationError
 
+from ._reference import detail
 from .test_anchor_linear import _forms, _population
 
 METHODS: tuple[EquatingMethod, ...] = ("frequency_estimation", "chained_equipercentile")
@@ -45,10 +50,12 @@ def test_frequency_estimation_result_describes_the_synthetic_population() -> Non
     all_y = equate(x, y, method="frequency_estimation", synthetic_weight=0.0)
     np.testing.assert_allclose(all_y.y.probabilities, y.x.probabilities, atol=1e-14)
     default = equate(x, y, method="frequency_estimation")
-    assert default.synthetic_weight == pytest.approx(x.n / (x.n + y.n))
-    assert default.synthetic_moments is not None
-    assert float(default.synthetic_moments["mean"].to_numpy()[0]) == pytest.approx(default.x.mean)
-    assert default.anchor_distributions is None and default.gamma is None
+    assert detail(default, "synthetic_weight") == pytest.approx(x.n / (x.n + y.n))
+    assert detail(default, "synthetic_moments") is not None
+    assert float(detail(default, "synthetic_moments")["mean"].to_numpy()[0]) == pytest.approx(
+        default.x.mean
+    )
+    assert detail(default, "anchor_distributions") is None and detail(default, "gamma") is None
     # The equated scores have the synthetic distribution of Y, up to discreteness.
     moments = default.moments
     assert float(moments["mean"].to_numpy()[2]) == pytest.approx(default.y.mean, abs=0.05)
@@ -59,9 +66,13 @@ def test_frequency_estimation_shares_its_synthetic_moments_with_braun_holland() 
     x, y = _forms()
     estimated = equate(x, y, method="frequency_estimation", synthetic_weight=0.3)
     braun_holland = equate(x, y, method="braun_holland", synthetic_weight=0.3)
-    assert estimated.synthetic_moments is not None and braun_holland.synthetic_moments is not None
+    assert (
+        detail(estimated, "synthetic_moments") is not None
+        and detail(braun_holland, "synthetic_moments") is not None
+    )
     np.testing.assert_allclose(
-        estimated.synthetic_moments.to_numpy(), braun_holland.synthetic_moments.to_numpy()
+        detail(estimated, "synthetic_moments").to_numpy(),
+        detail(braun_holland, "synthetic_moments").to_numpy(),
     )
 
 
@@ -76,10 +87,16 @@ def test_chained_is_the_composition_of_two_single_group_equatings() -> None:
     np.testing.assert_allclose(
         chained.equated, anchor_to_y.transform(x_to_anchor.equated), atol=1e-12
     )
-    assert chained.anchor_distributions is not None
-    np.testing.assert_allclose(chained.anchor_distributions[0].frequencies, x.y.frequencies)
-    np.testing.assert_allclose(chained.anchor_distributions[1].frequencies, y.y.frequencies)
-    assert chained.synthetic_weight is None and chained.synthetic_moments is None
+    assert detail(chained, "anchor_distributions") is not None
+    np.testing.assert_allclose(
+        detail(chained, "anchor_distributions")[0].frequencies, x.y.frequencies
+    )
+    np.testing.assert_allclose(
+        detail(chained, "anchor_distributions")[1].frequencies, y.y.frequencies
+    )
+    assert (
+        detail(chained, "synthetic_weight") is None and detail(chained, "synthetic_moments") is None
+    )
 
 
 @pytest.mark.parametrize("method", METHODS)

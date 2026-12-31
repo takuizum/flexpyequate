@@ -8,6 +8,7 @@ counterbalanced and anchor-test (chained and post-stratification) designs.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -25,7 +26,7 @@ from flexpyequate.distributions import (
     _freeze,
 )
 from flexpyequate.errors import SpecificationError
-from flexpyequate.presmoothing import LoglinearResult, loglinear_c_matrix, saturated_c_matrix
+from flexpyequate.presmoothing import LoglinearResult, _loglinear_c_matrix, _saturated_c_matrix
 
 __all__ = [
     "BandwidthMethod",
@@ -469,9 +470,17 @@ def penalty_bandwidth(
 
 
 KernelDesign = Literal[
-    "equivalent_groups", "single_group", "counterbalanced", "chained", "post_stratification"
+    "equivalent_groups",
+    "single_group",
+    "counterbalanced",
+    "chained",
+    "post_stratification",
+    "covariates",
 ]
-_TWO_SAMPLE_BIVARIATE = ("counterbalanced", "chained", "post_stratification")
+_TWO_SAMPLE_BIVARIATE = ("counterbalanced", "chained", "post_stratification", "covariates")
+# Designs that weight the two populations into a synthetic population (the design function of
+# post-stratification): with an anchor score, or with combinations of covariates.
+_SYNTHETIC = ("post_stratification", "covariates")
 # Bandwidth of the "linear" kernel equating function, in standard deviations (as kequate).
 _LINEAR_BANDWIDTH_SDS = 1000.0
 
@@ -492,8 +501,8 @@ class KernelEquatingResult:
     Attributes
     ----------
     design : str
-        ``"equivalent_groups"``, ``"single_group"``, ``"counterbalanced"``, ``"chained"`` or
-        ``"post_stratification"``.
+        ``"equivalent_groups"``, ``"single_group"``, ``"counterbalanced"``, ``"chained"``,
+        ``"post_stratification"`` or ``"covariates"``.
     x, y : ScoreDistribution
         The score distributions that were continuized: the score probabilities :math:`r` and
         :math:`s` given by the design (margins, weighted margins, or the synthetic population;
@@ -507,7 +516,8 @@ class KernelEquatingResult:
         Standard error of equating at each possible score.
     see_vectors : numpy.ndarray of shape (n_scores, n_columns)
         The vectors whose Euclidean norms are ``see``. Two equating functions computed from the
-        same data in the same design family share their columns, which is what :meth:`seed` uses.
+        same data in the same design family share their columns, which is what
+        :meth:`standard_error_of_difference` uses.
     bandwidth_x, bandwidth_y : float
         Bandwidths :math:`h_X` and :math:`h_Y` of the kernel.
     penalty_weight : float
@@ -525,7 +535,8 @@ class KernelEquatingResult:
     anchor_bandwidths : tuple of float or None
         Chained equating: the bandwidths of the two anchor distributions.
     synthetic_weight : float or None
-        Post-stratification: weight of the population that took X in the synthetic population.
+        Post-stratification and covariates: weight of the population that took X in the
+        synthetic population.
     counterbalance_weights : tuple of float or None
         Counterbalanced design: the weights of the first sample in :math:`r` and in :math:`s`.
     """
@@ -582,6 +593,14 @@ class KernelEquatingResult:
         -------
         numpy.ndarray
             Form-Y equivalents, same shape as ``values``.
+
+        Notes
+        -----
+        Scores outside the form-X score range are equated with the same continuized
+        distribution functions. Their tails reach beyond the score ranges, so the equivalents
+        can lie outside the form-Y range. Far in a tail, where the distribution function of
+        form X is 0 or 1 in floating point (with the uniform kernel: outside its support), the
+        equivalent no longer changes with the score.
         """
         points = np.asarray(values, dtype=np.float64)
         forms = self._continuized()
@@ -687,6 +706,19 @@ class KernelEquatingResult:
         )
 
     def seed(self, other: KernelEquatingResult) -> pd.DataFrame:
+        """Return :meth:`standard_error_of_difference` under its deprecated name.
+
+        Deprecated since version 0.2, removed in 0.3.
+        """
+        warnings.warn(
+            "KernelEquatingResult.seed() is deprecated and will be removed in flexpyequate "
+            "0.3.0; use standard_error_of_difference().",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.standard_error_of_difference(other)
+
+    def standard_error_of_difference(self, other: KernelEquatingResult) -> pd.DataFrame:
         r"""Return the standard error of the difference between two equating functions (SEED).
 
         For two equating functions :math:`e_1` and :math:`e_2` estimated from the same data,
@@ -729,8 +761,9 @@ class KernelEquatingResult:
             or self.see_vectors.shape != other.see_vectors.shape
         ):
             raise SpecificationError(
-                "seed() needs two equating functions estimated from the same data: the same "
-                "design (or chained and post-stratification), X scores and presmoothing models."
+                "standard_error_of_difference() needs two equating functions estimated from the "
+                "same data: the same design (or chained and post-stratification), X scores and "
+                "presmoothing models."
             )
         difference = self.see_vectors - other.see_vectors
         return pd.DataFrame(
@@ -762,11 +795,11 @@ def _unpack(
                 "the distribution of one score."
             )
         probabilities = distribution.probabilities
-        c_matrix = loglinear_c_matrix(probabilities, source.design_matrix)
+        c_matrix = _loglinear_c_matrix(probabilities, source.design_matrix)
     elif isinstance(source, ScoreDistribution):
         distribution = source
         probabilities = distribution.probabilities
-        c_matrix = saturated_c_matrix(probabilities)
+        c_matrix = _saturated_c_matrix(probabilities)
     else:
         raise SpecificationError(
             f"{name} must be a ScoreDistribution or a LoglinearResult from presmooth()."
@@ -803,12 +836,12 @@ def _unpack_joint(source: object, name: str) -> _Joint:
                 "distribution of two scores."
             )
         flat = np.ravel(distribution.probabilities)
-        c_matrix = loglinear_c_matrix(flat, source.design_matrix)
+        c_matrix = _loglinear_c_matrix(flat, source.design_matrix)
         presmoothed = True
     elif isinstance(source, BivariateScoreDistribution):
         distribution = source
         flat = np.ravel(distribution.probabilities)
-        c_matrix = saturated_c_matrix(flat)
+        c_matrix = _saturated_c_matrix(flat)
         presmoothed = False
     else:
         raise SpecificationError(
@@ -918,7 +951,15 @@ def kernel_equate(
           r_j = \sum_l \Bigl[w + (1 - w)\frac{t_{Ql}}{t_{Pl}}\Bigr] p_{jl}, \qquad
           s_k = \sum_l \Bigl[(1 - w) + w\frac{t_{Pl}}{t_{Ql}}\Bigr] q_{kl} .
 
-    - ``"chained"``: the same inputs; X is equated to the anchor in P and the anchor to Y in Q,
+    - ``"covariates"`` (non-equivalent groups with covariates; Wiberg & Bränberg, 2015): there
+      is no anchor test. ``x`` is the joint distribution of X and the index :math:`l` of the
+      combination of covariate values in population P, and ``y`` that of Y and the same index
+      in population Q. Assuming that the distribution of each form given the covariates is the
+      same in both populations, :math:`r` and :math:`s` are those of the display above, with
+      :math:`t_P`, :math:`t_Q` the distributions of the combinations of covariates. The index
+      is a label: its order and spacing are not used.
+    - ``"chained"``: the inputs of ``"post_stratification"``; X is equated to the anchor in P
+      and the anchor to Y in Q,
 
       .. math::
 
@@ -963,8 +1004,8 @@ def kernel_equate(
         Second input of the design; omit it for a single group.
     design : str, optional
         ``"equivalent_groups"`` and ``"single_group"`` follow from the inputs. With two joint
-        distributions it is required: ``"counterbalanced"``, ``"chained"`` or
-        ``"post_stratification"``.
+        distributions it is required: ``"counterbalanced"``, ``"chained"``,
+        ``"post_stratification"`` or ``"covariates"``.
     bandwidth_x, bandwidth_y : float, optional
         Bandwidths :math:`h_X` and :math:`h_Y`. By default each is chosen by
         ``bandwidth_method``.
@@ -978,7 +1019,8 @@ def kernel_equate(
         the design (and its standard error). Not together with explicit bandwidths, and not
         with the uniform kernel (whose support is bounded).
     synthetic_weight : float, optional
-        Post-stratification: weight :math:`w` of the population that took X, between 0 and 1.
+        Post-stratification and covariates: weight :math:`w` of the population that took X,
+        between 0 and 1.
         Default :math:`N_P / (N_P + N_Q)`.
     counterbalance_weights : tuple of float, default (0.5, 0.5)
         Counterbalanced design: :math:`(w_X, w_Y)`, the weights of the sample that took X first
@@ -1027,8 +1069,8 @@ def kernel_equate(
     ------
     SpecificationError
         If the inputs do not fit the design, a distribution has no variance, a weight or a
-        bandwidth is out of range, or (post-stratification) an anchor score has probability zero
-        in one population but not in the other.
+        bandwidth is out of range, or (post-stratification, covariates) an anchor score or a
+        combination of covariates has probability zero in one population but not in the other.
 
     References
     ----------
@@ -1037,6 +1079,9 @@ def kernel_equate(
 
     Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
     equating. *Journal of Educational Measurement, 51*, 201-211.
+
+    Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+    covariates design. *Applied Psychological Measurement, 39*(5), 349-361.
 
     Lee, Y.-H., & von Davier, A. A. (2011). Equating through alternative kernels. In A. A. von
     Davier (Ed.), *Statistical models for test equating, scaling, and linking* (pp. 159-173).
@@ -1079,9 +1124,9 @@ def kernel_equate(
     if inferred is None:
         if design not in _TWO_SAMPLE_BIVARIATE or not (is_bivariate(x) and is_bivariate(y)):
             raise SpecificationError(
-                "With two joint distributions, design must be 'counterbalanced', 'chained' or "
-                "'post_stratification'; with one, omit y (single group); for equivalent groups "
-                "pass the distributions of X and Y."
+                "With two joint distributions, design must be 'counterbalanced', 'chained', "
+                "'post_stratification' or 'covariates'; with one, omit y (single group); for "
+                "equivalent groups pass the distributions of X and Y."
             )
     elif design is not None and design != inferred:
         raise SpecificationError(
@@ -1149,13 +1194,16 @@ def kernel_equate(
         else:
             if not _same_scores(first.distribution.y_scores, second.distribution.y_scores):
                 raise SpecificationError(
-                    "The anchor must be the same test in both populations: x and y need the "
-                    "same possible anchor scores (their second variable)."
+                    "The combinations of covariates must be coded in the same way in both "
+                    "populations: x and y need the same values of their second variable."
+                    if design == "covariates"
+                    else "The anchor must be the same test in both populations: x and y need "
+                    "the same possible anchor scores (their second variable)."
                 )
             x_scores, y_scores = first.distribution.x_scores, second.distribution.x_scores
             anchor_scores = first.distribution.y_scores
             t_p, t_q = first.probabilities.sum(axis=0), second.probabilities.sum(axis=0)
-            if design == "post_stratification":
+            if design in _SYNTHETIC:
                 used_weight = (
                     first.n / (first.n + second.n)
                     if synthetic_weight is None
@@ -1165,7 +1213,9 @@ def kernel_equate(
                     raise SpecificationError(
                         f"synthetic_weight must lie in [0, 1], got {used_weight}."
                     )
-                r, s, u_r, u_s = _post_stratification(first, second, t_p, t_q, used_weight)
+                r, s, u_r, u_s = _post_stratification(
+                    first, second, t_p, t_q, used_weight, covariates=design == "covariates"
+                )
                 total = first.n + second.n
                 x_distribution = _as_distribution(x_scores, r, total)
                 y_distribution = _as_distribution(y_scores, s, total)
@@ -1267,7 +1317,13 @@ def kernel_equate(
 
 
 def _post_stratification(
-    first: _Joint, second: _Joint, t_p: FloatArray, t_q: FloatArray, weight: float
+    first: _Joint,
+    second: _Joint,
+    t_p: FloatArray,
+    t_q: FloatArray,
+    weight: float,
+    *,
+    covariates: bool = False,
 ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
     r"""Design function of post-stratification equating and its Jacobian times C.
 
@@ -1285,13 +1341,19 @@ def _post_stratification(
                - (1 - w) \sum_l \frac{p_{jl}\, t_{Ql}}{t_{Pl}^2}\, dt_{Pl}
                + (1 - w) \sum_l \frac{p_{jl}}{t_{Pl}}\, dt_{Ql},
 
-    and symmetrically for :math:`s`. Returns :math:`r`, :math:`s` and the matrices
+    and symmetrically for :math:`s`. With covariates in place of an anchor test, :math:`l` runs
+    over the combinations of their values and the function is the same (Wiberg & Bränberg,
+    2015, eq. 13). Returns :math:`r`, :math:`s` and the matrices
     :math:`J_{DF,r} C`, :math:`J_{DF,s} C` with columns ordered as [sample P, sample Q].
     """
     used = (t_p > 0) | (t_q > 0)
     if np.any(used & ((t_p <= 0) | (t_q <= 0))):
         raise SpecificationError(
-            "Post-stratification needs every observed anchor score in both populations; "
+            "Every combination of covariates that was observed in one population is needed in "
+            "the other as well; presmooth the joint distributions (presmooth) first, or merge "
+            "combinations."
+            if covariates
+            else "Post-stratification needs every observed anchor score in both populations; "
             "presmooth the joint distributions (presmooth) first."
         )
     p, q = first.probabilities[:, used], second.probabilities[:, used]

@@ -8,7 +8,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from flexpyequate import BivariateScoreDistribution, ScoreDistribution, equate
+from flexpyequate import (
+    BivariateScoreDistribution,
+    Bootstrap,
+    ScoreDistribution,
+    equate,
+)
 from flexpyequate._neat import (
     GroupMoments,
     chained_linear_coefficients,
@@ -24,6 +29,8 @@ from flexpyequate._standard_errors import (
 )
 from flexpyequate.equating import _resample
 from flexpyequate.errors import SparseDataWarning, SpecificationError
+
+from ._reference import equate_flat
 
 
 def _forms(n_x: int = 900, n_y: int = 1100) -> tuple[ScoreDistribution, ScoreDistribution]:
@@ -190,7 +197,7 @@ def test_linear_equivalent_groups_is_the_braun_holland_formula(ddof: int) -> Non
     )
     assert result.see is not None
     np.testing.assert_allclose(result.see, np.sqrt(variance), rtol=1e-12)
-    assert result.standard_error == "analytic"
+    assert result.standard_error_method == "analytic"
     assert list(result.table.columns) == ["score", "equated", "see"]
 
 
@@ -324,26 +331,29 @@ def test_braun_holland_needs_every_anchor_score_in_both_populations() -> None:
 # ----------------------------------------------------------------------------- bootstrap
 def test_bootstrap_needs_an_explicit_generator() -> None:
     x, y = _forms()
-    with pytest.raises(SpecificationError, match="rng"):
-        equate(x, y, standard_error="bootstrap")
-    with pytest.raises(SpecificationError, match="rng"):
-        equate(x, y, standard_error="bootstrap", rng=-1)
+    with pytest.raises(TypeError):
+        Bootstrap()  # type: ignore[call-arg]
+    for bad_rng in (-1, 1.5, True, None, "seed"):
+        with pytest.raises(SpecificationError, match="rng"):
+            Bootstrap(rng=bad_rng)  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="Unknown standard_error"):
+        equate(x, y, standard_error="jackknife")  # type: ignore[arg-type]
     for bad in (1, 2.5, True):
         with pytest.raises(SpecificationError, match="n_replications"):
-            equate(x, y, standard_error="bootstrap", rng=1, n_replications=bad)  # type: ignore[arg-type]
+            Bootstrap(rng=1, n_replications=bad)  # type: ignore[arg-type]
 
 
 def test_bootstrap_is_reproducible() -> None:
     x, y = _forms()
-    first = equate(x, y, standard_error="bootstrap", n_replications=50, rng=123)
+    first = equate(x, y, standard_error=Bootstrap(rng=123, n_replications=50))
     second = equate(
-        x, y, standard_error="bootstrap", n_replications=50, rng=np.random.default_rng(123)
+        x, y, standard_error=Bootstrap(rng=np.random.default_rng(123), n_replications=50)
     )
-    other = equate(x, y, standard_error="bootstrap", n_replications=50, rng=124)
+    other = equate(x, y, standard_error=Bootstrap(rng=124, n_replications=50))
     assert first.see is not None and second.see is not None and other.see is not None
     np.testing.assert_array_equal(first.see, second.see)
     assert not np.array_equal(first.see, other.see)
-    assert first.n_replications == 50 and first.standard_error == "bootstrap"
+    assert first.n_replications == 50 and first.standard_error_method == "bootstrap"
     np.testing.assert_array_equal(first.equated, equate(x, y).equated)
 
 
@@ -356,9 +366,11 @@ def test_bootstrap_resampling_mechanics(design: str) -> None:
     if design == "equivalent_groups":
         x, y = _forms(300, 350)
         result = equate(
-            x, y, method="equipercentile", standard_error="bootstrap",
-            n_replications=n_replications, rng=2026,
-        )  # fmt: skip
+            x,
+            y,
+            method="equipercentile",
+            standard_error=Bootstrap(rng=2026, n_replications=n_replications),
+        )
         for _ in range(n_replications):
             x_counts = rng.multinomial(300, x.probabilities).astype(np.float64)
             y_counts = rng.multinomial(350, y.probabilities).astype(np.float64)
@@ -370,9 +382,10 @@ def test_bootstrap_resampling_mechanics(design: str) -> None:
     elif design == "single_group":
         joint = _single_group(400)
         result = equate(
-            joint, method="linear", standard_error="bootstrap",
-            n_replications=n_replications, rng=2026,
-        )  # fmt: skip
+            joint,
+            method="linear",
+            standard_error=Bootstrap(rng=2026, n_replications=n_replications),
+        )
         for _ in range(n_replications):
             counts = rng.multinomial(400, joint.probabilities.ravel()).astype(np.float64)
             sample = BivariateScoreDistribution(
@@ -382,9 +395,11 @@ def test_bootstrap_resampling_mechanics(design: str) -> None:
     else:
         xa, ya = _anchor_groups(500, 600)
         result = equate(
-            xa, ya, method="tucker", standard_error="bootstrap",
-            n_replications=n_replications, rng=2026,
-        )  # fmt: skip
+            xa,
+            ya,
+            method="tucker",
+            standard_error=Bootstrap(rng=2026, n_replications=n_replications),
+        )
         for _ in range(n_replications):
             samples = []
             for source, size in ((xa, 500), (ya, 600)):
@@ -428,15 +443,13 @@ def test_bootstrap_agrees_with_the_delta_method(
     else:
         inputs = _anchor_groups()
     n_replications = 1500
-    analytic = equate(*inputs, method=method, standard_error="analytic", **options).see  # type: ignore[arg-type]
+    analytic = equate_flat(*inputs, method=method, standard_error="analytic", **options).see
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SparseDataWarning)
-        bootstrap = equate(
+        bootstrap = equate_flat(
             *inputs,
-            method=method,  # type: ignore[arg-type]
-            standard_error="bootstrap",
-            n_replications=n_replications,
-            rng=99,
+            method=method,
+            standard_error=Bootstrap(rng=99, n_replications=n_replications),
             **options,
         )
     assert analytic is not None and bootstrap.see is not None
@@ -448,7 +461,7 @@ def test_bootstrap_agrees_with_the_delta_method(
 def test_bootstrap_equipercentile_is_close_to_lord() -> None:
     x, y = _forms(3000, 3000)
     analytic = equate(x, y, standard_error="analytic").see
-    bootstrap = equate(x, y, standard_error="bootstrap", n_replications=1000, rng=5).see
+    bootstrap = equate(x, y, standard_error=Bootstrap(rng=5, n_replications=1000)).see
     assert analytic is not None and bootstrap is not None
     middle = (x.cumulative > 0.05) & (x.cumulative < 0.95)
     ratio = bootstrap[middle] / analytic[middle]
@@ -461,6 +474,6 @@ def test_bootstrap_leaves_out_samples_that_cannot_be_equated() -> None:
     x = ScoreDistribution.from_frequencies(scores=range(3), frequencies=[3, 0, 0.6])
     y = ScoreDistribution.from_frequencies(scores=range(3), frequencies=[2, 3, 2])
     with pytest.warns(SparseDataWarning, match="could not be equated"):
-        result = equate(x, y, method="linear", standard_error="bootstrap", n_replications=60, rng=1)
+        result = equate(x, y, method="linear", standard_error=Bootstrap(rng=1, n_replications=60))
     assert result.n_replications is not None and 2 <= result.n_replications < 60
     assert result.see is not None and np.all(np.isfinite(result.see))

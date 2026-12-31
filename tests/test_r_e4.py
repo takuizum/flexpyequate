@@ -13,7 +13,7 @@ import pytest
 
 from flexpyequate import BivariateScoreDistribution, EquatingResult, equate
 
-from ._reference import cases_by_name, load_reference
+from ._reference import cases_by_name, detail, equate_flat, load_reference
 
 CASES = cases_by_name("e4_neat_linear")
 NAMES = sorted(CASES)
@@ -47,15 +47,21 @@ def _check(result: EquatingResult, reference: dict[str, Any], *, check_sd: bool 
     if "equated" in reference:
         np.testing.assert_allclose(result.equated, reference["equated"], rtol=0, atol=EQUATED_TOL)
     if "gamma" in reference:
-        assert result.gamma == pytest.approx(reference["gamma"], abs=COEFFICIENT_TOL)
+        assert detail(result, "gamma") == pytest.approx(reference["gamma"], abs=COEFFICIENT_TOL)
     if "synthetic_mean" in reference:
-        assert result.synthetic_moments is not None
+        assert detail(result, "synthetic_moments") is not None
         np.testing.assert_allclose(
-            result.synthetic_moments["mean"], reference["synthetic_mean"], rtol=0, atol=1e-10
+            detail(result, "synthetic_moments")["mean"],
+            reference["synthetic_mean"],
+            rtol=0,
+            atol=1e-10,
         )
         if check_sd:
             np.testing.assert_allclose(
-                result.synthetic_moments["sd"], reference["synthetic_sd"], rtol=0, atol=1e-10
+                detail(result, "synthetic_moments")["sd"],
+                reference["synthetic_sd"],
+                rtol=0,
+                atol=1e-10,
             )
 
 
@@ -75,8 +81,8 @@ def test_tucker_and_levine_observed(name: str, index: int, method: str) -> None:
     entry = case["weights"][index]
     x, y = _joints(case)
     options: dict[str, Any] = {"synthetic_weight": entry["weight"], "anchor": case["anchor"]}
-    _check(equate(x, y, method=method, ddof=1, **options), entry["equate"][method])  # type: ignore[arg-type]
-    _check(equate(x, y, method=method, **options), entry["kb"][method])  # type: ignore[arg-type]
+    _check(equate_flat(x, y, method=method, ddof=1, **options), entry["equate"][method])
+    _check(equate_flat(x, y, method=method, **options), entry["kb"][method])
 
 
 @pytest.mark.parametrize(("name", "index"), WEIGHTED, ids=WEIGHTED_IDS)
@@ -103,7 +109,7 @@ def test_default_weight(name: str) -> None:
     entry = case["weights"][0]
     x, y = _joints(case)
     result = equate(x, y, method="tucker")
-    assert result.synthetic_weight == pytest.approx(entry["weight"], abs=1e-15)
+    assert detail(result, "synthetic_weight") == pytest.approx(entry["weight"], abs=1e-15)
     _check(result, entry["kb"]["tucker"])
 
 
@@ -113,8 +119,8 @@ def test_levine_true_and_chained_linear(name: str, method: str) -> None:
     case = CASES[name]
     x, y = _joints(case)
     options: dict[str, Any] = {"anchor": case["anchor"]}
-    _check(equate(x, y, method=method, ddof=1, **options), case["equate"][method])  # type: ignore[arg-type]
-    _check(equate(x, y, method=method, **options), case["kb"][method])  # type: ignore[arg-type]
+    _check(equate_flat(x, y, method=method, ddof=1, **options), case["equate"][method])
+    _check(equate_flat(x, y, method=method, **options), case["kb"][method])
 
 
 @pytest.mark.parametrize(("name", "index"), WEIGHTED, ids=WEIGHTED_IDS)
