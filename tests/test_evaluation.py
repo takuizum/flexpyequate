@@ -689,11 +689,13 @@ def test_composite_transform_outside_the_score_range_follows_the_components() ->
     linear = equate(x, y, method="linear")
     equipercentile = equate(x, y, method="equipercentile")
     outside = np.array([-3.0, 9.0])
+    back = equate(y, x, method="linear")
+    assert linear.slope is not None and linear.intercept is not None
+    assert back.slope is not None and back.intercept is not None
     average = average_equatings([linear, equipercentile], weights=[0.25, 0.75])
     expected = 0.25 * (linear.intercept + linear.slope * outside) + 0.75 * np.array([-0.5, 4.5])
     np.testing.assert_allclose(average.transform(outside), expected, rtol=1e-14)
-    chain = compose_equatings([equipercentile, equate(y, x, method="linear")])
-    back = equate(y, x, method="linear")
+    chain = compose_equatings([equipercentile, back])
     np.testing.assert_allclose(
         chain.transform(outside), back.intercept + back.slope * np.array([-0.5, 4.5]), rtol=1e-14
     )

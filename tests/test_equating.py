@@ -151,6 +151,7 @@ def test_transform_outside_the_score_range() -> None:
     x, y = _pair()
     outside = np.array([-3.0, -0.5, 4.5, 9.0])
     linear = equate(x, y, method="linear")
+    assert linear.slope is not None and linear.intercept is not None
     np.testing.assert_allclose(
         linear.transform(outside), linear.intercept + linear.slope * outside, rtol=1e-14
     )
