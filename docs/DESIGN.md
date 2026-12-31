@@ -1384,6 +1384,250 @@ linear interpolation at the extremes) and gives none of the formulas: the constr
 standard errors, the range of scores, the end points of the interpolation. *Equating Recipes*
 (Brennan et al., 2009) refused the download.
 
+### 4.15 Bayesian nonparametric equating: independent Dirichlet processes (E13)
+
+Source: Karabatsos & Walker (2009), section 2.1 and Theorem 1 with its proof (appendix I). The
+article was read by the owner's side, which supplied the formulas with the page images checked;
+it was not read here. Statements are marked **[paper]** (in the article), **[inference]** (derived
+here, not in the article) and **[not stated]** (the article is silent). The article's numerical
+examples all belong to its bivariate Bernstein model, which is outside E13; there are no numbers
+to compare the IDP model with. Hjort & Petrone (2007), which the article cites for the density of
+the equating function, was not read and is not used.
+
+**Model** [paper]. Scores $x_1, \dots, x_{n_X}$ and $y_1, \dots, y_{n_Y}$ of two independent
+samples, with empirical distribution functions $\hat F_X$, $\hat F_Y$. Priors
+$F_X \sim \mathrm{DP}(m_X, G_{0X})$ and $F_Y \sim \mathrm{DP}(m_Y, G_{0Y})$, independent;
+$m > 0$ is the precision and $G_0$ the base distribution. For a set $A$,
+$F(A) \sim \mathrm{Beta}(m G_0(A),\, m[1 - G_0(A)])$.
+
+**Posterior** [paper]. $F(A) \mid \text{data} \sim \mathrm{Beta}\bigl(m G_0(A) + n \hat F(A),\;
+m[1 - G_0(A)] + n[1 - \hat F(A)]\bigr)$, a Dirichlet distribution for a partition, and posterior
+mean $(m G_0 + n \hat F) / (m + n)$. [inference] The posterior depends on the data through $n$
+and $\hat F$ only, so the frequencies of the scores suffice. Write
+
+$$
+a_X(x) = m_X G_{0X}(x) + n_X \hat F_X(x), \qquad
+b_X(x) = m_X [1 - G_{0X}(x)] + n_X [1 - \hat F_X(x)],
+$$
+
+and $a_Y(y)$, $b_Y(y)$ likewise; $F_X(x) \sim \mathrm{Beta}(a_X(x), b_X(x))$ and
+$F_Y(y) \sim \mathrm{Beta}(a_Y(y), b_Y(y))$ are independent. The scores stay on their own scale
+(whether the article rescales them to $[0, 1]$ for this model is [not stated]; the base
+distributions of Theorem 1 are on the score scale).
+
+**Equating function** $e_Y(x) = F_Y^{-1}(F_X(x))$. [paper]
+$\Pr\bigl(e_Y(x) > y \mid F_X, \text{data}\bigr) = I_{F_X(x)}\bigl(a_Y(y), b_Y(y)\bigr)$, with $I$
+the regularised incomplete beta function, and the point estimate is the mean of this
+distribution. The article then gives a sampling procedure with point masses on the observed
+scores of Y. [inference] That procedure is incomplete: for $m_Y > 0$ its probabilities sum to
+less than 1, the rest being a continuous part that comes from $G_{0Y}$, and ties are excluded
+by assumption. The displayed tail probability is that of the generalised inverse
+$F_Y^{-1}(u) = \inf\{y : F_Y(y) \ge u\}$, for which $e_Y(x) > y \iff F_Y(y) < F_X(x)$.
+Integrating over $F_X(x)$ gives the posterior distribution function
+
+$$
+H_x(y) = \Pr\bigl(e_Y(x) \le y \mid \text{data}\bigr)
+= \Pr\bigl(B_Y \ge B_X\bigr)
+= \int_0^1 \bigl[1 - I_u(a_Y(y), b_Y(y))\bigr]\, \beta\bigl(u; a_X(x), b_X(x)\bigr)\, du,
+$$
+
+with independent $B_X \sim \mathrm{Beta}(a_X(x), b_X(x))$ and $B_Y \sim \mathrm{Beta}(a_Y(y),
+b_Y(y))$. $H_x$ is non-decreasing and right-continuous in $y$, with jumps at the observed scores
+of Y and a continuous part elsewhere. The jump of the conditional distribution at an observed
+score is the article's point mass (identity
+$I_u(a, b + 1) - I_u(a + 1, b) = \beta(u; a + 1, b + 1) / (a + b + 1)$), which is tested (T11).
+
+**Decision** (owner, 2026-12-31): the equating function is computed from $H_x$ by exact
+integration, not by the article's sampling procedure. Returned are the posterior mean (the
+article's point estimate), and as extensions that are not in the article the posterior median
+and an equal-tailed credible interval:
+
+$$
+\bar e(x) = y_{\min} + \int_{y_{\min}}^{y_{\max}} [1 - H_x(y)]\, dy, \qquad
+q_p(x) = \inf\{y : H_x(y) \ge p\} .
+$$
+
+**Decision** (implementation). The integral over $u$ is computed with 128 Gauss–Legendre nodes
+on the probability scale of the narrower of the two beta distributions ($u = Q(p)$, the
+integrand being the distribution function of the wider one); measured error below $10^{-7}$
+(T11). Quantiles are found by bisection in $y$ (to $10^{-10}$). The mean is integrated piecewise
+with 16 Gauss–Legendre nodes between break points: the possible scores of Y, the kinks of
+$G_{0Y}$, and the quantiles of $e_Y(x)$ at 23 levels, so that $H_x$ varies little within a
+piece. The range $[y_{\min}, y_{\max}]$ is the union of the range of the scores of Y and the
+support of $G_{0Y}$; for a normal base it ends at the quantiles $10^{-12}$ and $1 - 10^{-12}$ of
+$G_{0Y}$. Degenerate cases: if $a_Y(y) = 0$, $F_Y(y) = 0$ with probability 1 and $H_x(y) = 0$; if
+$b_Y(y) = 0$, $H_x(y) = 1$. If $a_X(x) = 0$ or $b_X(x) = 0$ at a possible score of X, $F_X(x)$ is
+0 or 1 with probability 1 and the equating function is not defined there:
+`SpecificationError`.
+
+**Theorem 1** [paper]. With $m_X, m_Y \to \infty$ and the base distributions set to those that a
+method assumes, linear, mean and percentile-rank (equipercentile) equating are special cases:
+$G_{0X} = N(\mu_X, \sigma_X^2)$ and $G_{0Y} = N(\mu_Y, \sigma_Y^2)$ for linear equating, the same
+with $\sigma_X = \sigma_Y$ for mean equating, and for equipercentile equating the mixtures
+$G_{0X} = \sum_k g_X(x^*_k)\, \mathrm{Uniform}(x^*_k - \tfrac12, x^*_k + \tfrac12)$ over the
+possible scores (the printed weight $g_X(\cdot; \varphi(\theta))$ is read as $g_X(x^*_k)$,
+[inference]). The proof shows only that the posterior concentrates on the base distributions;
+where $\mu$, $\sigma$ and $g$ come from, the rate, and fixed $n$ are [not stated].
+[inference] With $n$ fixed, $E[F_X(x) \mid \text{data}] - G_{0X}(x) = \tfrac{n}{m + n}
+[\hat F_X(x) - G_{0X}(x)]$ and the posterior standard deviation is $O(m^{-1/2})$, so
+$e_Y(x) \to G_{0Y}^{-1}(G_{0X}(x))$. The estimated classical functions are reproduced when the
+base distributions are set from the samples (the prior then depends on the data); this is what
+T11 tests against `equate()`. As $m \to 0$ the posterior is the Bayesian bootstrap of the
+empirical distributions.
+
+**Decision** (owner, 2026-12-31; public API). The precisions and the base distributions have no
+defaults (the article gives none):
+
+```python
+result = fe.dirichlet_process_equate(
+    x, y,
+    precision_x=5.0, precision_y=5.0,
+    base_x=fe.NormalBase(mean=20.0, sd=8.0),  # or fe.NormalBase.from_distribution(x)
+    base_y=fe.UniformMixtureBase.from_distribution(y),
+    credible_level=0.95,
+)
+result.table  # score, equated (posterior mean), median, lower, upper
+result.posterior_cdf(score, values)  # H_x(y)
+```
+
+- `x`, `y`: `ScoreDistribution` (two independent samples; the only design).
+- `NormalBase(mean, sd)`; `UniformMixtureBase(scores, probabilities)` with equally spaced
+  scores, each component uniform on the score plus or minus half the increment (the article has
+  consecutive integers). `from_distribution()` takes the moments (`ddof`) or the relative
+  frequencies of a sample.
+- The possible scores of X are equated. No random numbers are used.
+- [inference] A score of Y with base probability 0 gives a flat piece of $G_{0Y}$; the
+  generalised inverse then returns its lower end, which can differ from `equate()`'s
+  equipercentile convention (the mean of the upper and lower percentile). The comparison of T11
+  uses distributions with positive frequencies.
+
+Not covered: the bivariate Bernstein polynomial model of the same article (its appendix II),
+the joint posterior of the function at several scores, designs other than two independent
+samples.
+
+### 4.16 Bayesian nonparametric equating: the latent model (E13)
+
+Source: Varas, González & Quintana (2020), main text (OnlineFirst version) and online appendix
+(appendix G: the sampler), read by the owner's side, which supplied the formulas with equations
+16–19, all steps of appendix G and the statements on the thresholds checked against the page
+images; not read here. The marks [paper], [inference], [not stated] are as in §4.15.
+
+**Model** [paper, eqs. 2, 6–15]. Equivalent groups; X and Y are fitted separately with the same
+model. A score with categories $\delta_0 < \dots < \delta_C$ is the interval of a continuous
+latent variable: $X_i = \delta_h \iff Z_i \in (\gamma_h, \gamma_{h+1}]$. The thresholds are fixed,
+equally spaced between $\gamma_0 = -10$ and $\gamma_{C+1} = 10$ [inference:
+$\gamma_k = -10 + 20k / (C + 1)$]. $Z$ has a truncated Dirichlet process mixture of normals with
+$N = C + 1$ components:
+
+$$
+Z_i \mid K_i \sim N(\mu_{K_i}, 1 / s_{K_i}), \qquad \Pr(K_i = l) = p_l, \qquad
+p_k = V_k \prod_{l < k} (1 - V_l), \quad V_l \sim \mathrm{Beta}(1, M),\ V_N = 1,
+$$
+
+$$
+\mu_l \mid s_l \sim N(\lambda, \tau / s_l), \quad s_l \sim \mathrm{Gamma}(\alpha_0, \beta), \quad
+\lambda \sim N(q_0, Q_0), \quad \tau \sim \mathrm{IG}(w_0, W_0), \quad
+\beta \sim \mathrm{Gamma}(c_0, C_0), \quad M \sim \mathrm{Gamma}(a_0, b_0) .
+$$
+
+The parametrisation is [not stated]. [inference] The printed updates of $\tau$, $\lambda$ and
+$\beta$ agree with one reading only, used here: the second argument of $N$ is a variance, the
+article's $\sigma_l^2$ is a precision (written $s_l$ here), Gamma has shape and rate, IG shape and
+scale. Hyperparameters [paper]: $\alpha_0 = 3$, $q_0 = 0$, $Q_0 = 49$, $w_0 = 3$, $W_0 = 49$,
+$c_0 = 20$, $a_0 = 4$, $b_0 = 2$; $C_0$ is 2 in the model section and 10 in the application.
+
+**Decision** (owner, 2026-12-31): in the likelihood, the sampler and the classification of
+equation 19 the two outer thresholds are $\mp\infty$ (the article says $\mp\infty$ in one place
+and $\mp 10$ in another; with $\mp 10$ the category probabilities do not sum to 1). The values
+$\mp 10$ are used only to place the scores on the latent scale. Tests with different numbers of
+categories are refused (`SpecificationError`; not treated in the article).
+**Decision** (implementation): $C_0 = 2$ by default; all hyperparameters can be changed
+(`LatentPrior`).
+
+**Sampler** (appendix G; blocked Gibbs sampler of Ishwaran & James, 2001). With $n_l$ the number
+of observations in component $l$, $\bar z_l$ their mean and $SS_l$ their sum of squared
+deviations:
+
+1. $Z_i \sim N(\mu_{K_i}, 1 / s_{K_i})$ truncated to $(\gamma_{h_i}, \gamma_{h_i + 1}]$. [paper]
+2. $\Pr(K_i = l) \propto p_l\, N(z_i \mid \mu_l, 1 / s_l)$. [paper]
+3. $V_k \sim \mathrm{Beta}(1 + n_k,\ M + \sum_{l > k} n_l)$, $k < N$; $V_N = 1$. [paper]
+4. Empty component: $s_l \sim \mathrm{Gamma}(\alpha_0, \beta)$, $\mu_l \sim N(\lambda, \tau / s_l)$
+   [paper]. Occupied component, [inference] (corrections of the printed formulas):
+
+$$
+s_l \sim \mathrm{Gamma}\Bigl(\alpha_0 + \frac{n_l}{2},\
+\beta + \frac{SS_l}{2} + \frac{n_l (\bar z_l - \lambda)^2}{2 (n_l \tau + 1)}\Bigr), \qquad
+\mu_l \mid s_l \sim N\Bigl(\frac{\lambda / \tau + n_l \bar z_l}{n_l + 1 / \tau},\
+\frac{1}{s_l (n_l + 1 / \tau)}\Bigr) .
+$$
+
+   The article prints the variance of $\mu_l$ as $\sigma_l^2 (n + 1/\tau)^{-1}$, which multiplies
+   by the precision where it must divide, and a Gamma update with shape $(n + 1)/2 + \alpha_0$
+   and rate $\beta + (n - 1) s^2 / 2 + \tfrac{n}{n + 1} (\bar z - \lambda)^2 / 2$, which mixes the
+   update given $\mu$ (shape $\alpha_0 + (n + 1)/2$) with the update that integrates $\mu$ out
+   (the rate, where $n / (n + 1)$ is right for $\tau = 1$ only). The mean of $\mu_l$ is as
+   printed.
+5. $\tau \sim \mathrm{IG}\bigl(w_0 + N/2,\ W_0 + \tfrac12 \sum_l s_l (\mu_l - \lambda)^2\bigr)$.
+   [paper]
+6. $\lambda \sim N(m, v)$, $v = (\sum_l s_l / \tau + 1 / Q_0)^{-1}$,
+   $m = v\,(q_0 / Q_0 + \sum_l \mu_l s_l / \tau)$. [paper]
+7. $\beta \sim \mathrm{Gamma}(c_0 + N \alpha_0,\ C_0 + \sum_l s_l)$. [paper]
+8. $M \sim \mathrm{Gamma}\bigl(a_0 + N - 1,\ b_0 - \sum_{k < N} \log(1 - V_k)\bigr)$. [inference]
+   The article prints $\log(1 - p_j)$ in the rate; the conditional distribution has $V_j$.
+
+The sums of steps 5–7 run over all $N$ components. The conditional distributions of steps 3–8
+are tested against numerical normalisation, the printed forms of steps 4 and 8 are shown not to
+agree, and the whole sampler is tested with the joint-distribution test of Geweke (2004) (T12).
+
+**From the draws to equated scores** [paper, eqs. 16–19]. For draw $t$,
+$F_Z^{(t)}(z) = \sum_k p_k^{(t)} \Phi\bigl((z - \mu_k^{(t)}) \sqrt{s_k^{(t)}}\bigr)$ and
+$\varphi^{(t)} = F_{Z_Y}^{-1(t)} \circ F_{Z_X}^{(t)}$, the draws of X and Y paired by their
+index. A score of X is placed on the latent scale at $\delta^*_h$, and
+$Z^*_{Y,h} = \{\varphi^{(t)}(\delta^*_h)\}_t$. The discrete equated score is the category of Y
+whose interval holds most of these values (eq. 19); the SEE is their standard deviation; the
+point estimate of the latent function is their mean, with a 95% HPD interval.
+
+- [paper] $\delta^*_h = \Delta (\delta_h - \delta_0) + \gamma_0$ with
+  $\Delta = (\gamma_C - \gamma_0) / (\delta_C - \delta_0)$, which is $\gamma_h$, the **left end**
+  of the interval of score $h$. The article's simulation evaluates the true function at the
+  **midpoint**. [inference] With the left end and equal latent distributions of X and Y,
+  $\varphi(\gamma_h) = \gamma_h$ lies on the border between two categories of Y and equation 19
+  is close to a coin toss (tested, T12).
+  **Decision** (owner, 2026-12-31): the default is the midpoint,
+  $\delta^*_h = (\gamma_h + \gamma_{h+1}) / 2$ with the finite $\mp 10$ at the ends;
+  `position="left"` gives the printed form.
+- **Decisions** (implementation; [not stated] in the article). The inverse of the mixture
+  distribution function is found by bisection (to $10^{-10}$). Ties in equation 19 go to the
+  lower category. The standard deviation has divisor $T - 1$. The HPD interval is the shortest
+  interval that holds the given share of the draws. The equated scores need not be monotone in
+  the score.
+- The SEE is on the latent scale, where one category is $20 / (C + 1)$ wide. **Decision**
+  (implementation, listed for the owner): the result also has `see_score`, the SEE times the
+  increment of the scores of Y over $20 / (C + 1)$.
+- **Decision** (implementation): `n_iterations=6000`, `n_burn_in=3000`, `thinning=5`,
+  `n_chains=3` by default (the article's simulation: 60,000, 30,000, 25 and 3; its settings for
+  the application and its starting values are [not stated]). The default is smaller so that an
+  ordinary call takes seconds, not minutes; the result reports, for every score, the
+  potential scale reduction factor $\hat R$ (split chains) and the effective sample size of
+  $\varphi(\delta^*_h)$ (Gelman et al., 2013, section 11.4–11.5: formulas from the book as
+  commonly stated, text not consulted), and a `ConvergenceWarning` is issued when $\hat R > 1.1$.
+  Starting values are drawn from the prior, with $Z$ at the midpoints of its intervals. Random
+  numbers come from `rng`; chain $c$ of X and chain $c$ of Y are paired.
+
+```python
+result = fe.latent_equate(x, y, rng=1)  # prior=fe.LatentPrior(...), position="midpoint", ...
+result.table  # score, equated, latent_score, latent_equated, see, see_score, lower, upper,
+              # r_hat, effective_sample_size
+result.x_probabilities, result.y_probabilities  # posterior means of the category probabilities
+```
+
+Validation has no reference in R (`SNSequate::BNP.eq` on CRAN is an empty stub) and no numbers in
+the article: theory, recovery of known latent distributions from simulated data, and
+reproducibility with the same seed (T12).
+
+Not covered: the model with covariates of González, Barrientos & Quintana (2015); different
+numbers of categories; designs other than equivalent groups; estimation of the thresholds.
+
 ## 5. Public API sketch
 
 ```python
