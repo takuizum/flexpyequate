@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from flexpyequate import errors
+from flexpyequate.beta_binomial import BetaBinomialResult, presmooth_beta_binomial
 from flexpyequate.distributions import BivariateScoreDistribution, ScoreDistribution
 from flexpyequate.equating import EquatingResult, equate, standard_error_of_difference
 from flexpyequate.evaluation import (
@@ -44,6 +45,7 @@ except PackageNotFoundError:  # pragma: no cover - source tree without installat
     __version__ = "0.0.0"
 
 __all__ = [
+    "BetaBinomialResult",
     "BivariateScoreDistribution",
     "Bootstrap",
     "BraunHollandDetails",
@@ -75,6 +77,7 @@ __all__ = [
     "penalty_bandwidth",
     "population_invariance",
     "presmooth",
+    "presmooth_beta_binomial",
     "select_presmoothing",
     "standard_error_of_difference",
 ]

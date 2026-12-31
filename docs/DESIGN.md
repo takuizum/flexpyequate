@@ -2,8 +2,8 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.11 (2026-12-31). Milestones E1–E7 are implemented and validated against R
-> (§7), and so are E8 (§4.10), E9 (§4.11) and E10 (§4.12); the analytic standard errors of E8 and
+> Status: draft v0.12 (2026-12-31). Milestones E1–E7 are implemented and validated against R
+> (§7), and so are E8 (§4.10), E9 (§4.11), E10 (§4.12), the design with covariates of E11 (§4.13) and the beta binomial model of E12 (§4.14); the analytic standard errors of E8 and
 > the analytic SEED of E10, for which R has no reference, are validated against theory (§7). Decisions are marked "Decision".
 
 ## 1. Purpose and non-goals
@@ -1205,6 +1205,160 @@ continuization with $a_X$. Chained equating with covariates and the combination 
 test with covariates (mentioned by Wiberg & Bränberg as further work). Covariates in the
 traditional methods of `equate()`. Raw data per examinee as input.
 
+### 4.14 Presmoothing with the four-parameter beta binomial model (E12)
+
+Source read: Hanson (1991), ACT Research Report 91-5, the scan at ERIC (ED344945), equations
+1–24 (pp. 1–8 of the report). Hanson restates Lord (1965), whose equations 5, 37 and 39 are
+cited through Hanson's equations 3, 8 and 4; Lord (1965) itself was not read.
+
+**Model** (eqs. 1–3). A number-correct score $X \in \{0, \dots, K\}$ on $K$ dichotomous items
+has
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\, g(\tau \mid \alpha, \beta, l, u)\, d\tau,
+\qquad
+g(\tau \mid \alpha, \beta, l, u) =
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)},
+$$
+
+with $\tau$ the proportion-correct true score, $\alpha, \beta > 0$ and $0 \le l < u \le 1$. The
+conditional distribution is Lord's two-term approximation to the compound binomial,
+
+$$
+\Pr(X = i \mid \tau, k) = p(i \mid K, \tau)
+- k \tau (1 - \tau) \bigl[p(i \mid K - 2, \tau) - 2 p(i - 1 \mid K - 2, \tau)
++ p(i - 2 \mid K - 2, \tau)\bigr],
+$$
+
+where $p(\cdot \mid n, \tau)$ is the binomial probability function; $k = 0$ is the binomial
+(the beta binomial model in the narrow sense).
+
+**Lord's $k$ from a reliability** (eqs. 5–6). With $\mu_x$, $\sigma_x^2$ the mean and variance
+of the observed score and $\sigma_e^2 = \sigma_x^2 (1 - \rho)$ the average error variance,
+
+$$
+k = \frac{K \bigl[(K - 1)(\sigma_x^2 - \sigma_e^2) - K \sigma_x^2 + \mu_x (K - \mu_x)\bigr]}
+{2 \bigl[\mu_x (K - \mu_x) - (\sigma_x^2 - \sigma_e^2)\bigr]} .
+$$
+
+**True-score moments** (eqs. 7–8). With $\mu_{[i]x} = E[X (X - 1) \cdots (X - i + 1)]$ the
+factorial moments of the observed score and $j^{[l]} = j (j - 1) \cdots (j - l + 1)$, the
+moments about zero of $\tau$ are
+
+$$
+\mu'_{1\tau} = \frac{\mu_{[1]x}}{K}, \qquad
+\mu'_{i\tau} = \frac{\mu_{[i]x} / (K - 2)^{[i - 2]} + k\, i^{[2]} \mu'_{(i - 1)\tau}}
+{K (K - 1) + k\, i^{[2]}}, \quad i \ge 2 .
+$$
+
+The report prints the factorial moment as $E[X (X + 1) \cdots (X + i - 1)]$. That is a misprint:
+with $k = 0$ the binomial gives $E[X^{[i]} \mid \tau] = K^{[i]} \tau^i$, which is equation 8
+only for the descending product, and the test of T10 (§7) confirms the descending product for
+$k > 0$ as well.
+
+**Four moments** (eqs. 9–13). With $\mu_{2\tau}$ the variance, $\gamma_3$ the skewness and
+$\gamma_4$ the kurtosis of $\tau$ computed from the moments above,
+
+$$
+r = \frac{6 (\gamma_4 - \gamma_3^2 - 1)}{6 + 3 \gamma_3^2 - 2 \gamma_4}, \qquad
+\{\alpha, \beta\} = \frac{r}{2} \Bigl(1 \pm
+\sqrt{1 - \frac{24 (r + 1)}{(r + 2)(r + 3) \gamma_4 - 3 (r - 6)(r + 1)}}\Bigr),
+$$
+
+the larger root being $\beta$ when $\gamma_3 > 0$ and $\alpha$ otherwise, and
+
+$$
+l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}}, \qquad
+u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}} .
+$$
+
+**Three moments** (eqs. 14–24). The solution above does not exist when the roots are not real,
+and is invalid when $l < 0$, $u > 1$, $\alpha \le 0$ or $\beta \le 0$. Then the first three
+moments are fitted for a given $l$:
+
+$$
+u = \frac{l \bigl(\mu_1'^2 \mu_2' - 2 \mu_2'^2 + \mu_1' \mu_3'\bigr)
++ \mu_1' \mu_2'^2 - 2 \mu_1'^2 \mu_3' + \mu_2' \mu_3'}
+{l \bigl(2 \mu_1'^3 - 3 \mu_1' \mu_2' + \mu_3'\bigr)
++ 2 \mu_2'^2 - \mu_1'^2 \mu_2' - \mu_1' \mu_3'}
+$$
+
+(the subscript $\tau$ dropped; eq. 21), the same expression with $l$ and $u$ exchanged giving
+$l$ for a given $u$ (eq. 24), and with $\tau^* = (\tau - l) / (u - l)$
+
+$$
+\alpha = \frac{\mu'_{1\tau^*} (\mu'_{1\tau^*} - \mu'_{2\tau^*})}{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}},
+\qquad
+\beta = \frac{(1 - \mu'_{1\tau^*}) (\mu'_{1\tau^*} - \mu'_{2\tau^*})}
+{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}}
+$$
+
+(eq. 23). $l$ is chosen so that the kurtosis of the fitted true-score distribution (eq. 9) is
+as close as possible to $\gamma_4$, among the values of $l$ with a valid solution. Hanson
+computes the solutions with $l = 0$ and with $u = 1$, takes the better one, and then searches
+$l > 0$ on a grid for a better one; the grid is not specified.
+
+**Decision** (implementation; accepted by the owner, 2026-12-31): the search evaluates 1001 equally spaced values of $l$ in
+$[0, \mu'_{1\tau})$, keeps those with a valid solution, refines the best one four times with a grid of 201 values
+between its two neighbours, and returns the best of those values,
+the solution with $l = 0$ and the solution with $u = 1$ (smallest squared difference of the
+kurtoses; ties in that order). If no valid solution exists, `SpecificationError`.
+
+**Fitted distribution.** Equation 1 with the estimates. The integrand is a polynomial of degree
+$K$ in $\tau$ times the beta density, so Gauss–Jacobi quadrature with $\lfloor K / 2 \rfloor + 1$
+nodes is exact; this replaces Hanson's equations 25–41 (a closed form of the same integral),
+which were not used. The fitted frequencies are the probabilities times the observed total.
+
+**Properties** (they follow from the equations and are tested, T10). With $k = 0$ and a valid
+four-moment solution, the fitted distribution has the mean, variance, skewness and kurtosis of
+the observed one; with the three-moment solution, the first three. The same holds for $k > 0$.
+The two-term approximation can give negative probabilities for $k > 0$ (Hanson, p. 3 and
+p. 14).
+
+**Decision** (public API; owner, 2026-12-31):
+
+```python
+fit = fe.presmooth_beta_binomial(x, lord_k=0.0)  # or reliability=0.85
+fit.distribution  # the presmoothed ScoreDistribution, passed to equate()
+fit.alpha, fit.beta, fit.lower, fit.upper, fit.lord_k
+fit.n_moments_fitted  # 4, or 3 when the four-moment solution is not valid
+fit.true_score_moments  # mean, variance, skewness, kurtosis of the proportion-correct true score
+fit.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
+```
+
+- The possible scores must be $0, 1, \dots, K$ with $K \ge 4$ (number-correct scores);
+  otherwise `SpecificationError`. $K$ is the highest possible score.
+- `lord_k` and `reliability` are alternatives; `reliability` in $(0, 1]$ is converted by
+  equation 6. The moments use the observed proportions (divisor $N$).
+- `SpecificationError` if the estimated true-score variance is not positive (the observed
+  variance does not exceed the binomial error variance), if no valid solution exists, or if a
+  fitted probability is negative (possible only with $k > 0$; negative values within rounding
+  error, $10^{-12}$, are set to zero). An argument that sets negative probabilities to zero and
+  renormalises is not added for now (the moments would no longer be kept).
+- The result is a separate class, `BetaBinomialResult`. It is not a `LoglinearResult`: the
+  model is not log-linear, it is estimated by moments and not by maximum likelihood, and it has
+  no C matrix. Therefore it is not accepted by `kernel_equate()`, `compare_presmoothing()` and
+  `select_presmoothing()`; no degrees of freedom or information criteria are reported, because
+  their reference distributions assume maximum likelihood.
+- Standard errors: as for any presmoothed distribution passed to `equate()`, the analytic and
+  bootstrap standard errors treat the fitted frequencies as observed (§4.8). A bootstrap that
+  refits the model in every replication is not part of E12.
+
+Not covered. The two-parameter beta binomial model ($l = 0$, $u = 1$; Lord & Novick, 1968, as
+cited by Hanson et al., 1994), which `SNSequate::BB.smooth(nparm = 2)` fits: not in the plan
+of §8. Classification consistency indexes (the second half of Hanson, 1991). Estimation of a
+reliability. Bivariate strong true-score models.
+
+Cubic-spline postsmoothing (§8) is not implemented, and is added once the original sources are
+available. The method is that of Kolen (1984; also Kolen & Brennan, 2014, section 3.3), on the
+smoothing spline of Reinsch (1967). None of the three could be obtained. What could be read,
+Hanson, Zeng & Colton (1994, ACT Research Report 94-4, pp. 3–4) and Wang & Kolen (1994, ACT
+Research Report 94-2), describes the procedure in words (a smoothing spline for X to Y, one
+for Y to X with the same parameter, the average of the first and the inverse of the second,
+linear interpolation at the extremes) and gives none of the formulas: the constraint with the
+standard errors, the range of scores, the end points of the interpolation. *Equating Recipes*
+(Brennan et al., 2009) refused the download.
+
 ## 5. Public API sketch
 
 ```python
@@ -1499,6 +1653,7 @@ Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bo
 Rscript validation/r/equate_e9_reference.R
 Rscript validation/r/equate_e10_reference.R                 # ~2 min (equate::bootstrap)
 Rscript validation/r/equate_e11_reference.R                 # ~1.5 min
+Rscript validation/r/equate_e12_reference.R                 # needs the CRAN package betafunctions
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -1539,10 +1694,12 @@ those must be generated first.
 | Q24 | Chains through a third form (three simulated forms of different length): linear with linear, equipercentile with equipercentile, linear with equipercentile, and a chain of three links | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
 | Q25 | Population invariance: RMSD and REMSD for two and three subgroups, mean, linear and equipercentile equating (simulated, EG), default and given weights | The formulas of §4.12 written out in R on the equatings of `equate` | R | E10 |
 | Q26 | Kernel equating with covariates: two covariates (one ordered, one nominal; 12 combinations), log-linear models with factor terms and interactions; fitted probabilities, $r$ and $s$, equated scores, SEE, linear function and SEED, PRE, penalty bandwidths; three weights, Gaussian, logistic and uniform kernels (simulated) | `glm` (Poisson); `kequate("NEC", ...)`; the design function and a numerical delta method written out in R |
+| Q27 | Four-parameter beta binomial presmoothing: estimates from four moments (Lord's $k = 0$ and $k > 0$), the three-moment solution when the four-moment one is not valid, fitted probabilities, Lord's $k$ from a reliability (`ACTmath` forms X and Y; simulated, 30 items) | `betafunctions::HB.beta.tp.fit`, `dBetaBinom`, `dBetacBinom`, `Lords.k`; `SNSequate::BB.smooth(nparm = 4)` with the frequencies times 1e3 |
 | T6 | Analytic SEED of the traditional methods: all pairs of moment methods in EG, SG and with an anchor test, distribution-free and normal-theory; equipercentile against identity, mean, linear and circle arc (EG) | No R reference. $\mathrm{SEED}(m, m) = 0$; $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$ for the moment methods; closed form for linear against mean equating; the moment and the cell version agree; the closed form of the variance of equipercentile equating of §4.12; the delta method written out with numerical derivatives over all cell probabilities; simulation from known populations; the bootstrap SEED | Theory | E10 |
 | T7 | Population invariance: the parallel-linear case | Closed forms of Dorans & Holland (2000, theorem 2) for several and for two subpopulations; zero when the subgroup functions equal the total one; a hand-computed example | Theory | E10 |
 | T8 | Averages and chains | Slope and intercept of averages and chains of linear functions; the average with the identity equals `identity_weight`; a chain with the identity; `transform()` between possible scores | Theory | E10 |
 | T9 | Kernel equating with covariates | The same numbers as `"post_stratification"` on the same tables; covariates independent of the score give the observed margins for every $w$; $w = 1$ and $w = 0$ by hand; SEE without presmoothing against a numerical delta method on the cells; `additional_terms` that repeat the polynomial columns reproduce the polynomial fit; a model with an indicator for every covariate combination reproduces the observed covariate margin |
+| T10 | Four-parameter beta binomial model | The fitted probabilities equal the integral of the model (adaptive quadrature with the end-point singularities as weights) and, for limits 0 and 1, the beta binomial distribution; the true-score moments of a model distribution are recovered from its factorial moments ($k = 0$ and $k > 0$); the parameters of a model distribution are recovered, also on the boundary; four (or three) moments of the observed distribution are kept; the three-moment solution minimises the distance of the kurtoses; Lord's $k$ is 0 at KR-21 and consistent with the true-score variance of Hanson's equation 4 |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1696,6 +1853,22 @@ Measured in E11 (largest over all cases; one data set with 12 combinations of tw
 | Equated scores; SEE (relative) | ordinary `kequate("NEC")` call ($N / (N - 1)$ factor) | 9.9e-6; 1.3e-5 |
 
 Tolerances of the E11 tests: those of Q8.
+
+Measured in E12 (largest over all cases):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| $\alpha$, $\beta$, $l$, $u$ from four moments (relative), $k = 0$ and $k > 0$ | `betafunctions::HB.beta.tp.fit` | 1.4e-13 |
+| $\alpha$, $\beta$, $l$, $u$ (relative), four-moment and three-moment solution; fitted probabilities | `SNSequate::BB.smooth`, frequencies times 1e3 | 3.7e-7; 1.3e-8 |
+| Probabilities for given parameters, shape parameters above 1, 30 items ($k = 0$ and $k = 2$) | `betafunctions::dBetaBinom`, `dBetacBinom` | 1.6e-16 |
+| Probabilities for given parameters, a shape parameter below 1, or 60 items | the same (its probabilities sum to $1 - 2 \times 10^{-6}$ and $1 - 10^{-7}$) | 1.1e-6; 3.6e-8 |
+| Probabilities against the integral of the model (theory, T10) | adaptive quadrature | 3.7e-16 |
+| Lord's $k$ from a reliability (relative), with the variance of divisor $N - 1$ | `betafunctions::Lords.k` | 6.7e-15 |
+
+Tolerances of the E12 tests: 1e-10 (relative) for the estimates against `betafunctions`; 2e-6
+(relative) and 1e-7 against `SNSequate` (the multiplier 1e3 leaves $N / (N - 1)$ within 3e-7 of
+1); 1e-14 for the probabilities, 2e-6 where `betafunctions` itself is inaccurate; 1e-12
+(relative) for Lord's $k$.
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
@@ -1871,12 +2044,24 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   are those of $w = 1/2$ (found by solving the design function for $w$). flexpyequate's default
   is $w = N_P / (N_P + N_Q)$, as for post-stratification; pass `synthetic_weight=0.5` to
   reproduce `kequate`.
+- **`SNSequate::BB.smooth(nparm = 4)`** computes the variance with the divisor $N - 1$ (and
+  the skewness and kurtosis unchanged); flexpyequate uses the divisor $N$. With `ACTmath` the
+  parameters differ by 2e-4 (relative). It does not use its argument `rel` with `nparm = 4`
+  (the result is the same for `rel = 0` and `rel = 0.8`). For the simulated data set of Q27,
+  whose four-moment solution is valid, it returns another solution ($l = 0.24$), whose fitted
+  distribution has kurtosis 2.574 where the observed one has 2.546; flexpyequate and
+  `betafunctions` reproduce the four moments. That case is not compared with `SNSequate`.
+- **`betafunctions::HB.beta.tp.fit`** returns the four-moment solution without checking it
+  (upper limit 1.014 for form X of `ACTmath`) unless `failsafe = TRUE`, which then fits a
+  two-parameter model; flexpyequate fits three moments (Hanson, 1991). **`Lords.k`** uses the
+  variance with the divisor $N - 1$. **`dBetaBinom` and `dBetacBinom`** integrate numerically
+  and are off by up to 1e-6 when a shape parameter is below 1.
 
 ## 8. Planned milestones (E9–E13)
 
-E9 (§4.11) and E10 (§4.12) are implemented, and of E11 the design with covariates (§4.13); the two kernels of E11 are not (the sources could not be obtained, §4.13), nor are E12 and E13. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+E9 (§4.11) and E10 (§4.12) are implemented, and of E11 the design with covariates (§4.13); the two kernels of E11 are not (the sources could not be obtained, §4.13). Of E12 the beta binomial model is implemented (§4.14); cubic-spline postsmoothing is not (the sources could not be obtained, §4.14). E13 is not implemented. Each milestone gets its own section in §4 (formulas, sources, decisions) before
 any code (§1). The column "Reference" is the result of a survey of the installed packages
-(R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5); the survey of E9–E13 was cut
+(R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5; `betafunctions` for E12); the survey of E9–E13 was cut
 short, and "not checked" means exactly that.
 
 **Decision** (owner, 2026-12-30): the milestones are done in the order of their numbers, E9 →
@@ -1887,7 +2072,7 @@ E10 → E11 → E12 → E13.
 | E9 | Presmoothing: choice of the degree of the log-linear model (stepwise comparison, AIC, BIC), indicator terms for particular scores, Freeman–Tukey residuals, fit diagnostics for bivariate models (conditional moments) | `equate::presmoothing` (`stepup`, `compare`, `choose`, `scorefun`), `kequate::FTres`, `kequate::cdist`: run. `SNSequate::gof`: not checked. `equate`'s BIC uses the number of cells, not of examinees |
 | E10 | Evaluation: SEED of the traditional methods, bias and RMSE of the bootstrap, population invariance (RMSD, REMSD), chains and weighted averages of equating functions | `equate::bootstrap(crit=)`, `equate::composite`, `kequate::genseed`, `SNSequate::SEED`: run. SEED of methods other than kernel equating and the invariance indices: no reference in R (theory or synthetic data, §1) |
 | E11 | Kernel equating: non-equivalent groups with covariates, Epanechnikov and adaptive kernels | `kequate("NEC", ...)` (input: aggregated frequencies), `SNSequate::ker.eq` with `kert="epan"` and `"adap"`: run |
-| E12 | Cubic-spline postsmoothing; presmoothing with the four-parameter beta binomial (strong true score) model | Cubic spline: no reference in R. Beta binomial: `SNSequate::BB.smooth`, CRAN `betafunctions` (the two differ by 6e-4 in the probabilities) |
+| E12 | Cubic-spline postsmoothing; presmoothing with the four-parameter beta binomial (strong true score) model | Cubic spline: no reference in R. Beta binomial: `SNSequate::BB.smooth`, CRAN `betafunctions` (the two differ; the causes are in §7, known differences) |
 | E13 | Bayesian nonparametric equating | `SNSequate::BNP.eq` on CRAN is an empty stub; the implementation exists only in the GitHub version (not built). Karabatsos & Walker (2009) and Varas et al. (2020): no implementation found on CRAN |
 
 **Decision** (owner, 2026-12-30): whether `kernel_equate()` takes the design names of `equate()`
@@ -1922,13 +2107,26 @@ References.
   method in kernel equating. *Applied Psychological Measurement, 38*, 281–295.
 - Liou, M., & Cheng, P. E. (1995). Asymptotic standard error of equipercentile equating.
   *Journal of Educational and Behavioral Statistics, 20*, 259–286.
+- Kolen, M. J. (1984). Effectiveness of analytic smoothing in equipercentile equating.
+  *Journal of Educational Statistics, 9*(1), 25–44. https://doi.org/10.3102/10769986009001025
+  (Not obtained.)
 - Lord, F. M. (1950). *Notes on comparable scales for test scores* (ETS RB-50-48).
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270. https://doi.org/10.1007/BF02289490 (Not read; cited through Hanson, 1991.)
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Wallin, G., Häggström, J., & Wiberg, M. (2021). How important is the choice of bandwidth in
   kernel equating? *Applied Psychological Measurement, 45*, 518–535.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
   design with nonnormally distributed data. *Journal of Educational Measurement, 49*, 190–213.
+- Brennan, R. L., Wang, T., Kim, S., & Seol, J. (2009). *Equating recipes* (CASMA Monograph
+  No. 1). University of Iowa. (Not obtained.)
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing. https://files.eric.ed.gov/fulltext/ED344945.pdf
+  (Equations 1–24 read in the scan at ERIC, 2026-12-31.)
+- Hanson, B. A., Zeng, L., & Colton, D. (1994). *A comparison of presmoothing and postsmoothing
+  methods in equipercentile equating* (ACT Research Report 94-4). American College Testing.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -2009,3 +2207,7 @@ References.
 - Bränberg, K., & Wiberg, M. (2011). Observed score linear equating with covariates. *Journal
   of Educational Measurement, 48*(4), 419–440. doi:10.1111/j.1745-3984.2011.00153.x (not
   obtained, not used. Checked at Crossref, 2026-12-31)
+- Reinsch, C. H. (1967). Smoothing by spline functions. *Numerische Mathematik, 10*, 177–183.
+  (Not obtained.)
+- Wang, T., & Kolen, M. J. (1994). *A quadratic curve equating method to equate the first three
+  moments in equipercentile equating* (ACT Research Report 94-2). American College Testing.

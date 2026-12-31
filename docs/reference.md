@@ -13,7 +13,7 @@ and results are read-only.
 - Score distributions: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
 - Equating: [`equate`](#equate), [`EquatingResult`](#equatingresult), method objects ([`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)), [`Bootstrap`](#bootstrap), [details of the methods](#details-of-the-methods)
 - Evaluation: [`standard_error_of_difference`](#standard_error_of_difference), [`population_invariance`](#population_invariance), [`PopulationInvariance`](#populationinvariance), [`average_equatings`](#average_equatings), [`compose_equatings`](#compose_equatings), [`CompositeEquatingResult`](#compositeequatingresult)
-- Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
+- Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection), [`presmooth_beta_binomial`](#presmooth_beta_binomial), [`BetaBinomialResult`](#betabinomialresult)
 - Kernel equating: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - Exceptions and warnings: [`flexpyequate.errors`](#flexpyequateerrors)
 - Version: [`__version__`](#__version__)
@@ -932,6 +932,111 @@ The model chosen by [`select_presmoothing`](#select_presmoothing).
 
 ---
 
+### `presmooth_beta_binomial`
+
+```python
+presmooth_beta_binomial(distribution, *, lord_k=0.0, reliability=None)
+```
+
+Presmooth a number-correct score distribution with the four-parameter beta binomial model
+(Lord, 1965; Hanson, 1991). For a score on $K$ dichotomous items,
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\,
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)}\, d\tau,
+$$
+
+$$
+\Pr(X = i \mid \tau, k) = p(i \mid K, \tau) - k \tau (1 - \tau)
+\bigl[p(i \mid K - 2, \tau) - 2 p(i - 1 \mid K - 2, \tau) + p(i - 2 \mid K - 2, \tau)\bigr],
+$$
+
+where $\tau$ is the proportion-correct true score and $p(\cdot \mid n, \tau)$ the binomial
+probability function. With $k = 0$ the conditional distribution is binomial.
+
+The parameters are estimated by the method of moments (Hanson, 1991). The moments about zero of
+$\tau$ follow from the factorial moments $\mu_{[i]x} = E[X (X - 1) \cdots (X - i + 1)]$ of the
+observed score:
+
+$$
+\mu'_{1\tau} = \frac{\mu_{[1]x}}{K}, \qquad
+\mu'_{i\tau} = \frac{\mu_{[i]x} / (K - 2)^{[i - 2]} + k\, i (i - 1)\, \mu'_{(i - 1)\tau}}
+{K (K - 1) + k\, i (i - 1)}, \qquad j^{[l]} = j (j - 1) \cdots (j - l + 1) .
+$$
+
+From their variance $\mu_{2\tau}$, skewness $\gamma_3$ and kurtosis $\gamma_4$:
+
+$$
+r = \frac{6 (\gamma_4 - \gamma_3^2 - 1)}{6 + 3 \gamma_3^2 - 2 \gamma_4}, \qquad
+\{\alpha, \beta\} = \frac{r}{2} \Bigl(1 \pm
+\sqrt{1 - \frac{24 (r + 1)}{(r + 2)(r + 3) \gamma_4 - 3 (r - 6)(r + 1)}}\Bigr),
+$$
+
+$$
+l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}}, \qquad
+u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}},
+$$
+
+the larger root being $\beta$ when $\gamma_3 > 0$. The fitted distribution then has the mean,
+variance, skewness and kurtosis of the observed one.
+
+If this solution does not exist or is not valid ($l < 0$, $u > 1$), three moments are fitted:
+for a lower limit $l$, the upper limit and the shape parameters follow from the first three
+moments, and $l$ is chosen so that the kurtosis of the fitted true-score distribution is as
+close as possible to $\gamma_4$. The search covers the solution with $l = 0$, the solution with
+$u = 1$ and 1001 equally spaced values of $l$, refined around the best of them.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `distribution` | `ScoreDistribution` | Distribution of a number-correct score. Its possible scores must be $0, 1, \dots, K$ with $K \ge 4$ |
+| `lord_k` | float, default `0.0` | Lord's $k$, not negative. 0 gives the binomial conditional distribution |
+| `reliability` | float, optional | Reliability $\rho$ of the score, in $(0, 1]$; an alternative to `lord_k`, which is then computed by the formula below |
+
+$$
+k = \frac{K \bigl[(K - 1) \rho\, \sigma_x^2 - K \sigma_x^2 + \mu_x (K - \mu_x)\bigr]}
+{2 \bigl[\mu_x (K - \mu_x) - \rho\, \sigma_x^2\bigr]},
+$$
+
+with $\mu_x$ and $\sigma_x^2$ the mean and variance of the observed score (Hanson, 1991, with
+the error variance $\sigma_x^2 (1 - \rho)$). $k$ is 0 at the reliability KR-21.
+
+**Returns**: [`BetaBinomialResult`](#betabinomialresult). Pass its `distribution` to
+[`equate`](#equate).
+
+**Raises**: `SpecificationError` if the possible scores are not $0, \dots, K$ with $K \ge 4$; if
+both `lord_k` and `reliability` are given, or one of them is out of range; if the reliability
+implies a negative $k$; if the estimated true-score variance is not positive (the observed
+variance does not exceed the error variance of the model); if no valid solution exists; or if a
+fitted probability is negative (possible only with $k > 0$).
+
+The observed-score probabilities are computed by Gauss–Jacobi quadrature, which is exact here.
+The moments use the observed proportions (divisor $N$).
+
+**Checked against**: `betafunctions::HB.beta.tp.fit`, `dBetaBinom`, `dBetacBinom` and `Lords.k`;
+`SNSequate::BB.smooth(nparm = 4)`.
+
+### `BetaBinomialResult`
+
+A fitted four-parameter beta binomial model, returned by
+[`presmooth_beta_binomial`](#presmooth_beta_binomial).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `distribution` | `ScoreDistribution` | The presmoothed distribution: the fitted frequencies on the same possible scores. Its total equals the observed total |
+| `observed` | `ScoreDistribution` | The distribution that was smoothed |
+| `n_items` | int | Number of items $K$, the highest possible score |
+| `alpha`, `beta` | float | Shape parameters of the true-score distribution |
+| `lower`, `upper` | float | Lower and upper limit of the proportion-correct true score, $0 \le l < u \le 1$ |
+| `lord_k` | float | Lord's $k$ of the conditional distribution; 0 is the binomial |
+| `n_moments_fitted` | int | 4 if the fitted distribution has the first four moments of the observed one; 3 if the four-moment solution does not exist or is not valid |
+| `true_score_moments` | `pandas.Series` | `mean`, `variance`, `skewness` and `kurtosis` of the proportion-correct true score, estimated from the observed moments |
+
+| Property | Returns | Description |
+|---|---|---|
+| `fit_statistics` | `pandas.Series` | `likelihood_ratio`, `pearson` and `freeman_tukey`, defined as for [`LoglinearResult`](#loglinearresult). The model is fitted by the method of moments, not by maximum likelihood, so there are no degrees of freedom and no information criteria |
+
+---
+
 ## Kernel equating
 
 ### `kernel_equate`
@@ -1170,6 +1275,9 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   Basic theory and the linear case. *Journal of Educational Measurement, 37*(4), 281–306.
 - Häggström, J., & Wiberg, M. (2014). Optimal bandwidth selection in observed-score kernel
   equating. *Journal of Educational Measurement, 51*, 201–211.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
 - Holland, P. W., & Thayer, D. T. (1987). *Notes on the use of log-linear models for fitting
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
@@ -1191,6 +1299,8 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   Measurement, 57*(3), 458–479.
 - Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
   *Journal of Educational Measurement, 46*, 330–343.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
 - Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
