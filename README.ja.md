@@ -27,8 +27,8 @@
 | 等パーセンタイル等化 | `equate(x, y, method="equipercentile")`。Kolen & Brennan (2014) のパーセンタイル順位の定義に従い、度数 0 の得点を含む分布にも対応 | R `equate`、教科書の式の独立 R 実装 |
 | アンカーテストを使う線形等化 | `equate(xa, ya, method=...)`。`"tucker"`、`"levine_observed"`、`"levine_true"`（内部・外部アンカー）、`"braun_holland"`、`"chained_linear"`。合成母集団の重みを指定可能 | R `equate`、教科書の式の独立 R 実装 |
 | アンカーテストを使う等パーセンタイル等化 | `equate(xa, ya, method="frequency_estimation")`（事後層化。合成母集団の重みを指定可能）と `method="chained_equipercentile"`。事前平滑化した同時分布も渡せる | R `equate`、教科書の式の独立 R 実装 |
-| 対数線形モデルによる事前平滑化 | `presmooth()`: 1 つの得点、または 2 つの得点の同時分布（交差項つき）に対する多項式対数線形モデル。特定の得点への指示変数の項。尤度比・Pearson・Freeman–Tukey のカイ二乗、AIC、BIC、Freeman–Tukey 残差。`compare_presmoothing()` と `select_presmoothing()` で、当てはめたモデルを比べ、AIC・BIC・尤度比検定で 1 つを選ぶ。同時分布の `conditional_moments()` で 2 変量モデルを確かめる | R `glm`、`equate`、`kequate` |
-| カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`seed()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
+| 対数線形モデルによる事前平滑化 | `presmooth()`: 1 つの得点、または 2 つの得点の同時分布（交差項つき）に対する多項式対数線形モデル。特定の得点への指示変数の項。尤度比・Pearson・Freeman–Tukey のカイ二乗、AIC、BIC、CAIC、Freeman–Tukey 残差。`compare_presmoothing()` と `select_presmoothing()` で、当てはめたモデルを比べ、AIC・BIC・CAIC・尤度比検定で 1 つを選ぶ。同時分布の `conditional_moments()` で 2 変量モデルを確かめる | R `glm`、`equate`、`kequate` |
+| カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`standard_error_of_difference()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 他のカーネルとバンド幅の選び方 | すべてのデザインで `kernel_equate(..., kernel="logistic")` と `kernel="uniform"`（Lee & von Davier, 2011）、標準誤差つき。ガウスカーネルでは `bandwidth_method="rule_of_thumb"`、`"double_smoothing"`、`"cross_validation"`（`kequate` の 1 個抜き基準） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 等化の標準誤差 | `equate(..., standard_error="analytic")`: 平均・線形・Tucker・Levine・連鎖線形・Braun–Holland 等化のデルタ法（分布を仮定しない版、または `"analytic_normal"`）、等価群の等パーセンタイル等化の Lord (1982) の式。`standard_error=Bootstrap(rng=..., n_replications=...)` はすべての手法で使える | R `equate`（解析的）、独立 R 実装。ブートストラップは `equate::bootstrap` および解析的な値との統計的な一致 |
 | 小標本向けの手法 | `equate(xa, ya, method="nominal_weights")`（名目重み平均等化。Babcock, Albano & Raymond, 2012）。すべてのデザインで `method="circle_arc"` または `method=CircleArc(...)`（円弧等化。Livingston & Kim, 2009）: 単純化版と対称版、端点は得点の範囲または指定、アンカーテストがあるときの中間点は名目重み・Tucker・Levine・Braun–Holland・連鎖の各手法から。`identity_weight` はどの等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の synthetic function）。標準誤差は解析的なもの（デルタ法）とブートストラップ | R `equate`、公刊された式を書き下した独立 R 実装。ブートストラップは `equate::bootstrap` との統計的な一致。解析的な標準誤差は閉じた式、独立な数値的デルタ法、シミュレーション |
@@ -121,13 +121,14 @@ fe.equate(x, y, method="circle_arc", standard_error=bootstrap).table
 smooth_x = fe.presmooth(x, degree=6)  # x^1..x^6 を項とする対数線形モデル
 smooth_y = fe.presmooth(y, degree=6)
 smooth_x.distribution  # 平滑化後の ScoreDistribution
-smooth_x.fit_statistics  # 尤度比、Pearson、Freeman-Tukey、AIC、BIC など
+smooth_x.fit_statistics  # 尤度比、Pearson、Freeman-Tukey、AIC、BIC、CAIC など
 
 # 次数の選択と、適合の診断
 models = [fe.presmooth(x, degree=d) for d in range(1, 9)]
-# モデルごとに 1 行: カイ二乗、AIC、BIC、1 つ前のモデルに対する検定
+# モデルごとに 1 行: カイ二乗、AIC、BIC、CAIC、1 つ前のモデルに対する検定
 fe.compare_presmoothing(models)
-chosen = fe.select_presmoothing(models, criterion="aic")  # "bic"、"likelihood_ratio" も選べる
+# "bic"、"caic"、"likelihood_ratio" も選べる
+chosen = fe.select_presmoothing(models, criterion="aic")
 chosen.index, chosen.model
 smooth_x.freeman_tukey_residuals
 # 項を足す: 0 点に 1 つ、5・10・15 点が共有する項を 1 つ
@@ -176,7 +177,9 @@ fe.kernel_equate(fe.presmooth(xy, degree=(4, 4)))  # 単一群
   どの重みでも成り立ちます。
 - `kernel_equate()` は同書のペナルティの 2 つの項を両方使ってバンド幅を選びます（`penalty_weight=1`）。
   `kequate` の既定は第 1 項のみです（`penalty_weight=0` で再現できます）。
-- `presmooth()` の BIC は、N を受検者数として −2 log L + p log N です。`equate` が載せる R の Poisson
+- `presmooth()` の BIC は −2 log L + p log N、CAIC は −2 log L + p (1 + log N) です。N は受検者数で、p は
+  切片を含めて数えます（Liu & Kolen, 2019。同論文は罰則を尤度比カイ二乗に足す形で書きますが、違いは定数で、
+  選ばれるモデルは同じです）。`equate` が載せる R の Poisson
   `glm` の `BIC()` は、N の代わりに可能な得点の数を使うので、2 つは違うモデルを選ぶことがあります。
   `select_presmoothing()` の尤度比の規則は `equate` と同じです。`significance_level` は検定 1 つずつの
   水準（既定 0.05）で、`equate` の既定は、検定全体で水準が 0.05 になるように下げた水準です。

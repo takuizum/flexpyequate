@@ -10,8 +10,8 @@ flexpyequate の公開 API（`from flexpyequate import ...` で使えるもの�
 `numpy.ndarray` で、分布や結果が保持している配列は書き込み不可である。
 
 - 得点分布: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
-- 等化: [`equate`](#equate), [`EquatingResult`](#equatingresult)
-- 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult)
+- 等化: [`equate`](#equate), [`EquatingResult`](#equatingresult), 手法のオブジェクト（[`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)）, [`Bootstrap`](#bootstrap), [手法が使った値](#details-of-the-methods)
+- 事前平滑化: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
 - カーネル等化: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - 例外と警告: [`flexpyequate.errors`](#flexpyequateerrors)
 - バージョン: [`__version__`](#__version__)
@@ -129,7 +129,22 @@ BivariateScoreDistribution.from_scores(x_values, y_values, *, x_scores=None, y_s
 | メソッド | 戻り値 | 説明 |
 |---|---|---|
 | `covariance(*, ddof=0)` | float | 2 つの得点の共分散（`ddof=0` は母集団形、`ddof=1` は標本形） |
+| `conditional_moments(*, given)` | `pandas.DataFrame` | 一方の得点の値ごとの、もう一方の得点のモーメント。`given` は `"x"` または `"y"`（下記） |
 | `to_frame()` | `pandas.DataFrame` | 縦持ち。得点の組ごとに 1 行: `x_score`, `y_score`, `frequency`, `probability` |
+
+**`conditional_moments(given="y")`** は、とりうる得点 $y_k$ ごとに、第 1 変数の条件つき分布
+$p_{j|k} = p_{jk} / \sum_{j'} p_{j'k}$ の総度数 `n` と
+
+$$
+\mu_k = \sum_j p_{j|k}\, x_j, \qquad \sigma_k^2 = \sum_j p_{j|k} (x_j - \mu_k)^2, \qquad
+\sum_j p_{j|k} (x_j - \mu_k)^3 / \sigma_k^3, \qquad \sum_j p_{j|k} (x_j - \mu_k)^4 / \sigma_k^4 .
+$$
+
+を返す（`mean`、`variance`、`skewness`、`kurtosis`。尖度は正規分布で 3）。得点ごとに 1 行で、インデックスは
+`y_score`。`given="x"` は、$x_j$ ごとの第 2 変数について同じものを返す（インデックスは `x_score`）。
+`n` が 0 のところではモーメントは NaN、条件つき分散が 0 のところでは歪度と尖度が NaN になる。観測した
+同時分布と事前平滑化した同時分布でこのモーメントを比べると、2 変量の対数線形モデルの当てはまりがわかる
+（von Davier, Holland & Thayer, 2004）。**照合先**: R `kequate::cdist`。
 
 ---
 
@@ -138,8 +153,8 @@ BivariateScoreDistribution.from_scores(x_values, y_values, *, x_scores=None, y_s
 ### `equate`
 
 ```text
-equate(x, y=None, *, method="equipercentile", ddof=0, synthetic_weight=None, anchor=None,
-       standard_error=None, n_replications=1000, rng=None) -> EquatingResult
+equate(x, y=None, *, method="equipercentile", design=None, ddof=0, synthetic_weight=None,
+       standard_error=None, identity_weight=None) -> EquatingResult
 ```
 
 得点分布から、X 版を Y 版の尺度に等化する（Kolen & Brennan, 2014）。データ収集デザインは入力から
@@ -154,13 +169,18 @@ equate(x, y=None, *, method="equipercentile", ddof=0, synthetic_weight=None, anc
 |---|---|---|
 | `x` | `ScoreDistribution` / `BivariateScoreDistribution` | X 版の分布（等価群）、X 版と Y 版の同時分布（単一群）、または X 版とアンカーの同時分布（非等価群） |
 | `y` | `ScoreDistribution` / `BivariateScoreDistribution`、省略可 | 独立で等価な群による Y 版の分布、またはもう一方の母集団での Y 版とアンカーの同時分布。単一群では省略する |
-| `method` | str、既定 `"equipercentile"` | 等価群と単一群では `"identity"`、`"mean"`、`"linear"`、`"equipercentile"`。非等価群では `"tucker"`、`"levine_observed"`、`"levine_true"`、`"braun_holland"`、`"chained_linear"`、`"frequency_estimation"`、`"chained_equipercentile"` |
+| `method` | str または手法のオブジェクト、既定 `"equipercentile"` | 等価群と単一群では `"identity"`、`"mean"`、`"linear"`、`"equipercentile"`。非等価群では `"tucker"`、`"braun_holland"`、`"chained_linear"`、`"frequency_estimation"`、`"chained_equipercentile"`、`"nominal_weights"`。`"circle_arc"` はどのデザインでも使える。オプションのある手法はオブジェクトで指定する: [`LevineObserved`](#levineobserved) と [`LevineTrue`](#levinetrue)（非等価群）、[`NominalWeights`](#nominalweights)、[`CircleArc`](#circlearc)。`"nominal_weights"` と `"circle_arc"` は `NominalWeights()` と `CircleArc()` の短縮形 |
+| `design` | `"equivalent_groups"` / `"single_group"` / `"nonequivalent_groups"`、省略可 | データ収集デザイン。入力から決まるので指定しなくてよい。指定するときは入力と合っていなければならない |
 | `ddof` | `0` / `1`、既定 `0` | 線形の手法で使う分散・共分散の自由度の補正。0 は Kolen & Brennan と同じ母集団形、1 は R `equate` と同じ標本形。Braun–Holland 法は常に合成分布のモーメントを使う |
-| `synthetic_weight` | float、省略可 | X 版を受けた母集団の重み $w_1$（0 以上 1 以下）。Tucker 法、Levine の観測得点法、Braun–Holland 法、頻度推定法で使う。既定は標本サイズに比例する $w_1 = N_1 / (N_1 + N_2)$。ほかの手法では無視される |
-| `anchor` | `"internal"` / `"external"`、省略可 | Levine の方法で必須。アンカー項目が合計得点に含まれるなら `"internal"`、アンカーを別に採点するなら `"external"`。ほかの手法では無視される |
-| `standard_error` | `"analytic"` / `"analytic_normal"` / `"bootstrap"`、省略可 | X 版のとりうる得点での等化の標準誤差を求める。既定では求めない |
-| `n_replications` | int、既定 `1000` | ブートストラップ標本の数（2 以上） |
-| `rng` | `numpy.random.Generator` / int、省略可 | 乱数生成器、または非負の整数のシード。ブートストラップで必須。それ以外では無視される |
+| `synthetic_weight` | float、省略可 | X 版を受けた母集団の重み $w_1$（0 以上 1 以下）。Tucker 法、Levine の観測得点法、Braun–Holland 法、頻度推定法、名目重み平均等化で使う（円弧の中間点を求めるときも）。既定は標本サイズに比例する重み $w_1 = N_1 / (N_1 + N_2)$。ほかの手法では無視される |
+| `standard_error` | `"analytic"` / `"analytic_normal"` / [`Bootstrap`](#bootstrap)、省略可 | X 版のとりうる得点での等化の標準誤差を求める。既定では求めない |
+| `identity_weight` | float、省略可 | 恒等関数の重み $w_I$（0 以上 1 以下）。結果は、手法の等化関数と恒等関数の平均 $(1 - w_I)\,e_Y(x) + w_I\,x$ になる。既定では平均しない |
+
+**0.2.0 から非推奨、0.3.0 で削除**: 引数 `anchor`、`n_replications`、`rng`、文字列 `"levine_observed"` と
+`"levine_true"` に `anchor=` を添える書き方、`standard_error="bootstrap"`。まだ使えるが
+`DeprecationWarning` が出る。`method=LevineObserved(anchor=...)`、`method=LevineTrue(anchor=...)`、
+`standard_error=Bootstrap(rng=..., n_replications=...)` を使う。古い書き方と新しい書き方を同時に指定すると
+`SpecificationError` になる。
 
 **等価群と単一群の手法。** $P$ は X のパーセンタイル順位関数（割合）、$Q^{-1}$ は Y のパーセンタイル
 関数。
@@ -173,7 +193,7 @@ equate(x, y=None, *, method="equipercentile", ddof=0, synthetic_weight=None, anc
 | `"equipercentile"` | $e_Y(x) = Q^{-1}(P(x))$ |
 
 **アンカーテストつき非等価群の手法。** 母集団 1 が X とアンカー V を、母集団 2 が Y と V を受ける。
-`"tucker"`、`"levine_observed"`、`"braun_holland"` は、重み $w_1$ と $w_2 = 1 - w_1$ の合成母集団で
+`"tucker"`、`LevineObserved`、`"braun_holland"` は、重み $w_1$ と $w_2 = 1 - w_1$ の合成母集団で
 線形等化を行う。
 
 $$
@@ -207,12 +227,55 @@ $g_s(y) = w_1 \sum_v g_2(y \mid v) h_1(v) + w_2 g_2(y)$ から合成母集団の
 
 | `method` | 等化関数 |
 |---|---|
-| `"levine_true"` | $l_Y(x) = \dfrac{\gamma_2}{\gamma_1}[x - \mu_1(X)] + \mu_2(Y) + \gamma_2 [\mu_1(V) - \mu_2(V)]$ |
+| `LevineTrue` | $l_Y(x) = \dfrac{\gamma_2}{\gamma_1}[x - \mu_1(X)] + \mu_2(Y) + \gamma_2 [\mu_1(V) - \mu_2(V)]$ |
 | `"chained_linear"` | $l_Y(x) = \mu_2(Y) + \dfrac{\sigma_2(Y)}{\sigma_2(V)} \Bigl[\mu_1(V) + \dfrac{\sigma_1(V)}{\sigma_1(X)}(x - \mu_1(X)) - \mu_2(V)\Bigr]$ |
 | `"frequency_estimation"` | $e_Y(x) = Q_s^{-1}(P_s(x))$。$f_s$ と $g_s$ のパーセンタイル順位関数を使う |
 | `"chained_equipercentile"` | $e_Y(x) = Q_2^{-1}\bigl(H_2(H_1^{-1}(P_1(x)))\bigr)$。母集団 1 で X をアンカーに、母集団 2 でアンカーを Y に等化する |
 
 等パーセンタイルの手法を平滑化するには、事前平滑化した同時分布（[`presmooth`](#presmooth)）を渡す。
+
+**小さい標本向けの手法。** `"nominal_weights"`（非等価群。Babcock, Albano & Raymond, 2012）は、合成母集団
+での平均等化 $e_Y(x) = x - \mu_s(X) + \mu_s(Y)$ である。合成母集団の平均は上の式で、Tucker 法の $\gamma$ を、
+X 版・Y 版・アンカーの項目数の比に置き換える。
+
+$$
+\gamma_1 = \frac{K_X}{K_V}, \qquad \gamma_2 = \frac{K_Y}{K_V} .
+$$
+
+`"circle_arc"`（どのデザインでも。Livingston & Kim, 2009）は、下端の点 $(x_L, y_L)$、上端の点
+$(x_H, y_H)$、中間点 $(x_M, y_M)$ を通る円弧を等化関数にする。両端を通る直線を
+$\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}(x - x_L)$ とすると、対称版の円弧は 3 点を通る円
+
+$$
+e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2},
+$$
+
+であり、簡易版の円弧は、$(x_L, 0)$、$(x_M, y_M^*)$、$(x_H, 0)$ を通る円を $\ell$ に足したものである
+（$y_M^* = y_M - \ell(x_M)$）。
+
+$$
+e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}, \qquad x_c^* = \frac{x_L + x_H}{2},
+$$
+
+$$
+y_c^* = \frac{x_L^2 (x_H - x_M) - (x_M^2 + y_M^{*2})(x_H - x_L) + x_H^2 (x_M - x_L)}
+             {2\,y_M^* (x_L - x_H)}, \qquad
+r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}} .
+$$
+
+符号は $y_M - \ell(x_M)$ の符号である。中間点が $\ell$ の上にあるときは、結果は $\ell$ になる。両端の点の
+既定は、とりうる得点の最小と最大である。中間点は、等価群と単一群では $(\mu_X, \mu_Y)$。アンカーテストが
+あるときは、`CircleArc(midpoint=...)` で指定した手法が与える: `"nominal_weights"`、`"tucker"`、
+`LevineObserved`、`"braun_holland"` では $(\mu_s(X), \mu_s(Y))$、`"chained_mean"` では
+$(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$、`"chained_linear"` では
+$(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)])$。
+
+`identity_weight` $w_I$ は、どの手法の等化関数も恒等関数と平均する（Kim, von Davier & Haberman, 2008 の
+synthetic function）。
+
+$$
+e_Y^{\mathrm{syn}}(x) = (1 - w_I)\,e_Y(x) + w_I\,x .
+$$
 
 **標準誤差**（`standard_error`）:
 
@@ -222,10 +285,11 @@ $g_s(y) = w_1 \sum_v g_2(y \mid v) h_1(v) + w_2 g_2(y)$ から合成母集団の
   微分する。等価群の等パーセンタイル等化は Lord (1982) の式を使う。
 - `"analytic_normal"`: 同じ方法で、モーメントの標本共分散を（2 変量）正規分布のもとでの値にする。
   モーメントだけで決まる手法で使える。
-- `"bootstrap"`: 各標本から $N$ 人を復元抽出し（同時分布ではセルを再抽出するので、2 つの得点の従属性は
-  保たれる）、`n_replications` 個の標本をそれぞれ等化して、等化後得点の標準偏差（$B - 1$ で割る）をとる。
+- [`Bootstrap(rng=..., n_replications=1000)`](#bootstrap): 各標本から $N$ 人を復元抽出し（同時分布では
+  セルを再抽出するので、2 つの得点の従属性は保たれる）、`n_replications` 個の標本をそれぞれ等化して、
+  等化後得点の標準偏差（$B - 1$ で割る）をとる。
 
-| 手法（デザイン） | `"analytic"` | `"analytic_normal"` | `"bootstrap"` |
+| 手法（デザイン） | `"analytic"` | `"analytic_normal"` | `Bootstrap(...)` |
 |---|---|---|---|
 | identity | 0 | 0 | 0 |
 | mean、linear（等価群） | あり | あり | あり |
@@ -237,16 +301,33 @@ $g_s(y) = w_1 \sum_v g_2(y \mid v) h_1(v) + w_2 g_2(y)$ から合成母集団の
 | braun_holland | あり | なし | あり |
 | frequency_estimation | なし | なし | あり |
 | chained_equipercentile | なし | なし | あり |
+| nominal_weights | あり | あり | あり |
+| circle_arc | あり | あり（`midpoint="braun_holland"` を除く） | あり |
+| `identity_weight` をつけた手法 | その手法にあれば | その手法にあれば | あり |
 
 解析的な式に入れる分散・共分散は `ddof` に従い、3 次・4 次のモーメントは常に $N$ で割る。3 つの選択肢は
 どれも度数を観測値として扱う。事前平滑化した分布では、モデルを当てはめたことを考慮せず（ブートストラップは
 平滑化後の分布から抽出し、当てはめ直さない）、総度数を標本サイズとして扱う。
 
+名目重み平均等化は標本平均の 1 次式なので（定数 $c = w_2\gamma_1 + w_1\gamma_2$）、分散は近似なしに求まり、
+どの得点でも同じである。
+
+$$
+\mathrm{SE}^2 = \frac{\sigma_1^2(X) - 2c\,\sigma_1(X, V) + c^2\sigma_1^2(V)}{N_1}
++ \frac{\sigma_2^2(Y) - 2c\,\sigma_2(Y, V) + c^2\sigma_2^2(V)}{N_2} .
+$$
+
+円弧がデータによるのは中間点だけなので、標準誤差は、中間点の共分散と、円弧を中間点で微分したものから
+求まる。両端の点は固定なので、そこでは 0 になる。`identity_weight` をつけると、恒等関数は推定しないので、
+どの手法の標準誤差も $1 - w_I$ 倍になる。
+
 **戻り値**: [`EquatingResult`](#equatingresult)
 
 **例外**: `SpecificationError`。入力が対応するデザインに合わない、手法がデザインに属さない、必要な引数が
-ない、手法が割り算に使う分散や共分散が正でない、指定した解析的な標準誤差がその手法にない、`rng` なしで
-ブートストラップを指定した場合。
+ない、手法が割り算に使う分散や共分散が正でない、指定した解析的な標準誤差がその手法にない、`design` が
+入力と合わない、円弧が 3 点を通れない、非推奨の引数とその代わりの引数を同時に指定した場合。
+
+**警告**: 上の非推奨の引数には `DeprecationWarning`。
 
 **警告**: `SparseDataWarning`。Braun–Holland 法と頻度推定法で、一方の母集団でしか観測されなかった
 アンカー得点があるとき。ブートストラップで、等化できずに除かれた標本があるとき。
@@ -256,7 +337,10 @@ $g_s(y) = w_1 \sum_v g_2(y \mid v) h_1(v) + w_2 g_2(y)$ から合成母集団の
 解析的な標準誤差があるもの（等価群の線形等化と等パーセンタイル等化、Tucker、Levine の観測得点法、
 連鎖線形）はその値。ブートストラップは `equate::bootstrap`（2 つのモンテカルロ推定値の統計的な比較）。
 等パーセンタイル等化、アンカーテストを使う手法、解析的な標準誤差は、公刊された式の独立した R 実装とも
-照合している。
+照合している。名目重み平均等化と円弧等化は、`equate::equate` の `method = "nominal weights"` と
+`type = "circle-arc"`、および公刊された式を R で書いたもの。恒等関数との平均は `equate::composite`。
+この 3 つの解析的な標準誤差は R にない。flexpyequate の値は、閉じた式、独立した数値的なデルタ法、
+シミュレーションと照合している。
 
 ### `EquatingResult`
 
@@ -264,18 +348,16 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 
 | 属性 | 型 | 説明 |
 |---|---|---|
-| `method` | str | `equate` に渡した等化手法 |
+| `method` | str | 等化手法の名前（オブジェクトを渡したときも `"levine_observed"`、`"circle_arc"` など） |
+| `method_options` | 手法のオブジェクト / `None` | 手法を指定したオブジェクト: [`CircleArc`](#circlearc)、[`NominalWeights`](#nominalweights)、[`LevineObserved`](#levineobserved)、[`LevineTrue`](#levinetrue)（`"circle_arc"` と `"nominal_weights"` では、それが表すオブジェクト）。オプションのない手法では `None` |
+| `details` | 手法が使った値のオブジェクト / `None` | 既定値をデータから決めたあとで手法が使った値。手法ごとのクラスに入る（[手法が使った値](#details-of-the-methods)）。そうした値のない手法では `None` |
+| `identity_weight` | float / `None` | 恒等関数と平均したときの、恒等関数の重み $w_I$。このとき `equated`、`slope`、`intercept`、`transform` は平均した関数のもの |
 | `design` | str | `"equivalent_groups"`、`"single_group"`、`"nonequivalent_groups"` のいずれか |
 | `x`、`y` | `ScoreDistribution` | 等化した X 版と Y 版の分布。単一群では周辺分布。非等価群では、X 版を受けた母集団での X 版と、Y 版を受けた母集団での Y 版。頻度推定法では合成母集団での X と Y の分布（総度数は $N_1 + N_2$） |
 | `scores` | 配列 | X 版のとりうる得点 |
 | `equated` | 配列 | X 版のとりうる得点に対応する Y 版の値 $e_Y(x_j)$ |
-| `slope`、`intercept` | float / `None` | 線形の手法（identity と mean を含む）での $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ の係数。等パーセンタイルの手法では `None` |
+| `slope`、`intercept` | float / `None` | 線形の手法（identity、mean、名目重み平均等化を含む）での $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ の係数。等パーセンタイルの手法と円弧等化では `None` |
 | `ddof` | int | 線形の手法の分散・共分散に使った自由度の補正 |
-| `synthetic_weight` | float / `None` | X 版を受けた母集団の重み $w_1$（Tucker 法、Levine の観測得点法、Braun–Holland 法、頻度推定法） |
-| `anchor` | str / `None` | Levine の方法での `"internal"` または `"external"` |
-| `gamma` | `(float, float)` / `None` | Tucker 法と Levine の方法の $(\gamma_1, \gamma_2)$ |
-| `synthetic_moments` | `pandas.DataFrame` / `None` | 合成母集団での X と Y の平均と標準偏差（行 `x`・`y`、列 `mean`・`sd`）。Tucker 法、Levine の観測得点法、Braun–Holland 法、頻度推定法 |
-| `anchor_distributions` | `ScoreDistribution` の組 / `None` | 連鎖等パーセンタイル等化: X を受けた母集団と Y を受けた母集団でのアンカーの分布 |
 | `see` | 配列 / `None` | `standard_error` を指定したときの、X 版のとりうる得点ごとの等化の標準誤差 |
 | `standard_error` | str / `None` | `see` の求め方: `"analytic"`、`"analytic_normal"`、`"bootstrap"` |
 | `n_replications` | int / `None` | ブートストラップ: `see` のもとになった標本の数（等化できなかった標本は除く） |
@@ -287,6 +369,163 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 | `moments`（プロパティ） | `pandas.DataFrame` | 行 `x`・`y`・`equated`、列 `mean`・`sd`・`skewness`・`kurtosis`（母集団形）。`equated` の行は $e_Y(X)$ のモーメントで、$e_Y(X)$ は $x_j$ の相対度数で値 $e_Y(x_j)$ をとる |
 | `transform(values)` | 配列 | X 版の任意の得点（とりうる得点の間の値でもよい）に対応する Y 版の値。形は `values` と同じ |
 
+**0.2.0 から非推奨、0.3.0 で削除**: 結果の属性 `synthetic_weight`、`anchor`、`gamma`、`synthetic_moments`、
+`anchor_distributions`。いまは `details` の属性である。結果から読むこともまだできるが、
+`DeprecationWarning` が出る。
+
+### `LevineObserved`
+
+```text
+LevineObserved(*, anchor)
+```
+
+Levine の観測得点法による線形等化（式は [`equate`](#equate)）。`equate` の `method` か、
+[`CircleArc`](#circlearc) の `midpoint` に渡す。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `anchor` | `"internal"` / `"external"` | アンカー項目が合計得点に含まれるなら `"internal"`、アンカーを別に採点するなら `"external"`。2 つで $\gamma$ が違うので、既定値はない |
+
+**例外**: `SpecificationError`。`anchor` が 2 つの選択肢のどちらでもない場合。
+
+### `LevineTrue`
+
+```text
+LevineTrue(*, anchor)
+```
+
+Levine の真値法による線形等化（式は [`equate`](#equate)）。`equate` の `method` に渡す。`anchor` は
+[`LevineObserved`](#levineobserved) と同じ。
+
+### `NominalWeights`
+
+```text
+NominalWeights(*, n_items_x=None, n_items_y=None, n_items_anchor=None)
+```
+
+名目重み平均等化（Babcock, Albano & Raymond, 2012。式は [`equate`](#equate)）。`equate` の `method` か、
+[`CircleArc`](#circlearc) の `midpoint` に渡す。`method="nominal_weights"` は `NominalWeights()` の短縮形。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `n_items_x`, `n_items_y`, `n_items_anchor` | float、省略可 | X 版、Y 版、アンカーの項目数 $K_X$、$K_Y$、$K_V$。3 つとも指定するか、どれも指定しない。既定は、それぞれの尺度の得点の刻みの数（とりうる得点の最大 − 最小）/ 増分で、正答数得点では項目数になる |
+
+Babcock, Albano & Raymond (2012) は内部アンカーについてこの方法を書いており、$K_X$ と $K_Y$ はアンカー項目も
+含めた版の全項目を数える。外部アンカーは扱っていない。
+
+**例外**: `SpecificationError`。3 つのうち一部だけを指定した、または正の有限な数でないものがある場合。
+
+### `CircleArc`
+
+```text
+CircleArc(*, arc="simplified", midpoint=None, low_point=None, high_point=None)
+```
+
+円弧等化（Livingston & Kim, 2009。式は [`equate`](#equate)）。`equate` の `method` に渡す。
+`method="circle_arc"` は `CircleArc()` の短縮形。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `arc` | `"simplified"` / `"symmetric"`、既定 `"simplified"` | 簡易版の円弧（両端を通る直線に円弧を足したもの。Livingston & Kim, 2009 が提案する形）か、対称版の円弧（3 点を通る円。Kim & Livingston, 2010） |
+| `midpoint` | str / `NominalWeights` / `LevineObserved`、省略可 | アンカーテストがあるとき（そのときは必須で、それ以外では指定できない）: X 版の平均を等化する手法。`"nominal_weights"`、`"tucker"`、`"braun_holland"`、`"chained_mean"`、`"chained_linear"`、項目数を指定した [`NominalWeights`](#nominalweights)、または [`LevineObserved`](#levineobserved)。Livingston & Kim (2009) は `"chained_linear"` を提案している |
+| `low_point`, `high_point` | `(float, float)`、省略可 | 両端の点（X 版の得点、Y 版の得点）。既定は、2 つの版のとりうる得点の最小どうしと最大どうし。Livingston & Kim (2009) は下端を**意味のある**最低点とし、多肢選択のテストでは当て推量で期待される得点を勧めている。たとえば各版が 4 肢選択 40 項目なら `low_point=(10, 10)` |
+
+下端の点が尺度の下端でないとき、それより下の得点は、とりうる得点の最小と下端の点を結ぶ直線で等化する
+（Livingston & Kim, 2009）。上端の点が尺度の上端でないとき、それより上の得点は、上端の点ととりうる得点の
+最大を結ぶ直線で等化する。
+
+**例外**: `SpecificationError`。`arc` や `midpoint` が選択肢にない、端点が有限な数の組でない、X 版の尺度で
+下端の点が上端の点より下にない場合。
+
+### `Bootstrap`
+
+```text
+Bootstrap(*, rng, n_replications=1000)
+```
+
+等化のブートストラップ標準誤差（Kolen & Brennan, 2014）。[`equate`](#equate) の `standard_error` に渡す。
+反復ごとに、各標本から $N$ 人を復元抽出し、手順全体をやり直す。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `rng` | `numpy.random.Generator` / int | 乱数生成器、または非負の整数のシード。結果を再現できるように、必須である |
+| `n_replications` | int、既定 `1000` | ブートストラップ標本の数（2 以上） |
+
+**例外**: `SpecificationError`。`rng` が生成器でも非負の整数でもない、`n_replications` が 2 以上の整数でない
+場合。
+
+<a id="details-of-the-methods"></a>
+
+### 手法が使った値
+
+`EquatingResult.details` は、次のクラスのどれかのオブジェクトである。`synthetic_moments` は、合成母集団での
+X と Y の平均と標準偏差の `pandas.DataFrame`（行 `x`・`y`、列 `mean`・`sd`）で、2 つのオブジェクトを比べる
+ときには使われない。
+
+#### `TuckerDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `synthetic_weight` | float | 合成母集団での、X 版を受けた母集団の重み $w_1$ |
+| `gamma` | `(float, float)` | 回帰係数 $(\gamma_1, \gamma_2)$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | 上のとおり。円弧の中間点を求めるだけのときは `None` |
+
+#### `LevineObservedDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `anchor` | str | `"internal"` または `"external"` |
+| `synthetic_weight` | float | X 版を受けた母集団の重み $w_1$ |
+| `gamma` | `(float, float)` | Levine の方法の $(\gamma_1, \gamma_2)$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | 上のとおり。円弧の中間点では `None` |
+
+#### `LevineTrueDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `anchor` | str | `"internal"` または `"external"` |
+| `gamma` | `(float, float)` | Levine の方法の $(\gamma_1, \gamma_2)$ |
+
+#### `BraunHollandDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `synthetic_weight` | float | X 版を受けた母集団の重み $w_1$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | 上のとおり。円弧の中間点では `None` |
+
+#### `FrequencyEstimationDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `synthetic_weight` | float | X 版を受けた母集団の重み $w_1$ |
+| `synthetic_moments` | `pandas.DataFrame` | 上のとおり |
+
+#### `ChainedEquipercentileDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `anchor_distributions` | `ScoreDistribution` の組 | X を受けた母集団と Y を受けた母集団でのアンカーの分布 |
+
+#### `NominalWeightsDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `n_items_x`, `n_items_y`, `n_items_anchor` | float | X 版、Y 版、アンカーの項目数。指定した値か、3 つの尺度の得点の刻みの数 |
+| `synthetic_weight` | float | X 版を受けた母集団の重み $w_1$ |
+| `gamma` | `(float, float)` | $(\gamma_1, \gamma_2) = (K_X / K_V, K_Y / K_V)$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | 合成母集団での X と Y の平均（この手法は標準偏差を推定しないので `sd` は NaN）。円弧の中間点では `None` |
+
+#### `CircleArcDetails`
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `arc` | str | `"simplified"` または `"symmetric"` |
+| `midpoint_method` | str / `None` | アンカーテストがあるとき: 中間点を求めた手法。それ以外では `None`（中間点は平均の組） |
+| `low_point`, `midpoint`, `high_point` | `(float, float)` | 円弧が通る 3 点 $(x, y)$ |
+| `center` | `(float, float)` / `None` | 式の円の中心（簡易版では、両端を通る直線に足す円の中心）。中間点がその直線の上にあるときは `None` |
+| `radius` | float / `None` | その円の半径。中間点が直線の上にあるときは `None` |
+| `midpoint_details` | 手法が使った値のオブジェクト / `None` | 中間点を求めた手法が使った値（`NominalWeightsDetails`、`TuckerDetails`、`LevineObservedDetails`、`BraunHollandDetails`。`synthetic_moments` は `None`）。アンカーテストがないときと、連鎖による中間点では `None` |
+
 ---
 
 ## 事前平滑化
@@ -294,8 +533,8 @@ X 版から Y 版の尺度への等化関数。[`equate`](#equate) が返す。
 ### `presmooth`
 
 ```text
-presmooth(distribution, *, degree=None, cross_terms=((1, 1),), max_iterations=100,
-          tolerance=1e-12) -> LoglinearResult
+presmooth(distribution, *, degree=None, cross_terms=((1, 1),), indicators=(),
+          max_iterations=100, tolerance=1e-12) -> LoglinearResult
 ```
 
 多項式対数線形モデル（Holland & Thayer, 2000）で得点分布を事前平滑化する。最尤法（ニュートン法）で
@@ -321,17 +560,21 @@ $$
 | `distribution` | `ScoreDistribution` / `BivariateScoreDistribution` | 観測された分布 |
 | `degree` | int / `(int, int)`、省略可 | 1 つの得点では多項式の次数 $C$（既定 6）、同時分布では $(C_X, C_Y)$（既定 `(6, 6)`）。R `equate` の `degrees`、`glm` の式の多項式の次数にあたる |
 | `cross_terms` | `(int, int)` の列、既定 `((1, 1),)` | 同時分布のみ: 交差項 $x^a y^b$ のべき $(a, b)$。空の列にすると 2 つの得点が独立なモデルになる |
+| `indicators` | 得点、または得点の列の列、既定 `()` | 1 つの得点のみ: 多項式では追えない得点の集合 $S$（0 点や 5 の倍数など）への指示変数の項 $\beta_S\, 1\{x_j \in S\}$。要素 1 つが項 1 つで、得点 1 つか、項を共有する複数の得点を書く。例: `[0, (5, 10, 15)]`。$S$ での当てはめた度数の合計は観測度数の合計に等しくなり、得点 1 つの項では当てはめた度数が観測度数に等しくなる |
 | `max_iterations` | int、既定 `100` | ニュートン法の最大反復回数 |
 | `tolerance` | float、既定 `1e-12` | スコア方程式の収束判定の許容誤差（直交化した項の、観測モーメントと当てはめたモーメントの差。割合で測る） |
 
 **戻り値**: [`LoglinearResult`](#loglinearresult)
 
 **例外**: `SpecificationError`。次数が正の整数でない、とりうる得点の数に対して高すぎる（1 つの得点では
-`n_scores - 2` まで）、交差項が正しくない、モデルのパラメータ数がセルの数に達する場合。
+`n_scores - 2` 個の項まで）、交差項が正しくない、モデルのパラメータ数がセルの数に達する、指示変数の項が
+正しくない場合: とりうる得点でない得点、2 つの項に入っている得点、受検者が 1 人もいない集合（項を推定
+できない）、1 次従属な項、同時分布への指示変数の項。
 
 **警告**: `ConvergenceWarning`。ニュートン法が `max_iterations` 回で収束しないとき。
 
 **照合先**: R `stats::glm(family = poisson)`、`equate::presmoothing(smoothmethod = "loglinear")`。
+指示変数の列（`scorefun`）をつけた場合も照合している。
 
 ### `LoglinearResult`
 
@@ -341,7 +584,7 @@ $$
 |---|---|---|
 | `distribution` | `ScoreDistribution` / `BivariateScoreDistribution` | 事前平滑化した分布。同じとりうる得点の上の、当てはめた度数。総度数は観測された総度数に等しい |
 | `observed` | `ScoreDistribution` / `BivariateScoreDistribution` | 平滑化した元の分布 |
-| `terms` | str のタプル | 多項式の項の名前。例: `("x^1", "x^2")`、`("x^1", "y^1", "x^1*y^1")` |
+| `terms` | str のタプル | 項の名前。例: `("x^1", "x^2")`、`("x^1", "y^1", "x^1*y^1")`。指示変数の項があるときは `("x^1", "x^2", "x=0", "x in {5, 10}")` など |
 | `design_matrix` | 形 `(n_cells, n_terms)` の配列 | 各セルでの多項式の項の値（切片の列はない）。べきをとる前に得点を $[-1, 1]$ に変換している。これはモデルも当てはめの結果も変えない。同時分布ではセルは行優先の順（X が遅く変わる） |
 | `log_likelihood` | float | 当てはめた度数でのポアソン対数尤度 $\sum_j [n_j \log m_j - m_j - \log n_j!]$ |
 | `n_iterations` | int | ニュートン法の反復回数 |
@@ -351,22 +594,92 @@ $$
 
 | プロパティ | 戻り値 | 説明 |
 |---|---|---|
-| `fit_statistics` | `pandas.Series` | `likelihood_ratio`, `pearson`, `freeman_tukey`, `degrees_of_freedom`, `n_parameters`, `log_likelihood`, `aic` |
+| `fit_statistics` | `pandas.Series` | `likelihood_ratio`, `pearson`, `freeman_tukey`, `degrees_of_freedom`, `n_parameters`, `log_likelihood`, `aic`, `bic`, `caic` |
+| `freeman_tukey_residuals` | 度数と同じ形の配列 | Freeman–Tukey 残差 $\mathrm{FT}_j = \sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}$。モデルが正しければ、およそ標準正規分布に従う。2 乗の和が `freeman_tukey` |
 | `c_matrix` | 形 `(n_cells, n_terms)` の配列 | 当てはめた確率の C 行列（Holland & Thayer, 1987）。$\operatorname{Cov}(\hat r) \approx C C^\top / N$。カーネル等化が標準誤差に使う。$C C^\top$ が同じ行列ならどれでも同じ役割を果たし、列そのものは一意でない |
 
-観測度数を $n_j$、当てはめた度数を $m_j$、ポアソン対数尤度を $\ell$、パラメータ数を $p$ とすると、
-適合度の統計量は次のとおり。
+観測度数を $n_j$、当てはめた度数を $m_j$、ポアソン対数尤度を $\ell$、パラメータ数を $p$（項と切片）、
+受検者数を $N$ とすると、適合度の統計量は次のとおり。
 
 $$
 \begin{aligned}
 G^2 &= 2 \sum_j n_j \log(n_j / m_j) \\
 \chi^2_{\mathrm{Pearson}} &= \sum_j (n_j - m_j)^2 / m_j \\
 \chi^2_{\mathrm{FT}} &= \sum_j \bigl(\sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}\bigr)^2 \\
-\mathrm{AIC} &= -2 \ell + 2 p .
+\mathrm{AIC} &= -2 \ell + 2 p \\
+\mathrm{BIC} &= -2 \ell + p \log N \\
+\mathrm{CAIC} &= -2 \ell + p\,(1 + \log N) .
 \end{aligned}
 $$
 
-`aic` は、同じポアソンモデルに対する R `glm` の AIC に等しい。
+`aic` は、同じポアソンモデルに対する R `glm` の AIC に等しい。BIC と CAIC の標本サイズは受検者数である
+（Schwarz, 1978; Bozdogan, 1987; Liu & Kolen, 2019）。R のポアソン `glm` の `BIC()` はセルの数を使う。
+Liu & Kolen (2019) は罰則を $-2\ell$ ではなく $G^2$ に足す。その形は `likelihood_ratio` に罰則を足したもので、
+ここの値とは、同じ観測分布のモデルすべてに共通の定数だけ違う。
+
+### `compare_presmoothing`
+
+```text
+compare_presmoothing(models) -> pandas.DataFrame
+```
+
+同じ観測分布に当てはめた対数線形モデルを比べる。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `models` | `LoglinearResult` の列 | [`presmooth`](#presmooth) で同じ観測分布に当てはめたモデル。例: `[presmooth(x, degree=d) for d in range(1, 9)]` |
+
+**戻り値**: `pandas.DataFrame`。渡した順にモデルごとに 1 行（インデックス `model`、0 から）。列は
+`n_parameters`、`degrees_of_freedom`、`likelihood_ratio`、`pearson`、`freeman_tukey`、`aic`、`bic`、`caic`、
+`difference`、`difference_df`、`p_value`。最後の 3 つは、1 つ前のモデルに対する尤度比検定である。
+
+$$
+\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
+P_k = \Pr\bigl(\chi^2_{\Delta\mathrm{df}_k} > \Delta G^2_k\bigr) .
+$$
+
+1 つ前のモデルがそのモデルに含まれ（前のモデルの項が、そのモデルの項の張る空間に入る）、パラメータ数が
+少ないときだけ値が入る。それ以外と、最初のモデルでは NaN。
+
+**例外**: `SpecificationError`。`models` が空、またはモデルが同じ観測分布に当てはめたものでない場合。
+
+**照合先**: R `stats::glm`（逸脱度、`logLik`、`AIC`、`pchisq`）、`equate::presmoothing(compare = TRUE)`。
+BIC と CAIC は、R で `logLik` とパラメータ数から受検者数を使って組み立てた値と比べている。
+
+### `select_presmoothing`
+
+```text
+select_presmoothing(models, *, criterion="aic", significance_level=0.05) -> PresmoothingSelection
+```
+
+同じ観測分布に当てはめた対数線形モデルから 1 つを選ぶ。
+
+| 引数 | 型 | 説明 |
+|---|---|---|
+| `models` | `LoglinearResult` の列 | [`compare_presmoothing`](#compare_presmoothing) と同じ。`"likelihood_ratio"` では、各モデルが次のモデルに含まれ、パラメータ数が少なくなければならない |
+| `criterion` | `"aic"` / `"bic"` / `"caic"` / `"likelihood_ratio"`、既定 `"aic"` | `"aic"`、`"bic"`、`"caic"`: 値が最小のモデル（同じ値なら最初のもの）。`"likelihood_ratio"`: 1 つ前のモデルより有意によい最後のモデル $\max\{k : P_k < \alpha\}$。なければ最初のモデル。これは、それより後のどの段階も有意でない最小のモデルである |
+| `significance_level` | float、既定 `0.05` | `"likelihood_ratio"` のみ: 検定 1 つずつの水準 $\alpha$。R `equate` の既定は、モデルが $M$ 個のとき $1 - 0.95^{1/(M-1)}$ |
+
+**戻り値**: [`PresmoothingSelection`](#presmoothingselection)
+
+**例外**: `SpecificationError`。規準が未知、水準が (0, 1) にない、モデルが同じ観測分布に当てはめたものでない、
+`"likelihood_ratio"` でモデルが渡した順に入れ子になっていない場合。
+
+**照合先**: R `equate::presmoothing(choose = TRUE)` の `choosemethod = "aic"` と `"chi"`。BIC と CAIC は、
+R で受検者数を使って組み立てた値による選択（`equate` 自身の BIC はセルの数を使うので、別のモデルを選ぶ
+ことがある）。
+
+### `PresmoothingSelection`
+
+[`select_presmoothing`](#select_presmoothing) が選んだモデル。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| `index` | int | 渡した列の中での、選ばれたモデルの位置（0 から） |
+| `model` | `LoglinearResult` | 選ばれたモデル `models[index]` |
+| `criterion` | str | 使った規準 |
+| `significance_level` | float / `None` | 尤度比検定 1 つずつの水準。ほかの規準では `None` |
+| `comparison` | `pandas.DataFrame` | そのモデルたちの [`compare_presmoothing`](#compare_presmoothing) の表 |
 
 ---
 
@@ -456,7 +769,7 @@ X 版から Y 版の尺度へのカーネル等化関数。[`kernel_equate`](#ke
 | `scores` | 配列 | X 版のとりうる得点 |
 | `equated` | 配列 | Y 版での対応値 $e_Y(x_j)$ |
 | `see` | 配列 | とりうる得点ごとの等化の標準誤差 |
-| `see_vectors` | 形 `(n_scores, n_columns)` の配列 | ユークリッドノルムが `see` になるベクトル。`seed()` が使う |
+| `see_vectors` | 形 `(n_scores, n_columns)` の配列 | ユークリッドノルムが `see` になるベクトル。`standard_error_of_difference()` が使う |
 | `bandwidth_x`、`bandwidth_y` | float | バンド幅 $h_X$ と $h_Y$ |
 | `penalty_weight` | float | ペナルティでバンド幅を選んだときに使った重み $K$ |
 | `kernel` | str | `"gaussian"`、`"logistic"`、`"uniform"` のいずれか |
@@ -474,7 +787,7 @@ X 版から Y 版の尺度へのカーネル等化関数。[`kernel_equate`](#ke
 | `percent_relative_error`（プロパティ） | `pandas.Series` | 1 次から 10 次のモーメントの相対誤差（パーセント）。添字はモーメントの次数 1..10。連鎖等化では `SpecificationError` |
 | `chain_percent_relative_error`（プロパティ） | `pandas.DataFrame` | 連鎖等化: 2 つのリンクの相対誤差。列は `x_to_anchor` と `anchor_to_y`。ほかのデザインでは `SpecificationError` |
 | `transform(values)` | 配列 | X 版の任意の得点に対応する Y 版の値。形は `values` と同じ |
-| `seed(other)` | `pandas.DataFrame` | 2 つの等化関数の差の標準誤差。列は `score`、`difference`（この関数 − `other`）、`seed` |
+| `standard_error_of_difference(other)` | `pandas.DataFrame` | 2 つの等化関数の差の標準誤差。列は `score`、`difference`（この関数 − `other`）、`seed` |
 
 相対誤差は、等化後得点のモーメントを Y 版のモーメントと比べる。
 
@@ -483,7 +796,7 @@ $$
 \mu_p(e_Y(X)) = \sum_j r_j\, e_Y(x_j)^p, \quad \mu_p(Y) = \sum_k s_k\, y_k^p .
 $$
 
-**`seed(other)`**。同じデータから推定した 2 つの等化関数 $e_1$ と $e_2$ について、
+**`standard_error_of_difference(other)`**。同じデータから推定した 2 つの等化関数 $e_1$ と $e_2$ について、
 
 $$
 \mathrm{SEED}(x) = \sqrt{\operatorname{Var}\bigl(e_1(x) - e_2(x)\bigr)} .
@@ -493,7 +806,8 @@ $$
 デザインか、アンカーテストを使うもう一方のデザイン（連鎖と事後層化）であること。これは配列の形以上には
 確認できず、データが違えば結果に意味はない。主な使い方は、カーネル等化と線形等化（`linear=True`）、
 2 組のバンド幅、連鎖等化と事後層化等化の比較である。2 つの結果で X の得点や標本変動の源が同じでないと
-`SpecificationError` になる。
+`SpecificationError` になる。このメソッドはバージョン 0.1 では `seed()` という名前だった。その名前もまだ
+使えるが、`DeprecationWarning` が出て、0.3.0 で削除される。
 
 ### `penalty_bandwidth`
 
@@ -576,6 +890,12 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
 
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
+- Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
+  Automatic Control, 19*(6), 716–723.
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628.
+- Bozdogan, H. (1987). Model selection and Akaike's Information Criterion (AIC): The general
+  theory and its analytical extensions. *Psychometrika, 52*(3), 345–370.
 - Braun, H. I., & Holland, P. W. (1982). Observed-score test equating: A mathematical analysis
   of some ETS equating procedures. In P. W. Holland & D. B. Rubin (Eds.), *Test equating*
   (pp. 9–49). Academic Press.
@@ -585,6 +905,10 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+  common-item design. *Journal of Educational Measurement, 47*, 286–298.
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342.
 - Kolen, M. J. (1985). Standard errors of Tucker equating. *Applied Psychological Measurement,
   9*, 209–223.
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
@@ -593,8 +917,15 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   Springer.
 - Liang, T., & von Davier, A. A. (2014). Cross-validation: An alternative bandwidth selection
   method in kernel equating. *Applied Psychological Measurement, 38*, 281–295.
+- Liu, C., & Kolen, M. J. (2019). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479.
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
+- Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
+  461–464.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT

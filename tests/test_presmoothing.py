@@ -76,6 +76,7 @@ def test_fit_statistics_and_nested_models() -> None:
         "log_likelihood",
         "aic",
         "bic",
+        "caic",
     }
 
 

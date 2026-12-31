@@ -32,8 +32,8 @@ __all__ = [
     "select_presmoothing",
 ]
 
-SelectionCriterion = Literal["aic", "bic", "likelihood_ratio"]
-_CRITERIA: tuple[str, ...] = ("aic", "bic", "likelihood_ratio")
+SelectionCriterion = Literal["aic", "bic", "caic", "likelihood_ratio"]
+_CRITERIA: tuple[str, ...] = ("aic", "bic", "caic", "likelihood_ratio")
 # A model is nested in another when its design columns are in the span of the other's, up to
 # this relative residual.
 _NESTED_RTOL = 1e-8
@@ -97,18 +97,24 @@ class LoglinearResult:
             \chi^2_{\mathrm{FT}} &= \sum_j \bigl(\sqrt{n_j} + \sqrt{n_j + 1}
                                     - \sqrt{4 m_j + 1}\bigr)^2 \\
             \mathrm{AIC} &= -2 \ell + 2 p \\
-            \mathrm{BIC} &= -2 \ell + p \log N
+            \mathrm{BIC} &= -2 \ell + p \log N \\
+            \mathrm{CAIC} &= -2 \ell + p\,(1 + \log N)
 
-        where :math:`\ell` is the Poisson log-likelihood, :math:`p` the number of parameters and
-        :math:`N` the number of examinees (Holland & Thayer, 2000; Akaike, 1974; Schwarz, 1978).
-        ``AIC`` equals R ``glm``'s for the same Poisson model. R's ``BIC`` of that model, and
-        with it R ``equate``'s, uses the number of cells in place of :math:`N`.
+        where :math:`\ell` is the Poisson log-likelihood, :math:`p` the number of parameters
+        (the terms and the intercept) and :math:`N` the number of examinees (Holland & Thayer,
+        2000; Akaike, 1974; Schwarz, 1978; Bozdogan, 1987; Liu & Kolen, 2019). ``AIC`` equals R
+        ``glm``'s for the same Poisson model. R's ``BIC`` of that model, and with it R
+        ``equate``'s, uses the number of cells in place of :math:`N`.
+
+        Liu & Kolen (2019) write the three criteria as :math:`G^2` plus the penalty. That form
+        is ``likelihood_ratio`` plus the penalty; it differs from the values here by a constant
+        that is the same for all models of one observed distribution.
 
         Returns
         -------
         pandas.Series
             ``likelihood_ratio``, ``pearson``, ``freeman_tukey``, ``degrees_of_freedom``,
-            ``n_parameters``, ``log_likelihood``, ``aic`` and ``bic``.
+            ``n_parameters``, ``log_likelihood``, ``aic``, ``bic`` and ``caic``.
         """
         observed = np.ravel(self.observed.frequencies)
         fitted = np.ravel(self.distribution.frequencies)
@@ -130,8 +136,9 @@ class LoglinearResult:
                 "n_parameters": float(self.n_parameters),
                 "log_likelihood": self.log_likelihood,
                 "aic": -2.0 * self.log_likelihood + 2.0 * self.n_parameters,
-                "bic": -2.0 * self.log_likelihood
-                + np.log(_bic_sample_size(self)) * self.n_parameters,
+                "bic": -2.0 * self.log_likelihood + np.log(_sample_size(self)) * self.n_parameters,
+                "caic": -2.0 * self.log_likelihood
+                + (1.0 + np.log(_sample_size(self))) * self.n_parameters,
             }
         )
 
@@ -187,11 +194,11 @@ class LoglinearResult:
         )
 
 
-def _bic_sample_size(result: LoglinearResult) -> float:
-    """Sample size of the BIC: the number of examinees.
+def _sample_size(result: LoglinearResult) -> float:
+    """Sample size of the BIC and the CAIC: the number of examinees (Liu & Kolen, 2019).
 
-    The only place where the definition is fixed (DESIGN.md, section 4.11: provisional). R's
-    ``BIC`` of the Poisson ``glm`` uses the number of cells, ``result.design_matrix.shape[0]``.
+    The only place where the definition is fixed (DESIGN.md, section 4.11). R's ``BIC`` of the
+    Poisson ``glm`` uses the number of cells, ``result.design_matrix.shape[0]``.
     """
     return float(result.observed.n)
 
@@ -539,7 +546,7 @@ class PresmoothingSelection:
         Position of the chosen model in the sequence that was passed (from 0).
     model : LoglinearResult
         The chosen model, ``models[index]``.
-    criterion : {"aic", "bic", "likelihood_ratio"}
+    criterion : {"aic", "bic", "caic", "likelihood_ratio"}
         The criterion that was used.
     significance_level : float or None
         Level of each likelihood-ratio test; ``None`` for the other criteria.
@@ -627,7 +634,7 @@ def compare_presmoothing(models: Sequence[LoglinearResult]) -> pd.DataFrame:
     pandas.DataFrame
         One row per model, in the order given (index ``model``, from 0), with columns
         ``n_parameters``, ``degrees_of_freedom``, ``likelihood_ratio``, ``pearson``,
-        ``freeman_tukey``, ``aic``, ``bic``, ``difference`` (:math:`\Delta G^2`),
+        ``freeman_tukey``, ``aic``, ``bic``, ``caic``, ``difference`` (:math:`\Delta G^2`),
         ``difference_df`` and ``p_value``. The last three are NaN for the first model and where
         the model before is not nested in the model.
 
@@ -664,6 +671,7 @@ def compare_presmoothing(models: Sequence[LoglinearResult]) -> pd.DataFrame:
                 "freeman_tukey": float(statistics["freeman_tukey"]),
                 "aic": float(statistics["aic"]),
                 "bic": float(statistics["bic"]),
+                "caic": float(statistics["caic"]),
                 "difference": difference,
                 "difference_df": difference_df,
                 "p_value": p_value,
@@ -684,6 +692,8 @@ def select_presmoothing(
     - ``"aic"``: the smallest :math:`\mathrm{AIC} = -2\ell + 2p` (Akaike, 1974).
     - ``"bic"``: the smallest :math:`\mathrm{BIC} = -2\ell + p \log N` with :math:`N` the number
       of examinees (Schwarz, 1978).
+    - ``"caic"``: the smallest :math:`\mathrm{CAIC} = -2\ell + p\,(1 + \log N)`
+      (Bozdogan, 1987).
     - ``"likelihood_ratio"``: with the tests :math:`P_k` of :func:`compare_presmoothing` between
       consecutive models, the last model that is significantly better than the one before it,
       :math:`\max\{k : P_k < \alpha\}`, or the first model if there is none. This is the
@@ -694,8 +704,8 @@ def select_presmoothing(
     models : sequence of LoglinearResult
         Models fitted with :func:`presmooth` to the same observed distribution. For
         ``"likelihood_ratio"`` each must be nested in the next and have fewer parameters.
-    criterion : {"aic", "bic", "likelihood_ratio"}, default "aic"
-        How the model is chosen. On ties of the AIC or BIC the first model is chosen.
+    criterion : {"aic", "bic", "caic", "likelihood_ratio"}, default "aic"
+        How the model is chosen. On ties of an information criterion the first model is chosen.
     significance_level : float, default 0.05
         ``"likelihood_ratio"`` only: the level :math:`\alpha` of each test. R ``equate``'s
         default is :math:`1 - 0.95^{1/(M-1)}` for :math:`M` models.
@@ -716,6 +726,13 @@ def select_presmoothing(
     ----------
     Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
     Automatic Control, 19*, 716-723.
+
+    Bozdogan, H. (1987). Model selection and Akaike's Information Criterion (AIC): The general
+    theory and its analytical extensions. *Psychometrika, 52*, 345-370.
+
+    Liu, C., & Kolen, M. J. (2019). A new statistic for selecting the smoothing parameter for
+    polynomial loglinear equating under the random groups design. *Journal of Educational
+    Measurement, 57*, 458-479.
 
     Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*,
     461-464.

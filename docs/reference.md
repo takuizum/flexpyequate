@@ -11,8 +11,8 @@ Arrays returned by the library are `numpy.ndarray` of `float64`; the arrays held
 and results are read-only.
 
 - Score distributions: [`ScoreDistribution`](#scoredistribution), [`BivariateScoreDistribution`](#bivariatescoredistribution)
-- Equating: [`equate`](#equate), [`EquatingResult`](#equatingresult)
-- Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult)
+- Equating: [`equate`](#equate), [`EquatingResult`](#equatingresult), method objects ([`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved), [`LevineTrue`](#levinetrue)), [`Bootstrap`](#bootstrap), [details of the methods](#details-of-the-methods)
+- Presmoothing: [`presmooth`](#presmooth), [`LoglinearResult`](#loglinearresult), [`compare_presmoothing`](#compare_presmoothing), [`select_presmoothing`](#select_presmoothing), [`PresmoothingSelection`](#presmoothingselection)
 - Kernel equating: [`kernel_equate`](#kernel_equate), [`KernelEquatingResult`](#kernelequatingresult), [`penalty_bandwidth`](#penalty_bandwidth)
 - Exceptions and warnings: [`flexpyequate.errors`](#flexpyequateerrors)
 - Version: [`__version__`](#__version__)
@@ -133,7 +133,24 @@ possible scores.
 | Method | Returns | Description |
 |---|---|---|
 | `covariance(*, ddof=0)` | float | Covariance of the two scores (`ddof=0`: population form, `ddof=1`: sample form) |
+| `conditional_moments(*, given)` | `pandas.DataFrame` | Moments of one score given every value of the other; `given` is `"x"` or `"y"` (below) |
 | `to_frame()` | `pandas.DataFrame` | Long form, one row per score pair: `x_score`, `y_score`, `frequency`, `probability` |
+
+**`conditional_moments(given="y")`** gives, for every possible score $y_k$, the conditional
+distribution $p_{j|k} = p_{jk} / \sum_{j'} p_{j'k}$ of the first variable: its total frequency `n`
+and
+
+$$
+\mu_k = \sum_j p_{j|k}\, x_j, \qquad \sigma_k^2 = \sum_j p_{j|k} (x_j - \mu_k)^2, \qquad
+\sum_j p_{j|k} (x_j - \mu_k)^3 / \sigma_k^3, \qquad \sum_j p_{j|k} (x_j - \mu_k)^4 / \sigma_k^4 .
+$$
+
+(`mean`, `variance`, `skewness`, `kurtosis`; 3 for a normal distribution), one row per score
+(index `y_score`). `given="x"` gives the same for the second variable given every $x_j$ (index
+`x_score`). The moments are NaN where `n` is zero; skewness and kurtosis are NaN where the
+conditional variance is zero. Comparing these moments between an observed joint distribution
+and a presmoothed one shows how well a bivariate log-linear model fits (von Davier, Holland &
+Thayer, 2004). **Checked against**: R `kequate::cdist`.
 
 ---
 
@@ -142,8 +159,8 @@ possible scores.
 ### `equate`
 
 ```text
-equate(x, y=None, *, method="equipercentile", ddof=0, synthetic_weight=None, anchor=None,
-       standard_error=None, n_replications=1000, rng=None) -> EquatingResult
+equate(x, y=None, *, method="equipercentile", design=None, ddof=0, synthetic_weight=None,
+       standard_error=None, identity_weight=None) -> EquatingResult
 ```
 
 Equate form X to the scale of form Y from their score distributions (Kolen & Brennan, 2014). The
@@ -159,13 +176,19 @@ data collection design follows from the inputs:
 |---|---|---|
 | `x` | `ScoreDistribution` / `BivariateScoreDistribution` | Distribution of form X (equivalent groups); the joint distribution of forms X and Y (single group); or the joint distribution of form X and the anchor (non-equivalent groups) |
 | `y` | `ScoreDistribution` / `BivariateScoreDistribution`, optional | Distribution of form Y from an independent, equivalent group, or the joint distribution of form Y and the anchor in the other population. Omit it for a single group |
-| `method` | str, default `"equipercentile"` | `"identity"`, `"mean"`, `"linear"` or `"equipercentile"` for equivalent groups and a single group; `"tucker"`, `"levine_observed"`, `"levine_true"`, `"braun_holland"`, `"chained_linear"`, `"frequency_estimation"` or `"chained_equipercentile"` for non-equivalent groups |
+| `method` | str or method object, default `"equipercentile"` | `"identity"`, `"mean"`, `"linear"` or `"equipercentile"` for equivalent groups and a single group; `"tucker"`, `"braun_holland"`, `"chained_linear"`, `"frequency_estimation"`, `"chained_equipercentile"` or `"nominal_weights"` for non-equivalent groups; `"circle_arc"` for every design. Methods with options are objects: [`LevineObserved`](#levineobserved) and [`LevineTrue`](#levinetrue) (non-equivalent groups), [`NominalWeights`](#nominalweights), [`CircleArc`](#circlearc). `"nominal_weights"` and `"circle_arc"` are short for `NominalWeights()` and `CircleArc()` |
+| `design` | `"equivalent_groups"` / `"single_group"` / `"nonequivalent_groups"`, optional | The data collection design. It follows from the inputs, so it need not be given; if it is, it must agree with them |
 | `ddof` | `0` / `1`, default `0` | Delta degrees of freedom of the variances and covariances in the linear methods: 0 (population form, as Kolen & Brennan) or 1 (sample form, as R `equate`). The Braun–Holland method always uses the moments of the synthetic distributions |
-| `synthetic_weight` | float, optional | Weight $w_1$ of the population that took form X, between 0 and 1, for the Tucker, Levine observed-score, Braun–Holland and frequency-estimation methods. Default: proportional to the sample sizes, $w_1 = N_1 / (N_1 + N_2)$. Other methods ignore it |
-| `anchor` | `"internal"` / `"external"`, optional | Required by the Levine methods: `"internal"` if the anchor items count towards the total scores, `"external"` if the anchor is scored separately. Other methods ignore it |
-| `standard_error` | `"analytic"` / `"analytic_normal"` / `"bootstrap"`, optional | Compute standard errors of equating at the possible scores of form X. By default none are computed |
-| `n_replications` | int, default `1000` | Number of bootstrap samples (at least 2) |
-| `rng` | `numpy.random.Generator` / int, optional | Random number generator or non-negative integer seed. Required for the bootstrap; ignored otherwise |
+| `synthetic_weight` | float, optional | Weight $w_1$ of the population that took form X, between 0 and 1, for the Tucker, Levine observed-score, Braun–Holland, frequency-estimation and nominal weights methods (also as the middle point of a circle arc). Default: proportional to the sample sizes, $w_1 = N_1 / (N_1 + N_2)$. Other methods ignore it |
+| `standard_error` | `"analytic"` / `"analytic_normal"` / [`Bootstrap`](#bootstrap), optional | Compute standard errors of equating at the possible scores of form X. By default none are computed |
+| `identity_weight` | float, optional | Weight $w_I$ of the identity function, between 0 and 1: the result is the average $(1 - w_I)\,e_Y(x) + w_I\,x$ of the method's function and the identity. By default the function is not averaged |
+
+**Deprecated since 0.2.0, removed in 0.3.0**: the arguments `anchor`, `n_replications` and `rng`,
+the strings `"levine_observed"` and `"levine_true"` with `anchor=`, and
+`standard_error="bootstrap"`. They still work and issue a `DeprecationWarning`. Use
+`method=LevineObserved(anchor=...)`, `method=LevineTrue(anchor=...)` and
+`standard_error=Bootstrap(rng=..., n_replications=...)`. Giving the old and the new form together
+raises `SpecificationError`.
 
 **Methods for equivalent groups and a single group**, with $P$ the percentile-rank function of X
 (as a proportion) and $Q^{-1}$ the percentile function of Y:
@@ -178,7 +201,7 @@ data collection design follows from the inputs:
 | `"equipercentile"` | $e_Y(x) = Q^{-1}(P(x))$ |
 
 **Methods for non-equivalent groups with an anchor test.** Population 1 takes X and the anchor V,
-population 2 takes Y and V. `"tucker"`, `"levine_observed"` and `"braun_holland"` equate linearly
+population 2 takes Y and V. `"tucker"`, `LevineObserved` and `"braun_holland"` equate linearly
 in the synthetic population with weights $w_1$ and $w_2 = 1 - w_1$,
 
 $$
@@ -212,13 +235,60 @@ $g_s(y) = w_1 \sum_v g_2(y \mid v) h_1(v) + w_2 g_2(y)$. The other methods:
 
 | `method` | Equating function |
 |---|---|
-| `"levine_true"` | $l_Y(x) = \dfrac{\gamma_2}{\gamma_1}[x - \mu_1(X)] + \mu_2(Y) + \gamma_2 [\mu_1(V) - \mu_2(V)]$ |
+| `LevineTrue` | $l_Y(x) = \dfrac{\gamma_2}{\gamma_1}[x - \mu_1(X)] + \mu_2(Y) + \gamma_2 [\mu_1(V) - \mu_2(V)]$ |
 | `"chained_linear"` | $l_Y(x) = \mu_2(Y) + \dfrac{\sigma_2(Y)}{\sigma_2(V)} \Bigl[\mu_1(V) + \dfrac{\sigma_1(V)}{\sigma_1(X)}(x - \mu_1(X)) - \mu_2(V)\Bigr]$ |
 | `"frequency_estimation"` | $e_Y(x) = Q_s^{-1}(P_s(x))$, with the percentile-rank functions of $f_s$ and $g_s$ |
 | `"chained_equipercentile"` | $e_Y(x) = Q_2^{-1}\bigl(H_2(H_1^{-1}(P_1(x)))\bigr)$: X to the anchor in population 1, the anchor to Y in population 2 |
 
 Pass presmoothed joint distributions ([`presmooth`](#presmooth)) to smooth the equipercentile
 methods.
+
+**Methods for small samples.** `"nominal_weights"` (non-equivalent groups; Babcock, Albano &
+Raymond, 2012) is mean equating in the synthetic population, $e_Y(x) = x - \mu_s(X) + \mu_s(Y)$,
+with the synthetic means above and the Tucker $\gamma$ replaced by ratios of the numbers of items
+of form X, form Y and the anchor,
+
+$$
+\gamma_1 = \frac{K_X}{K_V}, \qquad \gamma_2 = \frac{K_Y}{K_V} .
+$$
+
+`"circle_arc"` (every design; Livingston & Kim, 2009) draws an arc of a circle through a low
+point $(x_L, y_L)$, a high point $(x_H, y_H)$ and a middle point $(x_M, y_M)$. With
+$\ell(x) = y_L + \frac{y_H - y_L}{x_H - x_L}(x - x_L)$ the line through the end points, the
+symmetric arc is the circle through the three points,
+
+$$
+e_Y(x) = y_c \pm \sqrt{r^2 - (x - x_c)^2},
+$$
+
+and the simplified arc adds to $\ell$ the circle through $(x_L, 0)$, $(x_M, y_M^*)$ and
+$(x_H, 0)$, where $y_M^* = y_M - \ell(x_M)$:
+
+$$
+e_Y(x) = \ell(x) + y_c^* \pm \sqrt{r^{*2} - (x - x_c^*)^2}, \qquad x_c^* = \frac{x_L + x_H}{2},
+$$
+
+$$
+y_c^* = \frac{x_L^2 (x_H - x_M) - (x_M^2 + y_M^{*2})(x_H - x_L) + x_H^2 (x_M - x_L)}
+             {2\,y_M^* (x_L - x_H)}, \qquad
+r^* = \sqrt{(x_c^* - x_L)^2 + y_c^{*2}} .
+$$
+
+The sign is that of $y_M - \ell(x_M)$; if the middle point lies on $\ell$, the result is $\ell$.
+The end points default to the lowest and the highest possible scores. The middle point is
+$(\mu_X, \mu_Y)$ for equivalent groups and a single group. With an anchor test,
+`CircleArc(midpoint=...)` names the method that supplies it: $(\mu_s(X), \mu_s(Y))$ for
+`"nominal_weights"`, `"tucker"`, `LevineObserved` and `"braun_holland"`;
+$(\mu_1(X),\ \mu_2(Y) + \mu_1(V) - \mu_2(V))$ for `"chained_mean"`; and
+$(\mu_1(X),\ \mu_2(Y) + \frac{\sigma_2(Y)}{\sigma_2(V)}[\mu_1(V) - \mu_2(V)])$ for
+`"chained_linear"`.
+
+`identity_weight` $w_I$ averages the equating function of any method with the identity (the
+synthetic function of Kim, von Davier & Haberman, 2008):
+
+$$
+e_Y^{\mathrm{syn}}(x) = (1 - w_I)\,e_Y(x) + w_I\,x .
+$$
 
 **Standard errors** (`standard_error`):
 
@@ -231,12 +301,12 @@ methods.
   the formula of Lord (1982).
 - `"analytic_normal"`: the same with the sampling covariance of the moments under (bivariate)
   normality. It exists for the methods that depend on moments only.
-- `"bootstrap"`: resamples $N$ examinees with replacement from each sample (the cells of a joint
-  distribution, so the dependence between its two scores is kept), equates each of the
-  `n_replications` samples and takes the standard deviation (divisor $B - 1$) of the equated
-  scores.
+- [`Bootstrap(rng=..., n_replications=1000)`](#bootstrap): resamples $N$ examinees with
+  replacement from each sample (the cells of a joint distribution, so the dependence between its
+  two scores is kept), equates each of the `n_replications` samples and takes the standard
+  deviation (divisor $B - 1$) of the equated scores.
 
-| Method (design) | `"analytic"` | `"analytic_normal"` | `"bootstrap"` |
+| Method (design) | `"analytic"` | `"analytic_normal"` | `Bootstrap(...)` |
 |---|---|---|---|
 | identity | 0 | 0 | 0 |
 | mean, linear (equivalent groups) | yes | yes | yes |
@@ -248,18 +318,37 @@ methods.
 | braun_holland | yes | no | yes |
 | frequency_estimation | no | no | yes |
 | chained_equipercentile | no | no | yes |
+| nominal_weights | yes | yes | yes |
+| circle_arc | yes | yes (not with `midpoint="braun_holland"`) | yes |
+| any method with `identity_weight` | if the method has one | if the method has one | yes |
 
 The variances and covariances plugged into the analytic formulas follow `ddof`; third and fourth
 moments always divide by $N$. All three options treat the frequencies as observed: for a
 presmoothed distribution they ignore that a model was fitted (the bootstrap draws from the
 smoothed distribution without refitting it) and take the total frequency as the sample size.
 
+Nominal weights mean equating is linear in the sample means, with the constant
+$c = w_2\gamma_1 + w_1\gamma_2$, so its variance is exact and the same at every score:
+
+$$
+\mathrm{SE}^2 = \frac{\sigma_1^2(X) - 2c\,\sigma_1(X, V) + c^2\sigma_1^2(V)}{N_1}
++ \frac{\sigma_2^2(Y) - 2c\,\sigma_2(Y, V) + c^2\sigma_2^2(V)}{N_2} .
+$$
+
+A circle arc depends on the data through its middle point only, so its standard error follows
+from the covariance of the middle point and the derivatives of the arc with respect to it; it
+is zero at the end points, which are fixed. With `identity_weight` the standard error of every
+method is multiplied by $1 - w_I$, because the identity is not estimated.
+
 **Returns**: [`EquatingResult`](#equatingresult)
 
 **Raises**: `SpecificationError` if the inputs do not match a supported design, the method does
 not belong to the design, a required argument is missing, a variance or covariance the method
 divides by is not positive, the requested analytic standard error does not exist for the method,
-or the bootstrap is asked for without `rng`.
+`design` does not agree with the inputs, a circle arc cannot pass through its three points, or a
+deprecated argument is given together with its replacement.
+
+**Warns**: `DeprecationWarning` for the deprecated arguments above.
 
 **Warns**: `SparseDataWarning`. Braun–Holland and frequency-estimation methods: an anchor score
 was observed in one population only. Bootstrap: some bootstrap samples could not be equated and
@@ -271,7 +360,11 @@ for the anchor test; its analytic standard errors where `equate` has them (linea
 equipercentile equating of equivalent groups, Tucker, Levine observed score, chained linear), and
 `equate::bootstrap` (a statistical comparison of two Monte Carlo estimates). Equipercentile
 equating, the anchor-test methods and the analytic standard errors are also checked against
-independent R implementations of the published formulas.
+independent R implementations of the published formulas. Nominal weights and circle-arc
+equating: `equate::equate` with `method = "nominal weights"` and `type = "circle-arc"`, and the
+published formulas written out in R; averaging with the identity: `equate::composite`. R has no
+analytic standard errors for these three; flexpyequate's are checked against closed forms, an
+independent numerical delta method and simulation.
 
 ### `EquatingResult`
 
@@ -279,18 +372,16 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 
 | Attribute | Type | Description |
 |---|---|---|
-| `method` | str | The equating method, as passed to `equate` |
+| `method` | str | The name of the equating method (`"levine_observed"`, `"circle_arc"`, ... also when an object was passed) |
+| `method_options` | method object / `None` | The object that specified the method: [`CircleArc`](#circlearc), [`NominalWeights`](#nominalweights), [`LevineObserved`](#levineobserved) or [`LevineTrue`](#levinetrue) (for `"circle_arc"` and `"nominal_weights"` the object they stand for); `None` for a method without options |
+| `details` | details object / `None` | What the method used after resolving its defaults from the data, in one class per method ([details of the methods](#details-of-the-methods)); `None` for a method without such values |
+| `identity_weight` | float / `None` | Weight $w_I$ of the identity, if the function was averaged with it. `equated`, `slope`, `intercept` and `transform` then describe the averaged function |
 | `design` | str | `"equivalent_groups"`, `"single_group"` or `"nonequivalent_groups"` |
 | `x`, `y` | `ScoreDistribution` | The distributions of form X and form Y that were equated: the margins for a single group; for non-equivalent groups, form X in the population that took it and form Y in the population that took it. For frequency estimation they are the distributions of X and Y in the synthetic population (total frequency $N_1 + N_2$) |
 | `scores` | array | The possible scores of form X |
 | `equated` | array | Form-Y equivalents $e_Y(x_j)$ of the possible scores of form X |
-| `slope`, `intercept` | float / `None` | Coefficients of $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ for the linear methods (including identity and mean); `None` for the equipercentile methods |
+| `slope`, `intercept` | float / `None` | Coefficients of $e_Y(x) = \mathrm{intercept} + \mathrm{slope}\,x$ for the linear methods (including identity, mean and nominal weights); `None` for the equipercentile methods and circle-arc equating |
 | `ddof` | int | Delta degrees of freedom used for the variances and covariances of the linear methods |
-| `synthetic_weight` | float / `None` | Weight $w_1$ of the population that took form X (Tucker, Levine observed-score, Braun–Holland and frequency-estimation methods) |
-| `anchor` | str / `None` | `"internal"` or `"external"` for the Levine methods |
-| `gamma` | `(float, float)` / `None` | $(\gamma_1, \gamma_2)$ of the Tucker and Levine methods |
-| `synthetic_moments` | `pandas.DataFrame` / `None` | Mean and standard deviation of X and Y in the synthetic population (rows `x`, `y`; columns `mean`, `sd`) for the Tucker, Levine observed-score, Braun–Holland and frequency-estimation methods |
-| `anchor_distributions` | pair of `ScoreDistribution` / `None` | Chained equipercentile equating: the anchor distributions in the population that took X and in the population that took Y |
 | `see` | array / `None` | Standard error of equating at each possible score of form X, if `standard_error` was asked for |
 | `standard_error` | str / `None` | How `see` was obtained: `"analytic"`, `"analytic_normal"` or `"bootstrap"` |
 | `n_replications` | int / `None` | Bootstrap: the number of bootstrap samples that `see` is based on (samples that could not be equated are left out) |
@@ -302,6 +393,165 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 | `moments` (property) | `pandas.DataFrame` | Rows `x`, `y` and `equated`; columns `mean`, `sd`, `skewness`, `kurtosis` (population forms). The `equated` row describes $e_Y(X)$, which takes the value $e_Y(x_j)$ with the relative frequency of $x_j$ |
 | `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores (also between possible scores), same shape as `values` |
 
+**Deprecated since 0.2.0, removed in 0.3.0**: the attributes `synthetic_weight`, `anchor`, `gamma`,
+`synthetic_moments` and `anchor_distributions` of the result. They are attributes of `details`
+now; reading them from the result still works and issues a `DeprecationWarning`.
+
+### `LevineObserved`
+
+```text
+LevineObserved(*, anchor)
+```
+
+Levine observed-score linear equating (formulas under [`equate`](#equate)). Pass it as `method` of
+`equate`, or as `midpoint` of [`CircleArc`](#circlearc).
+
+| Argument | Type | Description |
+|---|---|---|
+| `anchor` | `"internal"` / `"external"` | `"internal"` if the anchor items count towards the total scores, `"external"` if the anchor is scored separately. The two give different $\gamma$, so there is no default |
+
+**Raises**: `SpecificationError` if `anchor` is not one of the two choices.
+
+### `LevineTrue`
+
+```text
+LevineTrue(*, anchor)
+```
+
+Levine true-score linear equating (formula under [`equate`](#equate)). Pass it as `method` of
+`equate`. `anchor` is as for [`LevineObserved`](#levineobserved).
+
+### `NominalWeights`
+
+```text
+NominalWeights(*, n_items_x=None, n_items_y=None, n_items_anchor=None)
+```
+
+Nominal weights mean equating (Babcock, Albano & Raymond, 2012; formulas under
+[`equate`](#equate)). Pass it as `method` of `equate`, or as `midpoint` of
+[`CircleArc`](#circlearc). `method="nominal_weights"` is short for `NominalWeights()`.
+
+| Argument | Type | Description |
+|---|---|---|
+| `n_items_x`, `n_items_y`, `n_items_anchor` | float, optional | The numbers of items $K_X$, $K_Y$ and $K_V$ of form X, form Y and the anchor. Give all three or none. By default each is the number of score steps of its scale, (highest − lowest possible score) / increment, which is the number of items for number-right scores |
+
+Babcock, Albano & Raymond (2012) write the method for an internal anchor, where $K_X$ and $K_Y$
+count all items of a form, the anchor items included; they do not treat an external anchor.
+
+**Raises**: `SpecificationError` if only some of the three numbers are given, or one is not a
+positive finite number.
+
+### `CircleArc`
+
+```text
+CircleArc(*, arc="simplified", midpoint=None, low_point=None, high_point=None)
+```
+
+Circle-arc equating (Livingston & Kim, 2009; formulas under [`equate`](#equate)). Pass it as
+`method` of `equate`. `method="circle_arc"` is short for `CircleArc()`.
+
+| Argument | Type | Description |
+|---|---|---|
+| `arc` | `"simplified"` / `"symmetric"`, default `"simplified"` | The simplified arc (the line through the end points plus an arc; the form that Livingston & Kim, 2009, propose) or the symmetric arc (the circle through the three points; Kim & Livingston, 2010) |
+| `midpoint` | str / `NominalWeights` / `LevineObserved`, optional | With an anchor test (required there, not allowed otherwise): the method that equates the mean of form X, `"nominal_weights"`, `"tucker"`, `"braun_holland"`, `"chained_mean"` or `"chained_linear"`, a [`NominalWeights`](#nominalweights) object with the numbers of items, or a [`LevineObserved`](#levineobserved) object. Livingston & Kim (2009) propose `"chained_linear"` |
+| `low_point`, `high_point` | `(float, float)`, optional | The end points as pairs (form-X score, form-Y score). By default the lowest possible scores and the highest possible scores of the two forms. Livingston & Kim (2009) take the lowest *meaningful* scores as the low point and recommend the scores expected by chance for multiple-choice tests, for example `low_point=(10, 10)` for 40 four-option items on each form |
+
+Scores below a low point that is not the bottom of the scale are equated by the line from the
+lowest possible scores to the low point (Livingston & Kim, 2009), and scores above a high point
+that is not the top of the scale by the line from the high point to the highest possible scores.
+
+**Raises**: `SpecificationError` if `arc` or `midpoint` is not one of the choices, an end point is
+not a pair of finite numbers, or the low point does not lie below the high point on the form-X
+scale.
+
+### `Bootstrap`
+
+```text
+Bootstrap(*, rng, n_replications=1000)
+```
+
+Bootstrap standard errors of equating (Kolen & Brennan, 2014). Pass it as `standard_error` of
+[`equate`](#equate). Every replication draws $N$ examinees with replacement from every sample and
+repeats the whole procedure.
+
+| Argument | Type | Description |
+|---|---|---|
+| `rng` | `numpy.random.Generator` / int | Random number generator or non-negative integer seed. Required, so that a result can be reproduced |
+| `n_replications` | int, default `1000` | Number of bootstrap samples, at least 2 |
+
+**Raises**: `SpecificationError` if `rng` is neither a generator nor a non-negative integer, or
+`n_replications` is not an integer of at least 2.
+
+### Details of the methods
+
+`EquatingResult.details` is an object of one of these classes. `synthetic_moments` is a
+`pandas.DataFrame` with the mean and standard deviation of X and Y in the synthetic population
+(rows `x`, `y`; columns `mean`, `sd`); it is left out when two details objects are compared.
+
+#### `TuckerDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `synthetic_weight` | float | Weight $w_1$ of the population that took form X in the synthetic population |
+| `gamma` | `(float, float)` | The regression slopes $(\gamma_1, \gamma_2)$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | As above; `None` when the method only supplies the middle point of a circle arc |
+
+#### `LevineObservedDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `anchor` | str | `"internal"` or `"external"` |
+| `synthetic_weight` | float | Weight $w_1$ of the population that took form X |
+| `gamma` | `(float, float)` | $(\gamma_1, \gamma_2)$ of the Levine method |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | As above; `None` for the middle point of a circle arc |
+
+#### `LevineTrueDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `anchor` | str | `"internal"` or `"external"` |
+| `gamma` | `(float, float)` | $(\gamma_1, \gamma_2)$ of the Levine method |
+
+#### `BraunHollandDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `synthetic_weight` | float | Weight $w_1$ of the population that took form X |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | As above; `None` for the middle point of a circle arc |
+
+#### `FrequencyEstimationDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `synthetic_weight` | float | Weight $w_1$ of the population that took form X |
+| `synthetic_moments` | `pandas.DataFrame` | As above |
+
+#### `ChainedEquipercentileDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `anchor_distributions` | pair of `ScoreDistribution` | The anchor distributions in the population that took X and in the population that took Y |
+
+#### `NominalWeightsDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `n_items_x`, `n_items_y`, `n_items_anchor` | float | The numbers of items of form X, form Y and the anchor: as given, or the numbers of score steps of the three scales |
+| `synthetic_weight` | float | Weight $w_1$ of the population that took form X |
+| `gamma` | `(float, float)` | $(\gamma_1, \gamma_2) = (K_X / K_V, K_Y / K_V)$ |
+| `synthetic_moments` | `pandas.DataFrame` / `None` | Means of X and Y in the synthetic population (the method estimates no standard deviation, so `sd` is NaN); `None` for the middle point of a circle arc |
+
+#### `CircleArcDetails`
+
+| Attribute | Type | Description |
+|---|---|---|
+| `arc` | str | `"simplified"` or `"symmetric"` |
+| `midpoint_method` | str / `None` | With an anchor test: the method that gave the middle point; `None` otherwise (the middle point is then the pair of means) |
+| `low_point`, `midpoint`, `high_point` | `(float, float)` | The three points $(x, y)$ the arc passes through |
+| `center` | `(float, float)` / `None` | Center of the circle in the formula (for the simplified arc, of the circle that is added to the line through the end points); `None` when the middle point lies on that line |
+| `radius` | float / `None` | Radius of that circle; `None` when the middle point lies on the line |
+| `midpoint_details` | details object / `None` | What the method of the middle point used (`NominalWeightsDetails`, `TuckerDetails`, `LevineObservedDetails` or `BraunHollandDetails`, with `synthetic_moments` `None`); `None` without an anchor test and for the chained middle points |
+
 ---
 
 ## Presmoothing
@@ -309,8 +559,8 @@ An equating function from form X to the scale of form Y, returned by [`equate`](
 ### `presmooth`
 
 ```text
-presmooth(distribution, *, degree=None, cross_terms=((1, 1),), max_iterations=100,
-          tolerance=1e-12) -> LoglinearResult
+presmooth(distribution, *, degree=None, cross_terms=((1, 1),), indicators=(),
+          max_iterations=100, tolerance=1e-12) -> LoglinearResult
 ```
 
 Presmooth a score distribution with a polynomial log-linear model (Holland & Thayer, 2000),
@@ -337,19 +587,23 @@ terms.
 | `distribution` | `ScoreDistribution` / `BivariateScoreDistribution` | The observed distribution |
 | `degree` | int / `(int, int)`, optional | Polynomial degree $C$ (default 6) for one score, or $(C_X, C_Y)$ (default `(6, 6)`) for a joint distribution. It is R `equate`'s `degrees` and the degree of the polynomial in a `glm` formula |
 | `cross_terms` | sequence of `(int, int)`, default `((1, 1),)` | Joint distributions only: the powers $(a, b)$ of the cross terms $x^a y^b$. An empty sequence gives a model in which the two scores are independent |
+| `indicators` | sequence of scores or of sequences of scores, default `()` | One score only: indicator terms $\beta_S\, 1\{x_j \in S\}$ for sets $S$ of scores that the polynomial cannot follow, such as the score 0 or the multiples of 5. Each element is one term: a score, or several scores that share the term, e.g. `[0, (5, 10, 15)]`. The fitted total over $S$ equals the observed one; for a single score the fitted frequency equals the observed frequency |
 | `max_iterations` | int, default `100` | Maximum number of Newton iterations |
 | `tolerance` | float, default `1e-12` | Convergence tolerance on the score equations (differences between observed and fitted moments of the orthonormalized terms, as proportions) |
 
 **Returns**: [`LoglinearResult`](#loglinearresult)
 
 **Raises**: `SpecificationError` if a degree is not a positive integer or exceeds what the number
-of possible scores supports (one score: at most `n_scores - 2`), the cross terms are invalid, or
-the model has as many parameters as there are cells.
+of possible scores supports (one score: at most `n_scores - 2` terms), the cross terms are
+invalid, the model has as many parameters as there are cells, or an indicator term is invalid: a
+score that is not a possible score, a score in two terms, a set without any examinee (the term
+cannot be estimated), terms that are linearly dependent, or indicator terms for a joint
+distribution.
 
 **Warns**: `ConvergenceWarning` if Newton's method does not converge within `max_iterations`.
 
 **Checked against**: R `stats::glm(family = poisson)` and `equate::presmoothing(smoothmethod =
-"loglinear")`.
+"loglinear")`, also with indicator columns (`scorefun`).
 
 ### `LoglinearResult`
 
@@ -359,7 +613,7 @@ A fitted polynomial log-linear model, returned by [`presmooth`](#presmooth).
 |---|---|---|
 | `distribution` | `ScoreDistribution` / `BivariateScoreDistribution` | The presmoothed distribution: the fitted frequencies on the same possible scores. Its total equals the observed total |
 | `observed` | `ScoreDistribution` / `BivariateScoreDistribution` | The distribution that was smoothed |
-| `terms` | tuple of str | Names of the polynomial terms, e.g. `("x^1", "x^2")` or `("x^1", "y^1", "x^1*y^1")` |
+| `terms` | tuple of str | Names of the terms, e.g. `("x^1", "x^2")`, `("x^1", "y^1", "x^1*y^1")` or, with indicator terms, `("x^1", "x^2", "x=0", "x in {5, 10}")` |
 | `design_matrix` | array of shape `(n_cells, n_terms)` | The polynomial terms evaluated at every cell (no intercept column). Scores are rescaled to $[-1, 1]$ before taking powers; this changes neither the model nor the fit. For a joint distribution the cells are in row-major order (X varies slowest) |
 | `log_likelihood` | float | Poisson log-likelihood at the fitted frequencies, $\sum_j [n_j \log m_j - m_j - \log n_j!]$ |
 | `n_iterations` | int | Number of Newton iterations |
@@ -369,22 +623,98 @@ A fitted polynomial log-linear model, returned by [`presmooth`](#presmooth).
 
 | Property | Returns | Description |
 |---|---|---|
-| `fit_statistics` | `pandas.Series` | `likelihood_ratio`, `pearson`, `freeman_tukey`, `degrees_of_freedom`, `n_parameters`, `log_likelihood` and `aic` |
+| `fit_statistics` | `pandas.Series` | `likelihood_ratio`, `pearson`, `freeman_tukey`, `degrees_of_freedom`, `n_parameters`, `log_likelihood`, `aic`, `bic` and `caic` |
+| `freeman_tukey_residuals` | array, shape of the frequencies | Freeman–Tukey residuals $\mathrm{FT}_j = \sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}$, approximately standard normal under the model; the sum of their squares is `freeman_tukey` |
 | `c_matrix` | array of shape `(n_cells, n_terms)` | The C-matrix of the fitted probabilities (Holland & Thayer, 1987): $\operatorname{Cov}(\hat r) \approx C C^\top / N$. Kernel equating uses it for its standard errors. Any matrix with the same $C C^\top$ serves equally; the columns themselves are not unique |
 
-With observed frequencies $n_j$, fitted frequencies $m_j$, Poisson log-likelihood $\ell$ and $p$
-parameters, the fit statistics are
+With observed frequencies $n_j$, fitted frequencies $m_j$, Poisson log-likelihood $\ell$, $p$
+parameters (the terms and the intercept) and $N$ examinees, the fit statistics are
 
 $$
 \begin{aligned}
 G^2 &= 2 \sum_j n_j \log(n_j / m_j) \\
 \chi^2_{\mathrm{Pearson}} &= \sum_j (n_j - m_j)^2 / m_j \\
 \chi^2_{\mathrm{FT}} &= \sum_j \bigl(\sqrt{n_j} + \sqrt{n_j + 1} - \sqrt{4 m_j + 1}\bigr)^2 \\
-\mathrm{AIC} &= -2 \ell + 2 p .
+\mathrm{AIC} &= -2 \ell + 2 p \\
+\mathrm{BIC} &= -2 \ell + p \log N \\
+\mathrm{CAIC} &= -2 \ell + p\,(1 + \log N) .
 \end{aligned}
 $$
 
-`aic` equals R `glm`'s AIC for the same Poisson model.
+`aic` equals R `glm`'s AIC for the same Poisson model. The sample size of the BIC and the CAIC
+is the number of examinees (Schwarz, 1978; Bozdogan, 1987; Liu & Kolen, 2019); R's `BIC()` of the
+Poisson `glm` uses the number of cells. Liu & Kolen (2019) add the penalties to $G^2$ instead of
+$-2\ell$: that form is `likelihood_ratio` plus the penalty, and differs from the values here by a
+constant that is the same for all models of one observed distribution.
+
+### `compare_presmoothing`
+
+```text
+compare_presmoothing(models) -> pandas.DataFrame
+```
+
+Compare log-linear models fitted to the same observed distribution.
+
+| Argument | Type | Description |
+|---|---|---|
+| `models` | sequence of `LoglinearResult` | Models fitted with [`presmooth`](#presmooth) to the same observed distribution, e.g. `[presmooth(x, degree=d) for d in range(1, 9)]` |
+
+**Returns**: a `pandas.DataFrame` with one row per model, in the order given (index `model`,
+from 0), and the columns `n_parameters`, `degrees_of_freedom`, `likelihood_ratio`, `pearson`,
+`freeman_tukey`, `aic`, `bic`, `caic`, `difference`, `difference_df` and `p_value`. The last three
+are the likelihood-ratio test against the model before it in the sequence,
+
+$$
+\Delta G^2_k = G^2_{k-1} - G^2_k, \qquad \Delta\mathrm{df}_k = p_k - p_{k-1}, \qquad
+P_k = \Pr\bigl(\chi^2_{\Delta\mathrm{df}_k} > \Delta G^2_k\bigr) .
+$$
+
+They are given only where the model before is nested in the model (its terms lie in the span of
+the terms of the model) and has fewer parameters; otherwise, and for the first model, they are
+NaN.
+
+**Raises**: `SpecificationError` if `models` is empty or the models are not fitted to the same
+observed distribution.
+
+**Checked against**: R `stats::glm` (deviances, `logLik`, `AIC`, `pchisq`) and
+`equate::presmoothing(compare = TRUE)`. The BIC and the CAIC are compared with values rebuilt in R
+from `logLik` and the number of parameters with the number of examinees.
+
+### `select_presmoothing`
+
+```text
+select_presmoothing(models, *, criterion="aic", significance_level=0.05) -> PresmoothingSelection
+```
+
+Choose one of several log-linear models fitted to the same observed distribution.
+
+| Argument | Type | Description |
+|---|---|---|
+| `models` | sequence of `LoglinearResult` | As for [`compare_presmoothing`](#compare_presmoothing). For `"likelihood_ratio"` each model must be nested in the next and have fewer parameters |
+| `criterion` | `"aic"` / `"bic"` / `"caic"` / `"likelihood_ratio"`, default `"aic"` | `"aic"`, `"bic"`, `"caic"`: the model with the smallest value (the first one on ties). `"likelihood_ratio"`: the last model that is significantly better than the one before it, $\max\{k : P_k < \alpha\}$, or the first model if there is none; this is the smallest model after which no step is significant |
+| `significance_level` | float, default `0.05` | `"likelihood_ratio"` only: the level $\alpha$ of each test. R `equate`'s default is $1 - 0.95^{1/(M-1)}$ for $M$ models |
+
+**Returns**: [`PresmoothingSelection`](#presmoothingselection)
+
+**Raises**: `SpecificationError` if the criterion is unknown, the level is not in (0, 1), the
+models are not fitted to the same observed distribution or, for `"likelihood_ratio"`, are not
+nested in the order given.
+
+**Checked against**: R `equate::presmoothing(choose = TRUE)` with `choosemethod = "aic"` and
+`"chi"`; for the BIC and the CAIC, the choice by the values rebuilt in R with the number of
+examinees (`equate`'s own BIC uses the number of cells and can choose another model).
+
+### `PresmoothingSelection`
+
+The model chosen by [`select_presmoothing`](#select_presmoothing).
+
+| Attribute | Type | Description |
+|---|---|---|
+| `index` | int | Position of the chosen model in the sequence that was passed (from 0) |
+| `model` | `LoglinearResult` | The chosen model, `models[index]` |
+| `criterion` | str | The criterion that was used |
+| `significance_level` | float / `None` | Level of each likelihood-ratio test; `None` for the other criteria |
+| `comparison` | `pandas.DataFrame` | The table of [`compare_presmoothing`](#compare_presmoothing) for the models |
 
 ---
 
@@ -480,7 +810,7 @@ A kernel equating function from form X to the scale of form Y, returned by
 | `scores` | array | The possible scores of form X |
 | `equated` | array | Form-Y equivalents $e_Y(x_j)$ |
 | `see` | array | Standard error of equating at each possible score |
-| `see_vectors` | array of shape `(n_scores, n_columns)` | The vectors whose Euclidean norms are `see`; `seed()` uses them |
+| `see_vectors` | array of shape `(n_scores, n_columns)` | The vectors whose Euclidean norms are `see`; `standard_error_of_difference()` uses them |
 | `bandwidth_x`, `bandwidth_y` | float | Bandwidths $h_X$ and $h_Y$ |
 | `penalty_weight` | float | The weight $K$ used when a bandwidth was selected by the penalty |
 | `kernel` | str | `"gaussian"`, `"logistic"` or `"uniform"` |
@@ -498,7 +828,7 @@ A kernel equating function from form X to the scale of form Y, returned by
 | `percent_relative_error` (property) | `pandas.Series` | Percent relative error in the first ten moments, indexed by the moment order 1..10. Raises `SpecificationError` for chained equating |
 | `chain_percent_relative_error` (property) | `pandas.DataFrame` | Chained equating: percent relative error of the two links, columns `x_to_anchor` and `anchor_to_y`. Raises `SpecificationError` for other designs |
 | `transform(values)` | array | Form-Y equivalents of arbitrary form-X scores, same shape as `values` |
-| `seed(other)` | `pandas.DataFrame` | Standard error of the difference between two equating functions: columns `score`, `difference` (this function minus `other`) and `seed` |
+| `standard_error_of_difference(other)` | `pandas.DataFrame` | Standard error of the difference between two equating functions: columns `score`, `difference` (this function minus `other`) and `seed` |
 
 The percent relative error compares the moments of the equated scores with those of form Y:
 
@@ -507,7 +837,7 @@ $$
 \mu_p(e_Y(X)) = \sum_j r_j\, e_Y(x_j)^p, \quad \mu_p(Y) = \sum_k s_k\, y_k^p .
 $$
 
-**`seed(other)`**. For two equating functions $e_1$ and $e_2$ estimated from the same data,
+**`standard_error_of_difference(other)`**. For two equating functions $e_1$ and $e_2$ estimated from the same data,
 
 $$
 \mathrm{SEED}(x) = \sqrt{\operatorname{Var}\bigl(e_1(x) - e_2(x)\bigr)} .
@@ -518,7 +848,8 @@ in the same design or in the other anchor-test design (chained against post-stra
 cannot be checked beyond the shapes; with different data the result is meaningless. Typical uses:
 kernel against linear equating (`linear=True`), two sets of bandwidths, or chained against
 post-stratification equating. It raises `SpecificationError` if the two results do not have the
-same X scores and the same sources of sampling variation.
+same X scores and the same sources of sampling variation. The method was called `seed()` in
+version 0.1; that name still works, issues a `DeprecationWarning` and is removed in 0.3.0.
 
 ### `penalty_bandwidth`
 
@@ -609,6 +940,12 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
 
 - Andersson, B., & von Davier, A. A. (2014). Improving the bandwidth selection in kernel
   equating. *Journal of Educational Measurement, 51*, 223–238.
+- Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on
+  Automatic Control, 19*(6), 716–723.
+- Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
+  very small samples. *Educational and Psychological Measurement, 72*, 608–628.
+- Bozdogan, H. (1987). Model selection and Akaike's Information Criterion (AIC): The general
+  theory and its analytical extensions. *Psychometrika, 52*(3), 345–370.
 - Braun, H. I., & Holland, P. W. (1982). Observed-score test equating: A mathematical analysis
   of some ETS equating procedures. In P. W. Holland & D. B. Rubin (Eds.), *Test equating*
   (pp. 9–49). Academic Press.
@@ -618,6 +955,10 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   discrete probability distributions* (ETS RR-87-31).
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Kim, S., & Livingston, S. A. (2010). Comparisons among small sample equating methods in a
+  common-item design. *Journal of Educational Measurement, 47*, 286–298.
+- Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
+  linking function. *Journal of Educational Measurement, 45*, 325–342.
 - Kolen, M. J. (1985). Standard errors of Tucker equating. *Applied Psychological Measurement,
   9*, 209–223.
 - Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.). Springer.
@@ -626,8 +967,15 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   Springer.
 - Liang, T., & von Davier, A. A. (2014). Cross-validation: An alternative bandwidth selection
   method in kernel equating. *Applied Psychological Measurement, 38*, 281–295.
+- Liu, C., & Kolen, M. J. (2019). A new statistic for selecting the smoothing parameter for
+  polynomial loglinear equating under the random groups design. *Journal of Educational
+  Measurement, 57*(3), 458–479.
+- Livingston, S. A., & Kim, S. (2009). The circle-arc method for equating in small samples.
+  *Journal of Educational Measurement, 46*, 330–343.
 - Lord, F. M. (1982). The standard error of equipercentile equating. *Journal of Educational
   Statistics, 7*, 165–174.
+- Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of Statistics, 6*(2),
+  461–464.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
