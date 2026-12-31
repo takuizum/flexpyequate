@@ -1204,6 +1204,151 @@ continuization with $a_X$. Chained equating with covariates and the combination 
 test with covariates (mentioned by Wiberg & Bränberg as further work). Covariates in the
 traditional methods of `equate()`. Raw data per examinee as input.
 
+### 4.14 Presmoothing with the four-parameter beta binomial model (E12)
+
+Source read: Hanson (1991), ACT Research Report 91-5, the scan at ERIC (ED344945), equations
+1–24 (pp. 1–8 of the report). Hanson restates Lord (1965), whose equations 5, 37 and 39 are
+cited through Hanson's equations 3, 8 and 4; Lord (1965) itself was not read.
+
+**Model** (eqs. 1–3). A number-correct score $X \in \{0, \dots, K\}$ on $K$ dichotomous items
+has
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\, g(\tau \mid \alpha, \beta, l, u)\, d\tau,
+\qquad
+g(\tau \mid \alpha, \beta, l, u) =
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)},
+$$
+
+with $\tau$ the proportion-correct true score, $\alpha, \beta > 0$ and $0 \le l < u \le 1$. The
+conditional distribution is Lord's two-term approximation to the compound binomial,
+
+$$
+\Pr(X = i \mid \tau, k) = p(i \mid K, \tau)
+- k \tau (1 - \tau) \bigl[p(i \mid K - 2, \tau) - 2 p(i - 1 \mid K - 2, \tau)
++ p(i - 2 \mid K - 2, \tau)\bigr],
+$$
+
+where $p(\cdot \mid n, \tau)$ is the binomial probability function; $k = 0$ is the binomial
+(the beta binomial model in the narrow sense).
+
+**Lord's $k$ from a reliability** (eqs. 5–6). With $\mu_x$, $\sigma_x^2$ the mean and variance
+of the observed score and $\sigma_e^2 = \sigma_x^2 (1 - \rho)$ the average error variance,
+
+$$
+k = \frac{K \bigl[(K - 1)(\sigma_x^2 - \sigma_e^2) - K \sigma_x^2 + \mu_x (K - \mu_x)\bigr]}
+{2 \bigl[\mu_x (K - \mu_x) - (\sigma_x^2 - \sigma_e^2)\bigr]} .
+$$
+
+**True-score moments** (eqs. 7–8). With $\mu_{[i]x} = E[X (X - 1) \cdots (X - i + 1)]$ the
+factorial moments of the observed score and $j^{[l]} = j (j - 1) \cdots (j - l + 1)$, the
+moments about zero of $\tau$ are
+
+$$
+\mu'_{1\tau} = \frac{\mu_{[1]x}}{K}, \qquad
+\mu'_{i\tau} = \frac{\mu_{[i]x} / (K - 2)^{[i - 2]} + k\, i^{[2]} \mu'_{(i - 1)\tau}}
+{K (K - 1) + k\, i^{[2]}}, \quad i \ge 2 .
+$$
+
+The report prints the factorial moment as $E[X (X + 1) \cdots (X + i - 1)]$. That is a misprint:
+with $k = 0$ the binomial gives $E[X^{[i]} \mid \tau] = K^{[i]} \tau^i$, which is equation 8
+only for the descending product, and the test of T10 (§7) confirms the descending product for
+$k > 0$ as well.
+
+**Four moments** (eqs. 9–13). With $\mu_{2\tau}$ the variance, $\gamma_3$ the skewness and
+$\gamma_4$ the kurtosis of $\tau$ computed from the moments above,
+
+$$
+r = \frac{6 (\gamma_4 - \gamma_3^2 - 1)}{6 + 3 \gamma_3^2 - 2 \gamma_4}, \qquad
+\{\alpha, \beta\} = \frac{r}{2} \Bigl(1 \pm
+\sqrt{1 - \frac{24 (r + 1)}{(r + 2)(r + 3) \gamma_4 - 3 (r - 6)(r + 1)}}\Bigr),
+$$
+
+the larger root being $\beta$ when $\gamma_3 > 0$ and $\alpha$ otherwise, and
+
+$$
+l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}}, \qquad
+u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}} .
+$$
+
+**Three moments** (eqs. 14–24). The solution above does not exist when the roots are not real,
+and is invalid when $l < 0$, $u > 1$, $\alpha \le 0$ or $\beta \le 0$. Then the first three
+moments are fitted for a given $l$:
+
+$$
+u = \frac{l \bigl(\mu_1'^2 \mu_2' - 2 \mu_2'^2 + \mu_1' \mu_3'\bigr)
++ \mu_1' \mu_2'^2 - 2 \mu_1'^2 \mu_3' + \mu_2' \mu_3'}
+{l \bigl(2 \mu_1'^3 - 3 \mu_1' \mu_2' + \mu_3'\bigr)
++ 2 \mu_2'^2 - \mu_1'^2 \mu_2' - \mu_1' \mu_3'}
+$$
+
+(the subscript $\tau$ dropped; eq. 21), the same expression with $l$ and $u$ exchanged giving
+$l$ for a given $u$ (eq. 24), and with $\tau^* = (\tau - l) / (u - l)$
+
+$$
+\alpha = \frac{\mu'_{1\tau^*} (\mu'_{1\tau^*} - \mu'_{2\tau^*})}{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}},
+\qquad
+\beta = \frac{(1 - \mu'_{1\tau^*}) (\mu'_{1\tau^*} - \mu'_{2\tau^*})}
+{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}}
+$$
+
+(eq. 23). $l$ is chosen so that the kurtosis of the fitted true-score distribution (eq. 9) is
+as close as possible to $\gamma_4$, among the values of $l$ with a valid solution. Hanson
+computes the solutions with $l = 0$ and with $u = 1$, takes the better one, and then searches
+$l > 0$ on a grid for a better one; the grid is not specified.
+
+**Decision** (implementation): the search evaluates 1001 equally spaced values of $l$ in
+$[0, \mu'_{1\tau})$, keeps those with a valid solution, refines the best one by a bounded
+one-dimensional minimisation between its two neighbours, and returns the best of that value,
+the solution with $l = 0$ and the solution with $u = 1$ (smallest squared difference of the
+kurtoses; ties in that order). If no valid solution exists, `SpecificationError`.
+
+**Fitted distribution.** Equation 1 with the estimates. The integrand is a polynomial of degree
+$K$ in $\tau$ times the beta density, so Gauss–Jacobi quadrature with $\lfloor K / 2 \rfloor + 1$
+nodes is exact; this replaces Hanson's equations 25–41 (a closed form of the same integral),
+which were not used. The fitted frequencies are the probabilities times the observed total.
+
+**Properties** (they follow from the equations and are tested, T10). With $k = 0$ and a valid
+four-moment solution, the fitted distribution has the mean, variance, skewness and kurtosis of
+the observed one; with the three-moment solution, the first three. The same holds for $k > 0$.
+The two-term approximation can give negative probabilities for $k > 0$ (Hanson, p. 3 and
+p. 14).
+
+**Decision** (public API):
+
+```python
+fit = fe.presmooth_beta_binomial(x, lord_k=0.0)  # or reliability=0.85
+fit.distribution  # the presmoothed ScoreDistribution, passed to equate()
+fit.alpha, fit.beta, fit.lower, fit.upper, fit.lord_k
+fit.n_moments_fitted  # 4, or 3 when the four-moment solution is not valid
+fit.true_score_moments  # mean, variance, skewness, kurtosis of the proportion-correct true score
+fit.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
+```
+
+- The possible scores must be $0, 1, \dots, K$ with $K \ge 4$ (number-correct scores);
+  otherwise `SpecificationError`. $K$ is the highest possible score.
+- `lord_k` and `reliability` are alternatives; `reliability` in $(0, 1]$ is converted by
+  equation 6. The moments use the observed proportions (divisor $N$).
+- `SpecificationError` if the estimated true-score variance is not positive (the observed
+  variance does not exceed the binomial error variance), if no valid solution exists, or if a
+  fitted probability is negative (possible only with $k > 0$; negative values within rounding
+  error, $10^{-12}$, are set to zero).
+- The result is a separate class, `BetaBinomialResult`. It is not a `LoglinearResult`: the
+  model is not log-linear, it is estimated by moments and not by maximum likelihood, and it has
+  no C matrix. Therefore it is not accepted by `kernel_equate()`, `compare_presmoothing()` and
+  `select_presmoothing()`; no degrees of freedom or information criteria are reported, because
+  their reference distributions assume maximum likelihood.
+- Standard errors: as for any presmoothed distribution passed to `equate()`, the analytic and
+  bootstrap standard errors treat the fitted frequencies as observed (§4.8). A bootstrap that
+  refits the model in every replication is not part of E12.
+
+Not covered. The two-parameter beta binomial model ($l = 0$, $u = 1$; Lord & Novick, 1968, as
+cited by Hanson et al., 1994), which `SNSequate::BB.smooth(nparm = 2)` fits: not in the plan
+of §8. Classification consistency indexes (the second half of Hanson, 1991). Estimation of a
+reliability. Bivariate strong true-score models.
+
+Cubic-spline postsmoothing (§8) is not part of this section.
+
 ## 5. Public API sketch
 
 ```python

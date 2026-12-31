@@ -1062,6 +1062,141 @@ PMC5978534 で読んだ）は、両者を言葉で説明するだけで、$a_X$ 
 （Wiberg & Bränberg が今後の課題として挙げている）。`equate()` の伝統的な手法での共変量。受験者ごとの
 生データの入力。
 
+### 4.14 4 母数ベータ二項モデルによる事前平滑化（E12）
+
+読んだ原典: Hanson (1991)、ACT Research Report 91-5 の ERIC にあるスキャン（ED344945）、式 1〜24
+（報告書の 1〜8 ページ）。Hanson は Lord (1965) を述べ直しており、Lord (1965) の式 5、37、39 は Hanson の
+式 3、8、4 を通して引く。Lord (1965) そのものは読んでいない。
+
+**モデル**（式 1〜3）。$K$ 個の 2 値項目の正答数得点 $X \in \{0, \dots, K\}$ について
+
+$$
+\Pr(X = i) = \int_l^u \Pr(X = i \mid \tau, k)\, g(\tau \mid \alpha, \beta, l, u)\, d\tau,
+\qquad
+g(\tau \mid \alpha, \beta, l, u) =
+\frac{(\tau - l)^{\alpha - 1} (u - \tau)^{\beta - 1}}{(u - l)^{\alpha + \beta - 1} B(\alpha, \beta)}
+$$
+
+とする。$\tau$ は正答率の真の得点、$\alpha, \beta > 0$、$0 \le l < u \le 1$。条件つき分布は、複合二項分布に
+対する Lord の 2 項近似
+
+$$
+\Pr(X = i \mid \tau, k) = p(i \mid K, \tau)
+- k \tau (1 - \tau) \bigl[p(i \mid K - 2, \tau) - 2 p(i - 1 \mid K - 2, \tau)
++ p(i - 2 \mid K - 2, \tau)\bigr]
+$$
+
+である。$p(\cdot \mid n, \tau)$ は二項分布の確率関数。$k = 0$ のとき二項分布になる（狭い意味のベータ二項
+モデル）。
+
+**信頼性から Lord の $k$ を求める**（式 5〜6）。$\mu_x$、$\sigma_x^2$ を観測得点の平均と分散、
+$\sigma_e^2 = \sigma_x^2 (1 - \rho)$ を平均誤差分散として
+
+$$
+k = \frac{K \bigl[(K - 1)(\sigma_x^2 - \sigma_e^2) - K \sigma_x^2 + \mu_x (K - \mu_x)\bigr]}
+{2 \bigl[\mu_x (K - \mu_x) - (\sigma_x^2 - \sigma_e^2)\bigr]} .
+$$
+
+**真の得点のモーメント**（式 7〜8）。$\mu_{[i]x} = E[X (X - 1) \cdots (X - i + 1)]$ を観測得点の階乗
+モーメント、$j^{[l]} = j (j - 1) \cdots (j - l + 1)$ として、$\tau$ の原点まわりのモーメントは
+
+$$
+\mu'_{1\tau} = \frac{\mu_{[1]x}}{K}, \qquad
+\mu'_{i\tau} = \frac{\mu_{[i]x} / (K - 2)^{[i - 2]} + k\, i^{[2]} \mu'_{(i - 1)\tau}}
+{K (K - 1) + k\, i^{[2]}}, \quad i \ge 2 .
+$$
+
+報告書は階乗モーメントを $E[X (X + 1) \cdots (X + i - 1)]$ と印刷している。これは誤植である。$k = 0$ の
+とき二項分布では $E[X^{[i]} \mid \tau] = K^{[i]} \tau^i$ で、これが式 8 になるのは下降する積のときだけで
+ある。$k > 0$ でも下降する積であることは T10 のテスト（§7）で確かめる。
+
+**4 つのモーメント**（式 9〜13）。上のモーメントから計算した $\tau$ の分散を $\mu_{2\tau}$、歪度を
+$\gamma_3$、尖度を $\gamma_4$ として
+
+$$
+r = \frac{6 (\gamma_4 - \gamma_3^2 - 1)}{6 + 3 \gamma_3^2 - 2 \gamma_4}, \qquad
+\{\alpha, \beta\} = \frac{r}{2} \Bigl(1 \pm
+\sqrt{1 - \frac{24 (r + 1)}{(r + 2)(r + 3) \gamma_4 - 3 (r - 6)(r + 1)}}\Bigr) .
+$$
+
+$\gamma_3 > 0$ なら大きいほうの根が $\beta$、そうでなければ $\alpha$。さらに
+
+$$
+l = \mu'_{1\tau} - \alpha \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}}, \qquad
+u = \mu'_{1\tau} + \beta \sqrt{\frac{\mu_{2\tau} (\alpha + \beta + 1)}{\alpha \beta}} .
+$$
+
+**3 つのモーメント**（式 14〜24）。上の解は、根が実数でないとき存在せず、$l < 0$、$u > 1$、
+$\alpha \le 0$、$\beta \le 0$ のいずれかのとき無効である。そのときは、与えた $l$ のもとで最初の 3 つの
+モーメントを合わせる。
+
+$$
+u = \frac{l \bigl(\mu_1'^2 \mu_2' - 2 \mu_2'^2 + \mu_1' \mu_3'\bigr)
++ \mu_1' \mu_2'^2 - 2 \mu_1'^2 \mu_3' + \mu_2' \mu_3'}
+{l \bigl(2 \mu_1'^3 - 3 \mu_1' \mu_2' + \mu_3'\bigr)
++ 2 \mu_2'^2 - \mu_1'^2 \mu_2' - \mu_1' \mu_3'}
+$$
+
+（添字 $\tau$ を省いた。式 21）。$l$ と $u$ を入れかえた同じ式が、与えた $u$ に対する $l$ である（式 24）。
+$\tau^* = (\tau - l) / (u - l)$ として
+
+$$
+\alpha = \frac{\mu'_{1\tau^*} (\mu'_{1\tau^*} - \mu'_{2\tau^*})}{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}},
+\qquad
+\beta = \frac{(1 - \mu'_{1\tau^*}) (\mu'_{1\tau^*} - \mu'_{2\tau^*})}
+{\mu'_{2\tau^*} - \mu'^2_{1\tau^*}}
+$$
+
+（式 23）。$l$ は、有効な解を持つ値のなかで、当てはめた真の得点分布の尖度（式 9）が $\gamma_4$ に最も近く
+なるように選ぶ。Hanson は $l = 0$ の解と $u = 1$ の解を計算して良いほうを取り、そのあと $l > 0$ を格子で
+探索してより良い解を探す。格子は指定されていない。
+
+**決定**（実装上の決め）: 探索は、$[0, \mu'_{1\tau})$ の等間隔の 1001 個の $l$ を評価して有効な解を持つ
+ものを残し、最良の点をその両隣のあいだの有界な 1 次元最小化で改良する。その値、$l = 0$ の解、$u = 1$ の解
+のうち最良のもの（尖度の差の 2 乗が最小。同点ならこの順）を返す。有効な解がなければ
+`SpecificationError`。
+
+**当てはめた分布。** 推定値を入れた式 1。被積分関数は $\tau$ の $K$ 次多項式とベータ密度の積なので、
+$\lfloor K / 2 \rfloor + 1$ 個の節点の Gauss–Jacobi 求積で厳密に計算できる。これは Hanson の式 25〜41
+（同じ積分の閉じた式）の代わりで、式 25〜41 は使っていない。当てはめた度数は、確率に観測の合計を掛けた
+ものである。
+
+**性質**（式から導かれ、テストする。T10）。$k = 0$ で 4 モーメントの解が有効なとき、当てはめた分布の平均、
+分散、歪度、尖度は観測分布のものに等しい。3 モーメントの解では最初の 3 つが等しい。$k > 0$ でも同じ。
+2 項近似は $k > 0$ のとき負の確率を与えることがある（Hanson、3 ページと 14 ページ）。
+
+**決定**（公開 API）:
+
+```python
+fit = fe.presmooth_beta_binomial(x, lord_k=0.0)  # または reliability=0.85
+fit.distribution  # 事前平滑化した ScoreDistribution。equate() に渡す
+fit.alpha, fit.beta, fit.lower, fit.upper, fit.lord_k
+fit.n_moments_fitted  # 4。4 モーメントの解が有効でないときは 3
+fit.true_score_moments  # 正答率の真の得点の mean, variance, skewness, kurtosis
+fit.fit_statistics  # likelihood_ratio, pearson, freeman_tukey
+```
+
+- とりうる得点は $0, 1, \dots, K$（$K \ge 4$。正答数得点）でなければならない。そうでなければ
+  `SpecificationError`。$K$ はとりうる最高点。
+- `lord_k` と `reliability` はどちらか一方。$(0, 1]$ の `reliability` は式 6 で換算する。モーメントには
+  観測比率を使う（除数は $N$）。
+- 真の得点の分散の推定値が正でないとき（観測分散が二項分布の誤差分散を超えない）、有効な解がないとき、
+  当てはめた確率が負のとき（$k > 0$ のときだけ起こりうる。丸め誤差の範囲 $10^{-12}$ の負の値は 0 にする）は
+  `SpecificationError`。
+- 結果は別のクラス `BetaBinomialResult` とする。`LoglinearResult` ではない。モデルは対数線形ではなく、
+  最尤法ではなくモーメント法で推定し、C 行列がないからである。したがって `kernel_equate()`、
+  `compare_presmoothing()`、`select_presmoothing()` は受けつけない。自由度と情報量規準は返さない
+  （それらの参照分布は最尤推定を前提にしている）。
+- 標準誤差: 事前平滑化した分布を `equate()` に渡すときはいつもそうであるように、解析的な標準誤差と
+  ブートストラップの標準誤差は、当てはめた度数を観測度数として扱う（§4.8）。反復ごとにモデルを当てはめ
+  直すブートストラップは E12 に含めない。
+
+扱わないもの。2 母数ベータ二項モデル（$l = 0$、$u = 1$。Hanson et al., 1994 が引く Lord & Novick, 1968）。
+`SNSequate::BB.smooth(nparm = 2)` が当てはめるが、§8 の計画にない。分類の一貫性の指標（Hanson, 1991 の
+後半）。信頼性の推定。2 変量の強真値モデル。
+
+3 次スプラインによる事後平滑化（§8）はこの節に含めない。
+
 ## 5. 公開 API のスケッチ
 
 ```python
