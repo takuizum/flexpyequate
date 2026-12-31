@@ -22,6 +22,7 @@ from flexpyequate.evaluation import (
     population_invariance,
 )
 from flexpyequate.kernel import KernelEquatingResult, kernel_equate, penalty_bandwidth
+from flexpyequate.latent import LatentEquatingResult, LatentPrior, latent_equate
 from flexpyequate.methods import (
     Bootstrap,
     BraunHollandDetails,
@@ -63,6 +64,8 @@ __all__ = [
     "EquatingResult",
     "FrequencyEstimationDetails",
     "KernelEquatingResult",
+    "LatentEquatingResult",
+    "LatentPrior",
     "LevineObserved",
     "LevineObservedDetails",
     "LevineTrue",
@@ -84,6 +87,7 @@ __all__ = [
     "equate",
     "errors",
     "kernel_equate",
+    "latent_equate",
     "penalty_bandwidth",
     "population_invariance",
     "presmooth",
