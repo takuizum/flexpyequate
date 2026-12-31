@@ -59,7 +59,7 @@ linear.slope, linear.intercept
 | Describe the scores of a form, or of two scores taken by the same examinees | `ScoreDistribution`, `BivariateScoreDistribution` |
 | Mean, linear and equipercentile equating; the anchor-test methods (Tucker, Levine, Braun–Holland, chained, frequency estimation); standard errors | `equate()` |
 | Smooth a distribution with a polynomial log-linear model | `presmooth()` |
-| Kernel equating in five designs, with standard errors | `kernel_equate()` |
+| Kernel equating in six designs (also with covariates in place of an anchor test), with standard errors | `kernel_equate()` |
 | Compare two methods (standard error of the difference), check population invariance, average or chain equating functions | `standard_error_of_difference()`, `population_invariance()`, `average_equatings()`, `compose_equatings()` |
 
 ## Where to go next

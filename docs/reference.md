@@ -770,7 +770,7 @@ Standard errors of averages and chains are not provided.
 
 ```text
 presmooth(distribution, *, degree=None, cross_terms=((1, 1),), indicators=(),
-          max_iterations=100, tolerance=1e-12) -> LoglinearResult
+          additional_terms=None, max_iterations=100, tolerance=1e-12) -> LoglinearResult
 ```
 
 Presmooth a score distribution with a polynomial log-linear model (Holland & Thayer, 2000),
@@ -798,6 +798,7 @@ terms.
 | `degree` | int / `(int, int)`, optional | Polynomial degree $C$ (default 6) for one score, or $(C_X, C_Y)$ (default `(6, 6)`) for a joint distribution. It is R `equate`'s `degrees` and the degree of the polynomial in a `glm` formula |
 | `cross_terms` | sequence of `(int, int)`, default `((1, 1),)` | Joint distributions only: the powers $(a, b)$ of the cross terms $x^a y^b$. An empty sequence gives a model in which the two scores are independent |
 | `indicators` | sequence of scores or of sequences of scores, default `()` | One score only: indicator terms $\beta_S\, 1\{x_j \in S\}$ for sets $S$ of scores that the polynomial cannot follow, such as the score 0 or the multiples of 5. Each element is one term: a score, or several scores that share the term, e.g. `[0, (5, 10, 15)]`. The fitted total over $S$ equals the observed one; for a single score the fitted frequency equals the observed frequency |
+| `additional_terms` | mapping of str to array, optional | Joint distributions only: further terms $\gamma_t\, u_{t,jk}$ of the model (Wiberg & Bränberg, 2015). Each key is the name of a term and each value an array of shape `(n_x_scores, n_y_scores)` with its value in every cell, used as given. They are for a second variable that is not a score, such as the index of a combination of covariates: indicators of the levels of a covariate, powers of an ordered covariate, products with powers of the score. The fitted distribution preserves the observed totals $\sum_{jk} u_{t,jk}\, n_{jk}$. With additional terms the second element of `degree` may be 0 (no powers of the second variable) |
 | `max_iterations` | int, default `100` | Maximum number of Newton iterations |
 | `tolerance` | float, default `1e-12` | Convergence tolerance on the score equations (differences between observed and fitted moments of the orthonormalized terms, as proportions) |
 
@@ -808,12 +809,15 @@ of possible scores supports (one score: at most `n_scores - 2` terms), the cross
 invalid, the model has as many parameters as there are cells, or an indicator term is invalid: a
 score that is not a possible score, a score in two terms, a set without any examinee (the term
 cannot be estimated), terms that are linearly dependent, or indicator terms for a joint
-distribution.
+distribution; or an additional term is invalid: not a mapping from names to arrays of the shape
+of the table, values that are not finite, a name that repeats a polynomial term, a term that is
+zero wherever examinees were observed, or additional terms for one score.
 
 **Warns**: `ConvergenceWarning` if Newton's method does not converge within `max_iterations`.
 
 **Checked against**: R `stats::glm(family = poisson)` and `equate::presmoothing(smoothmethod =
-"loglinear")`, also with indicator columns (`scorefun`).
+"loglinear")`, also with indicator columns (`scorefun`); additional terms against `glm` with
+factor terms and interactions.
 
 ### `LoglinearResult`
 
@@ -959,12 +963,12 @@ $$
 |---|---|---|
 | `x` | `ScoreDistribution` / `BivariateScoreDistribution` / `LoglinearResult` | First input of the design (below). Pass the result of [`presmooth`](#presmooth) to equate presmoothed distributions; a plain distribution is used as observed |
 | `y` | the same, optional | Second input of the design; omit it for a single group |
-| `design` | str, optional | `"equivalent_groups"` and `"single_group"` follow from the inputs. With two joint distributions it is required: `"counterbalanced"`, `"chained"` or `"post_stratification"` |
+| `design` | str, optional | `"equivalent_groups"` and `"single_group"` follow from the inputs. With two joint distributions it is required: `"counterbalanced"`, `"chained"`, `"post_stratification"` or `"covariates"` |
 | `bandwidth_x`, `bandwidth_y` | float, optional | Bandwidths $h_X$ and $h_Y$. By default each is chosen by `bandwidth_method` |
 | `anchor_bandwidths` | `(float or None, float or None)`, optional | Chained equating: bandwidths of the anchor in the population that took X and in the population that took Y. `None` entries are chosen by `bandwidth_method` |
 | `penalty_weight` | float, default `1.0` | Weight $K$ of the second penalty term in the bandwidth selection (see [`penalty_bandwidth`](#penalty_bandwidth)) |
 | `linear` | bool, default `False` | Use bandwidths of 1000 standard deviations, which gives the linear equating function of the design (and its standard error). Not together with explicit bandwidths, and not with the uniform kernel |
-| `synthetic_weight` | float, optional | Post-stratification: weight $w$ of the population that took X, between 0 and 1. Default $N_P / (N_P + N_Q)$ |
+| `synthetic_weight` | float, optional | Post-stratification and covariates: weight $w$ of the population that took X, between 0 and 1. Default $N_P / (N_P + N_Q)$ |
 | `counterbalance_weights` | `(float, float)`, default `(0.5, 0.5)` | Counterbalanced design: $(w_X, w_Y)$, the weights of the sample that took X first in $r$ and in $s$ |
 | `kernel` | `"gaussian"` / `"logistic"` / `"uniform"`, default `"gaussian"` | The kernel: standard normal ($\sigma_V^2 = 1$), standard logistic ($\pi^2/3$) or uniform on $(-1/2, 1/2)$ ($1/12$). With the uniform kernel the continuized density is zero outside its support and, for a bandwidth below the score increment, between the possible scores; where the density of Y is zero at an equated score, `see` is `nan` |
 | `bandwidth_method` | `"penalty"` / `"rule_of_thumb"` / `"double_smoothing"` / `"cross_validation"`, default `"penalty"` | Rule for the bandwidths that are not given (below) |
@@ -978,6 +982,7 @@ probabilities.
 | `"single_group"` | `x`: joint distribution of (X, Y) in one sample | Its two margins |
 | `"counterbalanced"` | `x`, `y`: joint distributions of (X, Y) in the sample that took X first and in the sample that took Y first, with margins $r_1, s_1$ and $r_2, s_2$ | $r = w_X r_1 + (1 - w_X) r_2$, $s = w_Y s_1 + (1 - w_Y) s_2$ |
 | `"post_stratification"` | `x`: joint distribution of (X, anchor) in population P; `y`: joint distribution of (Y, anchor) in population Q | The distributions of X and Y in the synthetic population $T = wP + (1 - w)Q$, assuming that the distribution of each form given the anchor score is the same in P and Q |
+| `"covariates"` | `x`: joint distribution of X and the index $l = 0, \dots, L - 1$ of the combination of covariate values in population P; `y`: the same for Y in population Q. No anchor test (Wiberg & Bränberg, 2015) | The distributions of X and Y in $T = wP + (1 - w)Q$, assuming that the distribution of each form given the covariates is the same in P and Q: $r_j = \sum_l [w + (1 - w)\, t_{Ql}/t_{Pl}]\, p_{jl}$ and $s_k = \sum_l [(1 - w) + w\, t_{Pl}/t_{Ql}]\, q_{kl}$, with $t_P$, $t_Q$ the distributions of the combinations. The index is a label; its order and spacing are not used |
 | `"chained"` | The same inputs | $e_Y(x) = G_Q^{-1}\bigl(H_Q(H_P^{-1}(F_P(x)))\bigr)$: X is equated to the anchor in P and the anchor to Y in Q, with four continuized distributions |
 
 **Bandwidth rules** (`bandwidth_method`). The last three are defined for the Gaussian kernel.
@@ -1000,11 +1005,11 @@ selected bandwidths are treated as fixed, whatever the rule.
 variance, a weight or a bandwidth is out of range, the options do not fit each other (a kernel
 other than Gaussian with a bandwidth rule other than the penalty, `linear=True` with explicit
 bandwidths or the uniform kernel, the rule of thumb in the counterbalanced design), or
-(post-stratification) an anchor score has probability zero in one population but not in the
-other.
+(post-stratification, covariates) an anchor score or a combination of covariates has probability
+zero in one population but not in the other.
 
-**Checked against**: R `kequate::kequate` in the designs `"EG"`, `"SG"`, `"CB"`, `"NEAT_PSE"` and
-`"NEAT_CE"`, with `kernel = "logistic"` and `"uniform"`, and with its double-smoothing,
+**Checked against**: R `kequate::kequate` in the designs `"EG"`, `"SG"`, `"CB"`, `"NEAT_PSE"`,
+`"NEAT_CE"` and `"NEC"` (covariates; `kequate` fixes $w = 1/2$ there), with `kernel = "logistic"` and `"uniform"`, and with its double-smoothing,
 cross-validation and rule-of-thumb bandwidths; `SNSequate::ker.eq` (equivalent groups); an
 independent R implementation with finite-difference standard errors.
 
@@ -1015,7 +1020,7 @@ A kernel equating function from form X to the scale of form Y, returned by
 
 | Attribute | Type | Description |
 |---|---|---|
-| `design` | str | `"equivalent_groups"`, `"single_group"`, `"counterbalanced"`, `"chained"` or `"post_stratification"` |
+| `design` | str | `"equivalent_groups"`, `"single_group"`, `"counterbalanced"`, `"chained"`, `"post_stratification"` or `"covariates"` |
 | `x`, `y` | `ScoreDistribution` | The score distributions that were continuized: the score probabilities $r$ and $s$ given by the design (margins, weighted margins, or the synthetic population; for chained equating, X in the population that took it and Y in the population that took it) |
 | `scores` | array | The possible scores of form X |
 | `equated` | array | Form-Y equivalents $e_Y(x_j)$ |
@@ -1028,7 +1033,7 @@ A kernel equating function from form X to the scale of form Y, returned by
 | `x_presmoothed`, `y_presmoothed` | bool | Whether the first and the second input came from a log-linear model (which determines the covariance used for the standard errors). Equal for a single group |
 | `anchor_distributions` | pair of `ScoreDistribution` / `None` | Chained equating: the anchor distributions in the populations that took X and Y |
 | `anchor_bandwidths` | `(float, float)` / `None` | Chained equating: the bandwidths of the two anchor distributions |
-| `synthetic_weight` | float / `None` | Post-stratification: weight of the population that took X in the synthetic population |
+| `synthetic_weight` | float / `None` | Post-stratification and covariates: weight of the population that took X in the synthetic population |
 | `counterbalance_weights` | `(float, float)` / `None` | Counterbalanced design: the weights of the first sample in $r$ and in $s$ |
 
 | Member | Returns | Description |
@@ -1195,5 +1200,7 @@ The installed version of flexpyequate, as a string (`flexpyequate.__version__`).
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
   design with nonnormally distributed data. *Journal of Educational Measurement, 49*, 190–213.

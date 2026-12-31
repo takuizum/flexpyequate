@@ -660,7 +660,7 @@ kernel.continuized.head()  # form, score, probability, cdf, density
 
 ### 他のデザイン
 
-`kernel_equate()` は 5 つのデザインを扱う。1 変量の入力が 2 つなら等価群、同時分布が 1 つなら単一群で
+`kernel_equate()` は 6 つのデザインを扱う。1 変量の入力が 2 つなら等価群、同時分布が 1 つなら単一群で
 ある。同時分布が 2 つのときは、デザインを指定しなければならない。
 
 | `design` | 入力 |
@@ -670,6 +670,7 @@ kernel.continuized.head()  # form, score, probability, cdf, density
 | `"counterbalanced"` | `x`: X を先に受けた標本での (X, Y) の同時分布、`y`: Y を先に受けた標本での同じもの |
 | `"chained"` | `x`: (X, アンカー) の同時分布、`y`: (Y, アンカー) の同時分布 |
 | `"post_stratification"` | `"chained"` と同じ入力 |
+| `"covariates"` | `x`: (X, 共変量の組み合わせの番号) の同時分布、`y`: Y についての同じもの。[下記](#アンカーテストの代わりに共変量を使う)を参照 |
 
 ```python
 single_kernel = fe.kernel_equate(xy_fit)  # 単一群
@@ -721,6 +722,91 @@ first_only = fe.kernel_equate(
     x_first_fit, y_first_fit, design="counterbalanced", counterbalance_weights=(1.0, 0.0)
 )
 ```
+
+### アンカーテストの代わりに共変量を使う
+
+能力の違う 2 つの群は、得点と関係のある共変量（成績、以前のテストの得点、教育の種類など）が両方の群で
+観測されていれば、アンカーテストがなくても等化できる。これが共変量つき非等価群デザインである
+（Wiberg & Bränberg, 2015）。共変量を与えたときの各版の分布が 2 つの母集団で同じである、と仮定する。
+事後層化の仮定で、アンカー得点の役割を共変量が担う。
+
+入力は、アンカーテストのデザインと同じく 2 つの同時分布である。ただし 2 番目の変数は**共変量の値の
+組み合わせの番号**とする。番号はラベルにすぎない。
+
+```python
+def simulate_covariates(mean_ability, n, school_shares):
+    """能力、成績（1〜4、順序つき）、学校の種類（0〜2、名義）。"""
+    ability = rng.normal(mean_ability, 1.0, n)
+    grade = np.clip(np.round(2.5 + 0.9 * ability + rng.normal(0.0, 0.8, n)), 1, 4).astype(int)
+    school = rng.choice(3, size=n, p=school_shares)
+    return ability, grade, school
+
+
+ability_p2, grade_p, school_p = simulate_covariates(0.0, 2000, [0.5, 0.3, 0.2])
+ability_q2, grade_q, school_q = simulate_covariates(0.3, 1800, [0.3, 0.3, 0.4])
+score_p = simulate_scores(ability_p2 + 0.2 * (school_p - 1), 40, 0.0)
+score_q = simulate_scores(ability_q2 + 0.2 * (school_q - 1), 40, -0.3)
+
+# 共変量の値の組み合わせごとに番号を 1 つ。2 つの標本で同じつけ方にする。
+combination_p = 3 * (grade_p - 1) + school_p
+combination_q = 3 * (grade_q - 1) + school_q
+xc = fe.BivariateScoreDistribution.from_scores(
+    score_p, combination_p, x_range=(0, 40), y_range=(0, 11)
+)
+yc = fe.BivariateScoreDistribution.from_scores(
+    score_q, combination_q, x_range=(0, 40), y_range=(0, 11)
+)
+```
+
+事前平滑化には、得点ではない 2 番目の変数のためのモデルが要る。`additional_terms=` は、同時分布の
+対数線形モデルに任意の項を足す。項ごとに、各セルでの項の値を並べた配列を与える。これを与えると 2 番目の
+次数を 0 にでき、番号のべきを入れずにすむ。ここでのモデルは、得点のべき 4 つ、成績のべき 2 つ、学校の
+種類の指示変数、得点と成績の積、得点と学校の種類の積からなる。
+
+```python
+# 組み合わせ 0〜11 の成績と学校の種類
+grade_of = np.repeat([1.0, 2.0, 3.0, 4.0], 3)
+school_of = np.tile([0, 1, 2], 4)
+
+
+def covariate_terms(scores):
+    """モデルの項。項ごとに、形 (得点, 組み合わせ) の配列を 1 つ。"""
+    score = scores[:, None] / scores.max()
+    ones = np.ones((scores.size, 1))
+    terms = {
+        "grade": ones * grade_of,
+        "grade^2": ones * grade_of**2,
+        "score:grade": score * grade_of,
+    }
+    for level in (1, 2):
+        indicator = (school_of == level).astype(float)
+        terms[f"school={level}"] = ones * indicator
+        terms[f"score:school={level}"] = score * indicator
+    return terms
+
+
+xc_fit = fe.presmooth(
+    xc, degree=(4, 0), cross_terms=(), additional_terms=covariate_terms(xc.x_scores)
+)
+yc_fit = fe.presmooth(
+    yc, degree=(4, 0), cross_terms=(), additional_terms=covariate_terms(yc.x_scores)
+)
+xc_fit.terms
+```
+
+```text
+('x^1', 'x^2', 'x^3', 'x^4', 'grade', 'grade^2', 'score:grade', 'school=1', 'score:school=1', 'school=2', 'score:school=2')
+```
+
+```python
+covariate_kernel = fe.kernel_equate(xc_fit, yc_fit, design="covariates")
+covariate_kernel.synthetic_weight  # X 版を受けた母集団の重み
+covariate_kernel.table.head(3)  # score、equated、see
+```
+
+ほかのデザインと同じ選択肢（カーネル、バンド幅、`linear=True`、`standard_error_of_difference()`）が
+使える。一方の母集団に現れる共変量の組み合わせは、もう一方にも現れなければならない。事前平滑化をすれば
+そうなる。共変量が多いと組み合わせごとの人数が少なくなるので、共変量を少なくするか、水準をまとめる。
 
 ## 10. 等化関数の評価
 
@@ -920,6 +1006,9 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
 - **等パーセンタイル等化の標準誤差。** `equate(..., standard_error="analytic")` は `equate` と同じ
   Lord (1982) の式である。`standard_error_of_difference()` は得点の確率についてのデルタ法を使い、
   値は少し小さくなる。
+- **共変量。** `kequate("NEC", ...)` には合成母集団の重みの引数がなく、$w = 1/2$ を使う。flexpyequate の
+  既定は事後層化と同じ $N_P / (N_P + N_Q)$ である。`synthetic_weight=0.5` を指定すると `kequate` を
+  再現する。
 
 ## 参考文献
 
@@ -951,3 +1040,5 @@ flexpyequate は R `equate`・`kequate`・`SNSequate` と照合しているが�
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.

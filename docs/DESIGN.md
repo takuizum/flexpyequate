@@ -2,7 +2,7 @@
 
 English | [日本語](DESIGN.ja.md)
 
-> Status: draft v0.10 (2026-12-30). Milestones E1–E7 are implemented and validated against R
+> Status: draft v0.11 (2026-12-31). Milestones E1–E7 are implemented and validated against R
 > (§7), and so are E8 (§4.10), E9 (§4.11) and E10 (§4.12); the analytic standard errors of E8 and
 > the analytic SEED of E10, for which R has no reference, are validated against theory (§7). Decisions are marked "Decision".
 
@@ -979,7 +979,7 @@ holds with the factor $(B - 1)/B$.
 **Decision**: `Bootstrap(rng=..., criterion=...)`; `criterion` is one value for every possible
 score of form X (the `equated` scores of another method, or the true function in a
 simulation). The result has `bootstrap_bias` and `bootstrap_rmse` next to `bootstrap_mean`.
-**Provisional (not confirmed by the owner)**: without a criterion the criterion is the function
+**Decision** (owner, 2026-12-31): without a criterion the criterion is the function
 estimated from the whole sample, so that `bootstrap_bias` is the bootstrap estimate of bias,
 $\bar e(x) - \hat e(x)$ (Efron & Tibshirani, 1993; text not consulted), and the two fields are
 always filled in. `equate` returns no bias without `crit`. `equate`'s summaries over the scores
@@ -1044,8 +1044,9 @@ $N = 2000$ per form, 20000 samples) the standard deviation of the equated scores
 the expression above (for example 0.0668 against 0.0668) and is smaller than Lord's formula
 (0.0723). The standard error of `equate(method="equipercentile", standard_error="analytic")`
 stays Lord's formula, which is also what R `equate` returns (§7, Q9); the SEED of equipercentile
-equating against the identity is therefore a little smaller than that standard error. Whether
-the standard error of equating should change is a decision for the owner.
+equating against the identity is therefore a little smaller than that standard error.
+**Decision** (owner, 2026-12-31): the standard error of equating stays Lord's formula for now;
+whether it changes to the delta method is decided in issue #15.
 
 **Decision**: `standard_error_of_difference(x, y, methods=(m1, m2), standard_error="analytic" |
 "analytic_normal" | Bootstrap(...))` takes the data and the two methods and returns the table
@@ -1076,8 +1077,8 @@ and for two subpopulations $\sqrt{w_1 w_2}\,\bigl|(\mu_{YP_1} - \mu_{YP_2})/\sig
 
 **Decision**: `population_invariance(total, subgroups, weights=None, ddof=0)`: `total` and
 `subgroups` are results of `equate()` or `kernel_equate()` with the same possible scores of
-form X; $E_P$ uses `total.x` and $\sigma_{YP}$ is `total.y.sd(ddof=ddof)`. **Provisional (not
-confirmed by the owner)**: the default weights are proportional to the numbers of examinees of
+form X; $E_P$ uses `total.x` and $\sigma_{YP}$ is `total.y.sd(ddof=ddof)`. **Decision** (owner,
+2026-12-31): the default weights are proportional to the numbers of examinees of
 form X in the subgroups (Dorans & Holland define $w_j$ as the proportion of $P$ in $P_j$).
 Only equivalent groups and a single group, where `x` and `y` of the result are the
 distributions in $P$. For an anchor test the choice of the population and of $\sigma_{YP}$ is
@@ -1109,6 +1110,100 @@ Not covered: the symmetric average of Holland & Strawderman (2011). Albano (2016
 gives only the weights for linear functions, $W_h \propto w_h (1 + a_h^p)^{-1/p}$, and refers
 to the chapter for the meaning of $p$; the chapter was not available. Standard errors of
 composites. Bootstrap of a chain or an average.
+
+### 4.13 Kernel equating with covariates (E11)
+
+Sources. Wiberg & Bränberg (2015), read as the full text at PubMed Central (PMC5978600; the
+equation numbers below count the display equations of that version, which has no page numbers).
+Andersson, Bränberg & Wiberg (2013), read as the published PDF. Bränberg & Wiberg (2011) was not
+obtained and is not used.
+
+**Design** (Wiberg & Bränberg, 2015). Form X is observed in a sample from population $P$ and
+form Y in a sample from $Q$; there is no anchor test. For every examinee a vector of $D$
+discrete covariates is observed; $v_l$, $l = 1, \dots, L$, are all combinations of their values.
+With $p_{jl} = P(X = x_j, V = v_l \mid P)$ and $q_{kl} = P(Y = y_k, V = v_l \mid Q)$, the two
+tables of counts are independent multinomial samples. The target population is
+$T = wP + (1 - w)Q$ and (eqs. 2–3)
+
+$$
+r_j = w\, r_{Pj} + (1 - w)\, r_{Qj}, \qquad s_k = w\, s_{Pk} + (1 - w)\, s_{Qk} .
+$$
+
+$r_{Pj} = \sum_l p_{jl}$ and $s_{Qk} = \sum_l q_{kl}$ are observed (eq. 4). Assuming that the
+conditional distribution of X given $V$, and of Y given $V$, is the same in both populations
+(the assumption of post-stratification equating with the covariates in place of the anchor
+score), eq. 5 is
+
+$$
+r_{Qj} = \sum_l \frac{p_{jl}}{t_{Pl}}\, t_{Ql}, \qquad
+s_{Pk} = \sum_l \frac{q_{kl}}{t_{Ql}}\, t_{Pl}, \qquad
+t_{Pl} = \sum_j p_{jl}, \quad t_{Ql} = \sum_k q_{kl},
+$$
+
+so that the design function (eq. 13) is that of post-stratification (§4.5) with the covariate
+combinations as columns:
+
+$$
+r = \sum_l \Bigl[w + (1 - w)\frac{t_{Ql}}{t_{Pl}}\Bigr] p_l, \qquad
+s = \sum_l \Bigl[(1 - w) + w\frac{t_{Pl}}{t_{Ql}}\Bigr] q_l .
+$$
+
+Continuization, bandwidths, the equating function and the standard error
+$\lVert J_{e_Y} J_{DF} C \rVert$ (eqs. 6–11, 14–16) are those of §4.5. The paper writes the
+Jacobian of the design function in block form only; its entries are the derivatives of the
+display above, which §4.5 already gives. The paper uses the Gaussian kernel; Andersson et al.
+(2013, section 4.3) run the design with the logistic and the uniform kernel as well, and the
+derivation does not depend on the kernel.
+
+**Presmoothing** (eq. 1): $\log p_{jl} = \alpha_P + u_{Pjl}^\top \beta_P$ with known vectors
+$u_{Pjl}$, fitted by maximum likelihood; likewise for $Q$. The examples of both papers use powers
+of the score, powers of an ordered covariate, indicator (factor) terms of a nominal covariate,
+and products of these. The polynomial model of `presmooth()` covers the first two only.
+
+**Decision** (owner, 2026-12-31): the input of the design is the same as for the anchor-test
+designs, two joint
+distributions (or their log-linear fits) whose second variable is the **index of the covariate
+combination**, $0, \dots, L - 1$, the same coding in both samples. The index is a label: its
+order and spacing have no meaning, and nothing in the design uses them.
+`kernel_equate(x, y, design="covariates", synthetic_weight=w)` computes the display above;
+`KernelEquatingResult.design` is `"covariates"`, and `anchor_distributions` is `None`. The
+computation is the one of `"post_stratification"`; the name states what the second variable is.
+All kernels, bandwidth rules and `linear=True` apply as in §4.5 and §4.9. A helper that numbers
+the combinations is not added; it is considered together with input per examinee.
+
+**Decision** (owner, 2026-12-31): the default is $w = N_P / (N_P + N_Q)$, as for
+post-stratification. `kequate("NEC")` has no weight argument and uses $w = 1/2$ (§7, known differences);
+`synthetic_weight=0.5` gives its values.
+
+**Decision**: `presmooth()` of a joint distribution takes `additional_terms`, a mapping from a
+name to an array of shape `(n_x_scores, n_y_scores)` with the value of the term in every cell.
+The columns are appended to the design matrix as given (not rescaled). With them the second
+element of `degree` may be 0 (no powers of the second variable, which for a covariate index
+would be meaningless), and `cross_terms` may be empty. Factor terms and their products with
+powers of the score are built by the caller. The design matrix with the intercept must have full
+column rank, else `SpecificationError` (the parameters would not be identified); a name that
+repeats one of the polynomial terms is refused.
+
+**Condition**: every covariate combination with positive probability in one population needs
+positive probability in the other (the display divides by $t_{Pl}$ and $t_{Ql}$); otherwise
+`SpecificationError`, as for post-stratification. The papers give no rule for such cells;
+presmoothing makes all fitted probabilities positive. A combination that was observed in
+neither sample is left out.
+
+**Decision** (owner, 2026-12-31): the design names of `kernel_equate()` are not unified with
+those of `equate()` in E11 (§5.1, §8). Renaming them would break the public API, and
+`"chained"`, `"post_stratification"` and `"covariates"` name a design together with a method,
+which the names of `equate()` do not. If the names are unified, it is done in a separate change
+with a deprecation period; it is not urgent.
+
+Not covered. The Epanechnikov kernel and adaptive kernels (§8), which are added once the
+original sources are available (owner, 2026-12-31): the formulas are in the online
+appendix of Cid & von Davier (2015) and in González & von Davier (2017), neither of which could
+be obtained; the main text of Cid & von Davier (read at PubMed Central, PMC5978534) describes
+both in words only and applies them as density estimators with Silverman's bandwidth, not as a
+continuization with $a_X$. Chained equating with covariates and the combination of an anchor
+test with covariates (mentioned by Wiberg & Bränberg as further work). Covariates in the
+traditional methods of `equate()`. Raw data per examinee as input.
 
 ## 5. Public API sketch
 
@@ -1250,6 +1345,9 @@ fe.equate(x, y, method="circle_arc", standard_error=fe.Bootstrap(rng=1))
   `standard_error_of_difference(x, y, methods=(m1, m2), standard_error=...)`;
   `population_invariance(total, subgroups, weights=None)`; `average_equatings(functions,
   weights=None)` and `compose_equatings(links)`.
+- Covariates (§4.13): `kernel_equate(x, y, design="covariates", synthetic_weight=w)` with joint
+  distributions of the score and the index of the covariate combination;
+  `presmooth(joint, degree=(6, 0), cross_terms=(), additional_terms={name: array})`.
 
 ### 5.1 Method and standard-error objects for E1–E7 (0.2.0)
 
@@ -1400,6 +1498,7 @@ Rscript validation/r/equate_e7_kernel_reference.R           # reads the E3 and E
 Rscript validation/r/equate_e8_reference.R                  # ~1 min (equate::bootstrap)
 Rscript validation/r/equate_e9_reference.R
 Rscript validation/r/equate_e10_reference.R                 # ~2 min (equate::bootstrap)
+Rscript validation/r/equate_e11_reference.R                 # ~1.5 min
 ```
 
 The two E7 generators read their data from the committed E1, E3, E4 and E6 reference files, so
@@ -1439,9 +1538,11 @@ those must be generated first.
 | Q23 | Weighted averages: three methods with unequal weights (EG), Tucker with chained equipercentile (`KBneat`); at the possible scores and at scores in between | `equate::composite(list, wc = )`; `equate(scores, y = composite)` | R | E10 |
 | Q24 | Chains through a third form (three simulated forms of different length): linear with linear, equipercentile with equipercentile, linear with equipercentile, and a chain of three links | `equate(equate(x, y)$concordance$yx, y = equate(y, z))` | R | E10 |
 | Q25 | Population invariance: RMSD and REMSD for two and three subgroups, mean, linear and equipercentile equating (simulated, EG), default and given weights | The formulas of §4.12 written out in R on the equatings of `equate` | R | E10 |
+| Q26 | Kernel equating with covariates: two covariates (one ordered, one nominal; 12 combinations), log-linear models with factor terms and interactions; fitted probabilities, $r$ and $s$, equated scores, SEE, linear function and SEED, PRE, penalty bandwidths; three weights, Gaussian, logistic and uniform kernels (simulated) | `glm` (Poisson); `kequate("NEC", ...)`; the design function and a numerical delta method written out in R |
 | T6 | Analytic SEED of the traditional methods: all pairs of moment methods in EG, SG and with an anchor test, distribution-free and normal-theory; equipercentile against identity, mean, linear and circle arc (EG) | No R reference. $\mathrm{SEED}(m, m) = 0$; $\mathrm{SEED}(m, \text{identity}) = \mathrm{SE}(m)$ for the moment methods; closed form for linear against mean equating; the moment and the cell version agree; the closed form of the variance of equipercentile equating of §4.12; the delta method written out with numerical derivatives over all cell probabilities; simulation from known populations; the bootstrap SEED | Theory | E10 |
 | T7 | Population invariance: the parallel-linear case | Closed forms of Dorans & Holland (2000, theorem 2) for several and for two subpopulations; zero when the subgroup functions equal the total one; a hand-computed example | Theory | E10 |
 | T8 | Averages and chains | Slope and intercept of averages and chains of linear functions; the average with the identity equals `identity_weight`; a chain with the identity; `transform()` between possible scores | Theory | E10 |
+| T9 | Kernel equating with covariates | The same numbers as `"post_stratification"` on the same tables; covariates independent of the score give the observed margins for every $w$; $w = 1$ and $w = 0$ by hand; SEE without presmoothing against a numerical delta method on the cells; `additional_terms` that repeat the polynomial columns reproduce the polynomial fit; a model with an indicator for every covariate combination reproduces the observed covariate margin |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -1582,6 +1683,19 @@ Measured in E10 (largest over all cases):
 Tolerances of the E10 tests: 1e-11 for the summaries of R's replications; for the bootstrap
 comparisons the ratios of Q10 (12 %, mean 6 %) and, for the bias, five Monte Carlo standard
 errors; 5e-7 for averages and chains; 5e-8 for RMSD and REMSD.
+
+Measured in E11 (largest over all cases; one data set with 12 combinations of two covariates):
+
+| Quantity | Reference | Measured |
+|---|---|---|
+| Fitted cell probabilities of the models with factor terms and interactions (relative); $G^2$ (relative) | `glm` (`epsilon = 1e-13`) | 1.2e-13; 1.6e-15 |
+| $r$, $s$ (relative) | design function written out in R; `kequate("NEC")` at $w = 1/2$ | 7.9e-14 |
+| Equated scores; SEE (relative): four weights, three kernels, without presmoothing | independent implementation in R (finite-difference SEE) | 9.1e-14; 7.3e-10 |
+| Equated scores; SEE (relative): Gaussian, logistic and uniform kernels at $w = 1/2$ | `kequate("NEC")`, sample sizes times 1e8 | 2.3e-7; 3.7e-8 |
+| Linear function; its SEE and the SEED (relative); PRE; penalty bandwidths | `kequate("NEC")`, sample sizes times 1e8 | 1.6e-7; 2.4e-8; 2.1e-6; 1.5e-8 |
+| Equated scores; SEE (relative) | ordinary `kequate("NEC")` call ($N / (N - 1)$ factor) | 9.9e-6; 1.3e-5 |
+
+Tolerances of the E11 tests: those of Q8.
 
 **Bootstrap agreement with R is statistical, not numerical.** R's and NumPy's random number
 generators differ, so the two bootstrap standard errors are two Monte Carlo estimates of the
@@ -1753,10 +1867,14 @@ from the same seed, for EG, SG and the anchor-test design, and (c) against
   in the term of form X, where the delta method on the score probabilities (Moses & Zhang, 2011),
   which the SEED uses, has $F(x_{j^*-1}) + r_{j^*}/4 - p^2$ (§4.12). In a simulation the
   latter agrees with the standard deviation of the equated scores.
+- **`kequate("NEC", ...)`** has no weight for the synthetic population; its score probabilities
+  are those of $w = 1/2$ (found by solving the design function for $w$). flexpyequate's default
+  is $w = N_P / (N_P + N_Q)$, as for post-stratification; pass `synthetic_weight=0.5` to
+  reproduce `kequate`.
 
 ## 8. Planned milestones (E9–E13)
 
-E9 (§4.11) and E10 (§4.12) are implemented; the others are not. Each milestone gets its own section in §4 (formulas, sources, decisions) before
+E9 (§4.11) and E10 (§4.12) are implemented, and of E11 the design with covariates (§4.13); the two kernels of E11 are not (the sources could not be obtained, §4.13), nor are E12 and E13. Each milestone gets its own section in §4 (formulas, sources, decisions) before
 any code (§1). The column "Reference" is the result of a survey of the installed packages
 (R 4.6.2, `equate` 2.0.9, `kequate` 1.6.4, `SNSequate` 1.3-5); the survey of E9–E13 was cut
 short, and "not checked" means exactly that.
@@ -1874,3 +1992,20 @@ References.
   45*(6), 639–666. https://doi.org/10.3102/1076998620907381
   (The three articles of E13, §8: bibliographic data checked by the owner against Paperpile and
   Crossref, 2026-12-30; the texts were not consulted yet.)
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
+  doi:10.1177/0146621614567939 (read as the PubMed Central full text, PMC5978600; equation
+  numbers count its display equations. Checked at Crossref, 2026-12-31)
+- Cid, J. A., & von Davier, A. A. (2015). Examining potential boundary bias effects in kernel
+  smoothing on equating: An introduction for the adaptive and Epanechnikov kernels. *Applied
+  Psychological Measurement, 39*(3), 208–222. doi:10.1177/0146621614555901 (main text read at
+  PubMed Central, PMC5978534; the online appendices with the formulas were not obtained.
+  Checked at Crossref, 2026-12-31)
+- González, J., & von Davier, A. A. (2017). An illustration of the Epanechnikov and adaptive
+  continuization methods in kernel equating. In L. A. van der Ark, M. Wiberg, S. A. Culpepper,
+  J. A. Douglas, & W.-C. Wang (Eds.), *Quantitative psychology* (pp. 253–262). Springer.
+  doi:10.1007/978-3-319-56294-0_23 (not obtained. Checked at Crossref, which has no editors;
+  the editors are from the reference list of Wallin et al., 2021. 2026-12-31)
+- Bränberg, K., & Wiberg, M. (2011). Observed score linear equating with covariates. *Journal
+  of Educational Measurement, 48*(4), 419–440. doi:10.1111/j.1745-3984.2011.00153.x (not
+  obtained, not used. Checked at Crossref, 2026-12-31)

@@ -731,7 +731,7 @@ $$
 
 ```text
 presmooth(distribution, *, degree=None, cross_terms=((1, 1),), indicators=(),
-          max_iterations=100, tolerance=1e-12) -> LoglinearResult
+          additional_terms=None, max_iterations=100, tolerance=1e-12) -> LoglinearResult
 ```
 
 多項式対数線形モデル（Holland & Thayer, 2000）で得点分布を事前平滑化する。最尤法（ニュートン法）で
@@ -758,6 +758,7 @@ $$
 | `degree` | int / `(int, int)`、省略可 | 1 つの得点では多項式の次数 $C$（既定 6）、同時分布では $(C_X, C_Y)$（既定 `(6, 6)`）。R `equate` の `degrees`、`glm` の式の多項式の次数にあたる |
 | `cross_terms` | `(int, int)` の列、既定 `((1, 1),)` | 同時分布のみ: 交差項 $x^a y^b$ のべき $(a, b)$。空の列にすると 2 つの得点が独立なモデルになる |
 | `indicators` | 得点、または得点の列の列、既定 `()` | 1 つの得点のみ: 多項式では追えない得点の集合 $S$（0 点や 5 の倍数など）への指示変数の項 $\beta_S\, 1\{x_j \in S\}$。要素 1 つが項 1 つで、得点 1 つか、項を共有する複数の得点を書く。例: `[0, (5, 10, 15)]`。$S$ での当てはめた度数の合計は観測度数の合計に等しくなり、得点 1 つの項では当てはめた度数が観測度数に等しくなる |
+| `additional_terms` | str から配列への対応、省略可 | 同時分布のみ: モデルに足す項 $\gamma_t\, u_{t,jk}$（Wiberg & Bränberg, 2015）。キーは項の名前、値は各セルでの項の値を並べた形 `(n_x_scores, n_y_scores)` の配列で、そのまま使う。2 番目の変数が得点でないとき（共変量の組み合わせの番号など）のためのもの: 共変量の水準の指示変数、順序のある共変量のべき、得点のべきとの積。当てはめた分布は、観測された合計 $\sum_{jk} u_{t,jk}\, n_{jk}$ を保つ。これを与えると `degree` の 2 番目を 0 にできる（2 番目の変数のべきを入れない） |
 | `max_iterations` | int、既定 `100` | ニュートン法の最大反復回数 |
 | `tolerance` | float、既定 `1e-12` | スコア方程式の収束判定の許容誤差（直交化した項の、観測モーメントと当てはめたモーメントの差。割合で測る） |
 
@@ -766,12 +767,15 @@ $$
 **例外**: `SpecificationError`。次数が正の整数でない、とりうる得点の数に対して高すぎる（1 つの得点では
 `n_scores - 2` 個の項まで）、交差項が正しくない、モデルのパラメータ数がセルの数に達する、指示変数の項が
 正しくない場合: とりうる得点でない得点、2 つの項に入っている得点、受検者が 1 人もいない集合（項を推定
-できない）、1 次従属な項、同時分布への指示変数の項。
+できない）、1 次従属な項、同時分布への指示変数の項。追加の項が正しくない場合: 名前から表と同じ形の配列への
+対応でない、有限でない値、多項式の項と同じ名前、受検者が観測されたセルですべて 0 の項、1 つの得点への
+追加の項。
 
 **警告**: `ConvergenceWarning`。ニュートン法が `max_iterations` 回で収束しないとき。
 
 **照合先**: R `stats::glm(family = poisson)`、`equate::presmoothing(smoothmethod = "loglinear")`。
-指示変数の列（`scorefun`）をつけた場合も照合している。
+指示変数の列（`scorefun`）をつけた場合も照合している。追加の項は、因子の項と交互作用を含む `glm` と
+照合している。
 
 ### `LoglinearResult`
 
@@ -910,12 +914,12 @@ $$
 |---|---|---|
 | `x` | `ScoreDistribution` / `BivariateScoreDistribution` / `LoglinearResult` | デザインの 1 つめの入力（後述）。事前平滑化した分布を等化するには [`presmooth`](#presmooth) の結果を渡す。分布をそのまま渡すと、観測された分布として扱う |
 | `y` | 同上、省略可 | デザインの 2 つめの入力。単一群では省略する |
-| `design` | str、省略可 | `"equivalent_groups"` と `"single_group"` は入力から決まる。同時分布が 2 つのときは必須: `"counterbalanced"`、`"chained"`、`"post_stratification"` |
+| `design` | str、省略可 | `"equivalent_groups"` と `"single_group"` は入力から決まる。同時分布が 2 つのときは必須: `"counterbalanced"`、`"chained"`、`"post_stratification"`、`"covariates"` |
 | `bandwidth_x`、`bandwidth_y` | float、省略可 | バンド幅 $h_X$ と $h_Y$。既定ではそれぞれ `bandwidth_method` で選ぶ |
 | `anchor_bandwidths` | `(float または None, float または None)`、省略可 | 連鎖等化: X を受けた母集団と Y を受けた母集団でのアンカーのバンド幅。`None` の要素は `bandwidth_method` で選ぶ |
 | `penalty_weight` | float、既定 `1.0` | バンド幅選択のペナルティ第 2 項の重み $K$（[`penalty_bandwidth`](#penalty_bandwidth) を参照） |
 | `linear` | bool、既定 `False` | 標準偏差の 1000 倍のバンド幅を使う。そのデザインの線形等化関数（とその標準誤差）が得られる。バンド幅の指定や一様カーネルとは併用できない |
-| `synthetic_weight` | float、省略可 | 事後層化: X を受けた母集団の重み $w$（0 以上 1 以下）。既定は $N_P / (N_P + N_Q)$ |
+| `synthetic_weight` | float、省略可 | 事後層化と共変量: X を受けた母集団の重み $w$（0 以上 1 以下）。既定は $N_P / (N_P + N_Q)$ |
 | `counterbalance_weights` | `(float, float)`、既定 `(0.5, 0.5)` | カウンターバランスデザイン: $(w_X, w_Y)$。X を先に受けた標本の、$r$ と $s$ での重み |
 | `kernel` | `"gaussian"` / `"logistic"` / `"uniform"`、既定 `"gaussian"` | カーネル。標準正規分布（$\sigma_V^2 = 1$）、標準ロジスティック分布（$\pi^2/3$）、$(-1/2, 1/2)$ 上の一様分布（$1/12$）。一様カーネルでは、連続化した密度が台の外で 0 になり、バンド幅が得点の刻み幅より小さいときはとりうる得点の間でも 0 になる。等化後の得点で Y の密度が 0 のところでは `see` は `nan` |
 | `bandwidth_method` | `"penalty"` / `"rule_of_thumb"` / `"double_smoothing"` / `"cross_validation"`、既定 `"penalty"` | 指定しなかったバンド幅の選び方（後述） |
@@ -929,6 +933,7 @@ $$
 | `"single_group"` | `x`: 1 つの標本での (X, Y) の同時分布 | その 2 つの周辺分布 |
 | `"counterbalanced"` | `x`、`y`: X を先に受けた標本と Y を先に受けた標本での (X, Y) の同時分布。周辺分布を $r_1, s_1$ と $r_2, s_2$ とする | $r = w_X r_1 + (1 - w_X) r_2$、$s = w_Y s_1 + (1 - w_Y) s_2$ |
 | `"post_stratification"` | `x`: 母集団 P での (X, アンカー) の同時分布、`y`: 母集団 Q での (Y, アンカー) の同時分布 | 合成母集団 $T = wP + (1 - w)Q$ での X と Y の分布。アンカー得点を与えたときの各版の得点分布が P と Q で同じと仮定する |
+| `"covariates"` | `x`: 母集団 P での、X と共変量の値の組み合わせの番号 $l = 0, \dots, L - 1$ の同時分布、`y`: 母集団 Q での Y についての同じもの。アンカーテストはない（Wiberg & Bränberg, 2015） | $T = wP + (1 - w)Q$ での X と Y の分布。共変量を与えたときの各版の分布が P と Q で同じと仮定する: $r_j = \sum_l [w + (1 - w)\, t_{Ql}/t_{Pl}]\, p_{jl}$、$s_k = \sum_l [(1 - w) + w\, t_{Pl}/t_{Ql}]\, q_{kl}$。$t_P$、$t_Q$ は組み合わせの分布。番号はラベルで、順序と間隔は使わない |
 | `"chained"` | 同じ入力 | $e_Y(x) = G_Q^{-1}\bigl(H_Q(H_P^{-1}(F_P(x)))\bigr)$。P で X をアンカーに、Q でアンカーを Y に等化する。4 つの分布を連続化する |
 
 **バンド幅の選び方**（`bandwidth_method`）。後の 3 つはガウスカーネルで定義されている。
@@ -948,10 +953,11 @@ $$
 
 **例外**: `SpecificationError`。入力がデザインに合わない、分布に分散がない、重みやバンド幅が範囲外、
 選択肢どうしが合わない（ガウス以外のカーネルとペナルティ以外のバンド幅の選び方、`linear=True` と
-バンド幅の指定または一様カーネル、カウンターバランスデザインでの `"rule_of_thumb"`）、（事後層化で）
-アンカー得点の確率が一方の母集団でだけ 0 の場合。
+バンド幅の指定または一様カーネル、カウンターバランスデザインでの `"rule_of_thumb"`）、（事後層化と共変量で）
+アンカー得点または共変量の組み合わせの確率が一方の母集団でだけ 0 の場合。
 
-**照合先**: R `kequate::kequate` のデザイン `"EG"`、`"SG"`、`"CB"`、`"NEAT_PSE"`、`"NEAT_CE"`。
+**照合先**: R `kequate::kequate` のデザイン `"EG"`、`"SG"`、`"CB"`、`"NEAT_PSE"`、`"NEAT_CE"`、`"NEC"`
+（共変量。`kequate` はここで $w = 1/2$ に固定している）。
 `kernel = "logistic"` と `"uniform"`、二重平滑化・交差検証・経験則のバンド幅も照合している。
 `SNSequate::ker.eq`（等価群）。有限差分による標準誤差を持つ独立した R 実装。
 
@@ -961,7 +967,7 @@ X 版から Y 版の尺度へのカーネル等化関数。[`kernel_equate`](#ke
 
 | 属性 | 型 | 説明 |
 |---|---|---|
-| `design` | str | `"equivalent_groups"`、`"single_group"`、`"counterbalanced"`、`"chained"`、`"post_stratification"` のいずれか |
+| `design` | str | `"equivalent_groups"`、`"single_group"`、`"counterbalanced"`、`"chained"`、`"post_stratification"`、`"covariates"` のいずれか |
 | `x`、`y` | `ScoreDistribution` | 連続化した得点分布。デザインで決まる得点の確率 $r$ と $s$（周辺分布、重みつきの周辺分布、または合成母集団。連鎖等化では、X を受けた母集団での X と、Y を受けた母集団での Y） |
 | `scores` | 配列 | X 版のとりうる得点 |
 | `equated` | 配列 | Y 版での対応値 $e_Y(x_j)$ |
@@ -974,7 +980,7 @@ X 版から Y 版の尺度へのカーネル等化関数。[`kernel_equate`](#ke
 | `x_presmoothed`、`y_presmoothed` | bool | 1 つめと 2 つめの入力が対数線形モデルから来たか（標準誤差に使う共分散が決まる）。単一群では等しい |
 | `anchor_distributions` | `ScoreDistribution` の組 / `None` | 連鎖等化: X を受けた母集団と Y を受けた母集団でのアンカーの分布 |
 | `anchor_bandwidths` | `(float, float)` / `None` | 連鎖等化: 2 つのアンカー分布のバンド幅 |
-| `synthetic_weight` | float / `None` | 事後層化: 合成母集団での、X を受けた母集団の重み |
+| `synthetic_weight` | float / `None` | 事後層化と共変量: 合成母集団での、X を受けた母集団の重み |
 | `counterbalance_weights` | `(float, float)` / `None` | カウンターバランスデザイン: 1 つめの標本の、$r$ と $s$ での重み |
 
 | メンバー | 戻り値 | 説明 |
@@ -1132,5 +1138,7 @@ flexpyequate が出すすべての警告の基底クラス（`UserWarning`）。
   779–803.
 - von Davier, A. A., Holland, P. W., & Thayer, D. T. (2004). *The kernel method of test equating*.
   Springer.
+- Wiberg, M., & Bränberg, K. (2015). Kernel equating under the non-equivalent groups with
+  covariates design. *Applied Psychological Measurement, 39*(5), 349–361.
 - Zu, J., & Yuan, K.-H. (2012). Standard error of linear observed-score equating for the NEAT
   design with nonnormally distributed data. *Journal of Educational Measurement, 49*, 190–213.
