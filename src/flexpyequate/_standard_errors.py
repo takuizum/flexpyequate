@@ -24,7 +24,7 @@ from typing import Literal
 import numpy as np
 
 from flexpyequate._neat import Anchor, GroupMoments
-from flexpyequate.distributions import FloatArray, percentile_rank_proportion
+from flexpyequate.distributions import FloatArray, _percentile_rank_proportion
 
 # Position of each moment of one sample in its moment vector.
 MEAN_FIRST, MEAN_SECOND, VAR_FIRST, COVARIANCE, VAR_SECOND = range(5)
@@ -644,7 +644,7 @@ def lord_equipercentile_se(
     expression). The standard error is 0 where :math:`p` is 0 or 1.
     """
     increment = float(y_scores[1] - y_scores[0])
-    rank = percentile_rank_proportion(x_scores, x_cumulative, x_scores)
+    rank = _percentile_rank_proportion(x_scores, x_cumulative, x_scores)
     extended = np.concatenate(([0.0], y_cumulative))
     first_above = np.searchsorted(y_cumulative, rank, side="right")
     inside = (rank > 0) & (first_above < y_scores.size)

@@ -53,8 +53,8 @@ from flexpyequate.distributions import (
     FloatArray,
     ScoreDistribution,
     _freeze,
-    percentile_from_proportion,
-    percentile_rank_proportion,
+    _percentile_from_proportion,
+    _percentile_rank_proportion,
 )
 from flexpyequate.errors import ScoreDistributionError, SparseDataWarning, SpecificationError
 from flexpyequate.methods import (
@@ -383,8 +383,8 @@ def _equipercentile(x: ScoreDistribution, y: ScoreDistribution, values: FloatArr
 
     Kolen & Brennan (2014), ch. 2.
     """
-    rank = percentile_rank_proportion(x.scores, x.cumulative, values)
-    return percentile_from_proportion(y.scores, y.cumulative, rank)
+    rank = _percentile_rank_proportion(x.scores, x.cumulative, values)
+    return _percentile_from_proportion(y.scores, y.cumulative, rank)
 
 
 def _chained_equipercentile(
@@ -1501,7 +1501,7 @@ def _cell_gradient(
     if method != "equipercentile" or point.identity_weight is not None:
         return None
     increment = float(y.scores[1] - y.scores[0])
-    rank = percentile_rank_proportion(x.scores, x.cumulative, x.scores)
+    rank = _percentile_rank_proportion(x.scores, x.cumulative, x.scores)
     extended = np.concatenate(([0.0], y.cumulative))
     first_above = np.searchsorted(y.cumulative, rank, side="right")
     inside = (rank > 0) & (first_above < y.scores.size)
