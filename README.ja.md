@@ -5,7 +5,7 @@
 テスト得点分布の等化を行う Python ライブラリです。2 つのテスト版の得点分布から、X 版の得点を Y 版の
 尺度に対応づける関数を求めます。
 
-- **R と数値照合済み**: すべての手法を R `equate`・`kequate`・`SNSequate`、および公刊された式の独立実装と
+- **R と数値照合済み**: すべての手法を R `equate`・`kequate`・`SNSequate`・`betafunctions`、および公刊された式の独立実装と
   数値で比較しています。R にない少数の機能は、理論値とシミュレーションのデータで確かめています。
 - **軽量**: 依存は NumPy・SciPy・pandas のみです。
 - **範囲**: 得点分布にもとづく観測得点等化。項目パラメータを使う等化（IRT 真値等化・観測得点等化、
@@ -28,6 +28,7 @@
 | アンカーテストを使う線形等化 | `equate(xa, ya, method=...)`。`"tucker"`、`"levine_observed"`、`"levine_true"`（内部・外部アンカー）、`"braun_holland"`、`"chained_linear"`。合成母集団の重みを指定可能 | R `equate`、教科書の式の独立 R 実装 |
 | アンカーテストを使う等パーセンタイル等化 | `equate(xa, ya, method="frequency_estimation")`（事後層化。合成母集団の重みを指定可能）と `method="chained_equipercentile"`。事前平滑化した同時分布も渡せる | R `equate`、教科書の式の独立 R 実装 |
 | 対数線形モデルによる事前平滑化 | `presmooth()`: 1 つの得点、または 2 つの得点の同時分布（交差項つき）に対する多項式対数線形モデル。特定の得点への指示変数の項。尤度比・Pearson・Freeman–Tukey のカイ二乗、AIC、BIC、CAIC、Freeman–Tukey 残差。`compare_presmoothing()` と `select_presmoothing()` で、当てはめたモデルを比べ、AIC・BIC・CAIC・尤度比検定で 1 つを選ぶ。同時分布の `conditional_moments()` で 2 変量モデルを確かめる | R `glm`、`equate`、`kequate` |
+| 強真値モデルによる事前平滑化 | `presmooth_beta_binomial()`: 正答数得点に対する 4 母数ベータ二項モデル。モーメント法で推定（Hanson, 1991）。4 つのモーメントから有効な解が得られないときは 3 つのモーメントを合わせる。Lord の k は直接、または信頼性から指定 | R `betafunctions`、`SNSequate`、理論値 |
 | カーネル等化 | `kernel_equate()`。等価群、単一群、カウンターバランス、アンカーテストつきデザイン（連鎖・事後層化）。ガウスカーネル、von Davier, Holland & Thayer (2004) のペナルティによるバンド幅選択または指定、等化の標準誤差（事前平滑化あり・なし）、線形版、2 つの等化関数の差の標準誤差（`standard_error_of_difference()`）、相対誤差（PRE） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 他のカーネルとバンド幅の選び方 | すべてのデザインで `kernel_equate(..., kernel="logistic")` と `kernel="uniform"`（Lee & von Davier, 2011）、標準誤差つき。ガウスカーネルでは `bandwidth_method="rule_of_thumb"`、`"double_smoothing"`、`"cross_validation"`（`kequate` の 1 個抜き基準） | R `kequate`、`SNSequate`、独立 R 実装 |
 | 共変量つきのカーネル等化 | `kernel_equate(xc, yc, design="covariates")`: アンカーテストのない非等価群で、代わりに共変量の組み合わせを使う（Wiberg & Bränberg, 2015）。標準誤差つき、すべてのカーネルで使える。`presmooth(..., additional_terms=...)`: 共変量の水準の指示変数や交互作用を含む対数線形モデル | R `kequate`（`"NEC"`）、`glm`。有限差分による標準誤差を持つ独立した R 実装 |
@@ -175,6 +176,12 @@ fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])
 
 fe.equate(smooth_x.distribution, smooth_y.distribution, method="equipercentile")
 
+# 4 母数ベータ二項モデル（正答数得点 0..K）
+beta_x = fe.presmooth_beta_binomial(x)  # lord_k=...、reliability=... も指定できる
+beta_y = fe.presmooth_beta_binomial(y)
+beta_x.alpha, beta_x.beta, beta_x.lower, beta_x.upper, beta_x.n_moments_fitted
+fe.equate(beta_x.distribution, beta_y.distribution, method="equipercentile")
+
 kernel = fe.kernel_equate(smooth_x, smooth_y)  # ガウスカーネル、ペナルティによるバンド幅
 kernel.table  # score, equated, see（等化の標準誤差）
 kernel.bandwidth_x, kernel.bandwidth_y
@@ -244,6 +251,10 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
 - 共変量つきのデザインで、R `kequate`（`"NEC"`）には合成母集団の重みの引数がなく、w = 1/2 を使います。
   flexpyequate の既定は事後層化と同じ N₁ / (N₁ + N₂) です（`synthetic_weight=0.5` で `kequate` を再現
   します）。
+- `SNSequate::BB.smooth(nparm = 4)` は分散を除数 N − 1 で計算し、`presmooth_beta_binomial()` は N で
+  計算するので、母数がわずかにずれます（受験者 4000 人で 2e-4）。`betafunctions::HB.beta.tp.fit` は、
+  真の得点の上下限が [0, 1] の外に出ても 4 モーメントの解を返します。flexpyequate はそのとき、
+  `BB.smooth` と同じく 3 つのモーメントを合わせます（Hanson, 1991）。
 
 ## 参考文献
 
@@ -252,6 +263,11 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   Springer.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic

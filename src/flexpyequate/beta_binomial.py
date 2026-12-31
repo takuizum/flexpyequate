@@ -421,7 +421,7 @@ def presmooth_beta_binomial(
         lord_k = _lord_k(distribution.mean, distribution.variance(), n_items, float(reliability))
         if lord_k < 0:
             raise SpecificationError(
-                f"This reliability gives a negative Lord's k ({lord_k:.6g}): it is above the "
+                f"This reliability gives a negative Lord's k ({lord_k:.6g}): it is below the "
                 "reliability of the binomial error model (KR-21)."
             )
     lord_k = float(lord_k)

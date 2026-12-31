@@ -5,8 +5,8 @@ English | [日本語](https://github.com/takuizum/flexpyequate/blob/main/README.
 Equating of test score distributions in Python. Given the score distributions of two test forms,
 flexpyequate finds the function that puts scores of form X on the scale of form Y.
 
-- **Checked against R**: every method is compared numerically with R `equate`, `kequate` and
-  `SNSequate`, and with independent implementations of the published formulas. The few features
+- **Checked against R**: every method is compared numerically with R `equate`, `kequate`,
+  `SNSequate` and `betafunctions`, and with independent implementations of the published formulas. The few features
   that R does not offer are checked against theoretical values and simulated data.
 - **Light**: NumPy, SciPy and pandas only.
 - **Scope**: observed-score equating of score distributions. Equating that needs item parameters
@@ -30,6 +30,7 @@ flexpyequate finds the function that puts scores of form X on the scale of form 
 | Linear equating with an anchor test | `equate(xa, ya, method=...)` with `"tucker"`, `"levine_observed"`, `"levine_true"` (internal or external anchor), `"braun_holland"` and `"chained_linear"`; synthetic population weights | R `equate`; independent R implementation of the textbook formulas |
 | Equipercentile equating with an anchor test | `equate(xa, ya, method="frequency_estimation")` (post-stratification, synthetic population weights) and `method="chained_equipercentile"`; presmoothed joint distributions can be passed | R `equate`; independent R implementation of the textbook formulas |
 | Log-linear presmoothing | `presmooth()`: polynomial log-linear models for one score or for the joint distribution of two scores (with cross terms), indicator terms for particular scores; likelihood-ratio, Pearson and Freeman–Tukey chi-squares, AIC, BIC, CAIC, Freeman–Tukey residuals; `compare_presmoothing()` and `select_presmoothing()` to compare fitted models and choose one by AIC, BIC, CAIC or likelihood-ratio tests; `conditional_moments()` of a joint distribution to check a bivariate model | R `glm`, `equate`, `kequate` |
+| Presmoothing with a strong true-score model | `presmooth_beta_binomial()`: the four-parameter beta binomial model for number-correct scores, estimated by the method of moments (Hanson, 1991), with three moments when four give no valid solution; Lord's k given directly or through a reliability | R `betafunctions`, `SNSequate`; theory |
 | Kernel equating | `kernel_equate()` for equivalent groups, single group, counterbalanced and anchor-test designs (chained and post-stratification): Gaussian kernel, bandwidths chosen by the penalty of von Davier, Holland & Thayer (2004) or given, standard error of equating (with or without presmoothing), linear version, standard error of the difference between two equating functions (`standard_error_of_difference()`), percent relative error | R `kequate`, `SNSequate`; independent R implementation |
 | Other kernels and bandwidth rules | `kernel_equate(..., kernel="logistic")` and `kernel="uniform"` (Lee & von Davier, 2011) in every design, with standard errors; `bandwidth_method="rule_of_thumb"`, `"double_smoothing"` and `"cross_validation"` (the leave-one-out criterion of `kequate`) for the Gaussian kernel | R `kequate`, `SNSequate`; independent R implementation |
 | Kernel equating with covariates | `kernel_equate(xc, yc, design="covariates")`: non-equivalent groups without an anchor test, with combinations of covariates in its place (Wiberg & Bränberg, 2015), standard errors, all kernels; `presmooth(..., additional_terms=...)` for log-linear models with indicator terms of covariate levels and interactions | R `kequate` (`"NEC"`), `glm`; independent R implementation with finite-difference standard errors |
@@ -177,6 +178,12 @@ fe.presmooth(x, degree=4, indicators=[0, (5, 10, 15)])
 
 fe.equate(smooth_x.distribution, smooth_y.distribution, method="equipercentile")
 
+# Four-parameter beta binomial model (number-correct scores 0..K)
+beta_x = fe.presmooth_beta_binomial(x)  # or lord_k=..., reliability=...
+beta_y = fe.presmooth_beta_binomial(y)
+beta_x.alpha, beta_x.beta, beta_x.lower, beta_x.upper, beta_x.n_moments_fitted
+fe.equate(beta_x.distribution, beta_y.distribution, method="equipercentile")
+
 kernel = fe.kernel_equate(smooth_x, smooth_y)  # Gaussian kernel, penalty bandwidths
 kernel.table  # score, equated, see (standard error of equating)
 kernel.bandwidth_x, kernel.bandwidth_y
@@ -254,6 +261,11 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   the function estimated from the whole sample as the criterion. `equate::composite` accepts
   weights that do not sum to 1; `average_equatings()` requires that they do, and has no symmetric
   weights.
+- `SNSequate::BB.smooth(nparm = 4)` computes the variance with the divisor N − 1,
+  `presmooth_beta_binomial()` with N, so the parameters differ slightly (2e-4 with 4000
+  examinees). `betafunctions::HB.beta.tp.fit` returns the four-moment solution even when a limit
+  of the true score is outside [0, 1]; flexpyequate then fits three moments (Hanson, 1991), as
+  `BB.smooth` does.
 
 ## References
 
@@ -262,6 +274,11 @@ fe.kernel_equate(xc_fit, yc_fit, design="covariates")
   Springer.
 - Holland, P. W., & Thayer, D. T. (2000). Univariate and bivariate loglinear models for discrete
   test score distributions. *Journal of Educational and Behavioral Statistics, 25*, 133–183.
+- Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
+  binomial model and the calculation of classification consistency indexes* (ACT Research
+  Report 91-5). American College Testing.
+- Lord, F. M. (1965). A strong true-score theory, with applications. *Psychometrika, 30*(3),
+  239–270.
 - Babcock, B., Albano, A., & Raymond, M. (2012). Nominal weights mean equating: A method for
   very small samples. *Educational and Psychological Measurement, 72*, 608–628.
 - Kim, S., von Davier, A. A., & Haberman, S. (2008). Small-sample equating using a synthetic
