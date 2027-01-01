@@ -1092,7 +1092,7 @@ X 版から Y 版の尺度へのカーネル等化関数。[`kernel_equate`](#ke
 | `continuized`（プロパティ） | `pandas.DataFrame` | 各版のとりうる得点での連続化した分布: `form`, `score`, `probability`（離散）, `cdf`, `density`。`form` は `"x"` か `"y"`。連鎖等化では `"anchor_x"` と `"anchor_y"` もある |
 | `percent_relative_error`（プロパティ） | `pandas.Series` | 1 次から 10 次のモーメントの相対誤差（パーセント）。添字はモーメントの次数 1..10。連鎖等化では `SpecificationError` |
 | `chain_percent_relative_error`（プロパティ） | `pandas.DataFrame` | 連鎖等化: 2 つのリンクの相対誤差。列は `x_to_anchor` と `anchor_to_y`。ほかのデザインでは `SpecificationError` |
-| `transform(values)` | 配列 | X 版の任意の得点に対応する Y 版の値。形は `values` と同じ。得点範囲の外の得点も、同じ連続化した分布で等化するので、対応する値が Y 版の得点範囲の外に出ることがある |
+| `transform(values)` | 配列 | X 版の任意の得点に対応する Y 版の値。形は `values` と同じ。得点範囲の外の得点も、同じ連続化した分布で等化するので、対応する値が Y 版の得点範囲の外に出ることがある。得点が NaN なら NaN |
 | `standard_error_of_difference(other)` | `pandas.DataFrame` | 2 つの等化関数の差の標準誤差。列は `score`、`difference`（この関数 − `other`）、`seed` |
 
 相対誤差は、等化後得点のモーメントを Y 版のモーメントと比べる。
