@@ -124,7 +124,11 @@ class LoglinearResult:
             np.sum(observed[positive] * np.log(observed[positive] / fitted[positive]))
             - np.sum(observed - fitted)
         )
-        pearson = float(np.sum((observed - fitted) ** 2 / fitted))
+        # An empty cell contributes m_j, also where m_j underflows to 0.
+        pearson = float(
+            np.sum((observed[positive] - fitted[positive]) ** 2 / fitted[positive])
+            + np.sum(fitted[~positive])
+        )
         freeman_tukey = float(
             np.sum((np.sqrt(observed) + np.sqrt(observed + 1) - np.sqrt(4 * fitted + 1)) ** 2)
         )
@@ -231,8 +235,10 @@ def _rescale(scores: FloatArray) -> FloatArray:
 
 def _fit_poisson(
     frequencies: FloatArray, design_matrix: FloatArray, max_iterations: int, tolerance: float
-) -> tuple[FloatArray, int, bool]:
+) -> tuple[FloatArray, FloatArray, int, bool]:
     r"""Maximize the Poisson log-likelihood of :math:`\log m = \beta_0 + B\beta` by Newton's method.
+
+    Returns :math:`m`, :math:`\log m`, the number of iterations and whether they converged.
 
     The columns of :math:`[1, B]` are orthonormalized first; the fitted frequencies depend only on
     their span. Convergence: every score equation, :math:`|q^\top (n - m)| / N` for an orthonormal
@@ -278,12 +284,17 @@ def _fit_poisson(
             scale /= 2
         coefficients, current = candidate, value
         n_iterations += 1
-    fitted = np.exp(basis @ coefficients)
-    return np.asarray(fitted, dtype=np.float64), n_iterations, converged
+    log_fitted = np.asarray(basis @ coefficients, dtype=np.float64)
+    fitted = np.asarray(np.exp(log_fitted), dtype=np.float64)
+    return fitted, log_fitted, n_iterations, converged
 
 
-def _poisson_log_likelihood(observed: FloatArray, fitted: FloatArray) -> float:
-    return float(np.sum(observed * np.log(fitted) - fitted - gammaln(observed + 1)))
+def _poisson_log_likelihood(observed: FloatArray, log_fitted: FloatArray) -> float:
+    r"""Return :math:`\sum_j [n_j \log m_j - m_j - \log n_j!]`.
+
+    It takes :math:`\log m_j`, which stays finite where :math:`m_j` underflows to 0.
+    """
+    return float(np.sum(observed * log_fitted - np.exp(log_fitted) - gammaln(observed + 1)))
 
 
 @overload
@@ -496,7 +507,7 @@ def presmooth(
             "presmooth() needs a ScoreDistribution or a BivariateScoreDistribution."
         )
 
-    fitted, n_iterations, converged = _fit_poisson(
+    fitted, log_fitted, n_iterations, converged = _fit_poisson(
         observed, design_matrix, max_iterations, tolerance
     )
     if not converged:
@@ -519,7 +530,7 @@ def presmooth(
         observed=distribution,
         terms=terms,
         design_matrix=_freeze(design_matrix),
-        log_likelihood=_poisson_log_likelihood(observed, fitted),
+        log_likelihood=_poisson_log_likelihood(observed, log_fitted),
         n_iterations=n_iterations,
         converged=converged,
     )
@@ -794,7 +805,8 @@ def select_presmoothing(
     Raises
     ------
     SpecificationError
-        If the criterion is unknown, the level is not in (0, 1), the models are not fitted to
+        If the criterion is unknown or not finite for a model, the level is not in (0, 1), the
+        models are not fitted to
         the same observed distribution or, for ``"likelihood_ratio"``, are not nested in the
         order given.
 
@@ -835,7 +847,13 @@ def select_presmoothing(
         significant = np.flatnonzero(p_values < level)
         index = int(significant[-1]) + 1 if significant.size else 0
     else:
-        index = int(np.argmin(comparison[criterion].to_numpy()))
+        values = comparison[criterion].to_numpy()
+        if not np.all(np.isfinite(values)):
+            raise SpecificationError(
+                f"The {criterion} of model(s) {np.flatnonzero(~np.isfinite(values)).tolist()} is "
+                "not finite; leave them out."
+            )
+        index = int(np.argmin(values))
     return PresmoothingSelection(
         index=index,
         model=listed[index],
