@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.linalg import eigh_tridiagonal
 from scipy.special import roots_jacobi
 from scipy.stats import binom
 
@@ -129,6 +130,10 @@ def _lord_k(mean: float, variance: float, n_items: int, reliability: float) -> f
     return n_items * ((n_items - 1) * true_variance - n_items * variance + binomial) / denominator
 
 
+# A true-score variance up to this multiple of the mean is rounding error of the moments.
+_VARIANCE_RTOL = 1e-13
+
+
 def _true_score_moments(probabilities: FloatArray, n_items: int, lord_k: float) -> FloatArray:
     """Moments about zero of the proportion-correct true score (Hanson, 1991, eqs. 7-8)."""
     scores = np.arange(n_items + 1, dtype=np.float64)
@@ -151,7 +156,7 @@ def _standardised(moments: FloatArray) -> tuple[float, float, float, float]:
     """Mean, variance, skewness and kurtosis from the moments about zero."""
     first, second, third, fourth = (float(value) for value in moments)
     variance = second - first**2
-    if not variance > 0:
+    if not variance > _VARIANCE_RTOL * first:
         raise SpecificationError(
             "The estimated true-score variance is not positive: the observed variance does not "
             "exceed the error variance of the model."
@@ -274,13 +279,36 @@ def _three_moments(moments: FloatArray, kurtosis: float) -> tuple[float, float, 
     return solution
 
 
+def _beta_quadrature(alpha: float, beta: float, n_nodes: int) -> tuple[FloatArray, FloatArray]:
+    """Gauss-Jacobi nodes on (0, 1) and weights that sum to 1, for a beta distribution.
+
+    ``roots_jacobi`` scales the weights by the integral of the weight function, which overflows
+    when ``alpha + beta`` exceeds about 1000. The scale is not needed here, so the nodes and
+    weights then come from the recurrence coefficients (Golub & Welsch, 1969).
+    """
+    a, b = beta - 1, alpha - 1
+    total = a + b
+    if total < 1000:
+        nodes, weights = roots_jacobi(n_nodes, a, b)
+        return (nodes + 1) / 2, weights / weights.sum()
+    order = np.arange(n_nodes, dtype=np.float64)
+    diagonal = (b - a) * (total / (2 * order + total)) / (2 * order + total + 2)
+    k = order[1:]
+    square = (
+        (4 * k * (k + a) * (k + b) * (k + total))
+        / (2 * k + total) ** 2
+        / ((2 * k + total + 1) * (2 * k + total - 1))
+    )
+    nodes, vectors = eigh_tridiagonal(diagonal, np.sqrt(square))
+    return (nodes + 1) / 2, vectors[0] ** 2
+
+
 def _fitted_probabilities(
     alpha: float, beta: float, lower: float, upper: float, n_items: int, lord_k: float
 ) -> FloatArray:
     """Observed-score probabilities of the model (Hanson, 1991, eqs. 1-3) by exact quadrature."""
-    nodes, weights = roots_jacobi(n_items // 2 + 1, beta - 1, alpha - 1)
-    true_scores = lower + (upper - lower) * (nodes + 1) / 2
-    weights = weights / weights.sum()
+    nodes, weights = _beta_quadrature(alpha, beta, n_items // 2 + 1)
+    true_scores = lower + (upper - lower) * nodes
     scores = np.arange(n_items + 1)[:, None]
     conditional = binom.pmf(scores, n_items, true_scores)
     if lord_k != 0:
