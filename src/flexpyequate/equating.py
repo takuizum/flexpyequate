@@ -55,6 +55,7 @@ from flexpyequate.distributions import (
     _freeze,
     _percentile_from_proportion,
     _percentile_rank_proportion,
+    _snap_to_flat_levels,
 )
 from flexpyequate.errors import ScoreDistributionError, SparseDataWarning, SpecificationError
 from flexpyequate.methods import (
@@ -1538,7 +1539,9 @@ def _cell_gradient(
     if method != "equipercentile" or point.identity_weight is not None:
         return None
     increment = float(y.scores[1] - y.scores[0])
-    rank = _percentile_rank_proportion(x.scores, x.cumulative, x.scores)
+    rank = _snap_to_flat_levels(
+        _percentile_rank_proportion(x.scores, x.cumulative, x.scores), y.cumulative
+    )
     extended = np.concatenate(([0.0], y.cumulative))
     first_above = np.searchsorted(y.cumulative, rank, side="right")
     inside = (rank > 0) & (first_above < y.scores.size)
