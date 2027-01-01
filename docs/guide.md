@@ -223,7 +223,8 @@ Other attributes say how the result was obtained.
 | `x`, `y` | The `ScoreDistribution` objects that were equated |
 | `slope`, `intercept` | Coefficients of a linear method; `None` for the equipercentile methods |
 | `ddof` | The `ddof` that was used |
-| `see`, `standard_error`, `n_replications`, `bootstrap_mean` | Standard errors (section 7); `None` unless they were asked for |
+| `see`, `standard_error_method` | Standard errors, and how they were obtained (section 7); `None` unless they were asked for |
+| `n_replications`, `bootstrap_mean`, `bootstrap_bias`, `bootstrap_rmse` | Number of bootstrap samples, and the mean, bias and root mean squared error over them (sections 7 and 11); `None` without the bootstrap |
 | `method_options` | The object that specified the method (`CircleArc`, `NominalWeights`, `LevineObserved`, `LevineTrue`); `None` for a method without options |
 | `details` | What the method used, in an object of its own for each method (sections 6): synthetic weight, regression slopes, synthetic moments, anchor distributions, the points of a circle arc; `None` for a method without such values |
 | `identity_weight` | Weight of the identity function, if the result was averaged with it (section 6); `None` otherwise |
@@ -1168,7 +1169,7 @@ The exception and warning classes are in `flexpyequate.errors`.
 | `ScoreDistributionError` | Scores or frequencies do not form a valid distribution: scores not equally spaced, a negative frequency, an observed score that is not a possible score, no observation |
 | `SpecificationError` | The arguments do not fit each other or the data: a method that does not belong to the design, an unknown option, a missing option of a method, a degree that is too high, an analytic standard error that does not exist |
 | `SparseDataWarning` | Part of a computation was done on what is available: an anchor score observed in one population only, or bootstrap samples that could not be equated |
-| `ConvergenceWarning` | Presmoothing stopped before it converged |
+| `ConvergenceWarning` | Log-linear presmoothing stopped before it converged, or `r_hat` of `latent_equate()` is above 1.1 at some score |
 
 All errors derive from `FlexpyequateError` and all warnings from `FlexpyequateWarning`. The two
 error classes are also `ValueError`s.

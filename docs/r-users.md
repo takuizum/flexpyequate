@@ -78,7 +78,7 @@ All known differences are listed in
 | `as.freqtab(cbind(scores, counts))` | `ScoreDistribution.from_frequencies(scores=scores, frequencies=counts)` |
 | `freqtab(data, scales = list(xs, vs))` (total and anchor) | `BivariateScoreDistribution.from_scores(total, anchor, x_range=..., y_range=...)` |
 | `freqtab(data, scales = list(xs, ys), design = "sg")` | `BivariateScoreDistribution.from_scores(x, y, x_range=..., y_range=...)` |
-| `mean(tab)` | `x.mean()` |
+| `mean(tab)` | `x.mean` |
 | `px(tab)` (proportions) | `x.percentile_rank(scores)` (0 to 100) |
 
 ## Equating with `equate`

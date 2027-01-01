@@ -216,7 +216,8 @@ print(equipercentile.moments)
 | `x`、`y` | 等化した `ScoreDistribution` |
 | `slope`、`intercept` | 線形の手法の係数。等パーセンタイルの手法では `None` |
 | `ddof` | 使った `ddof` |
-| `see`、`standard_error`、`n_replications`、`bootstrap_mean` | 標準誤差（7 節）。求めなかったときは `None` |
+| `see`、`standard_error_method` | 標準誤差と、その求め方（7 節）。求めなかったときは `None` |
+| `n_replications`、`bootstrap_mean`、`bootstrap_bias`、`bootstrap_rmse` | ブートストラップ標本の数と、標本全体での平均、偏り、平均二乗誤差の平方根（7 節、11 節）。ブートストラップを使わなかったときは `None` |
 | `method_options` | 手法を指定したオブジェクト（`CircleArc`、`NominalWeights`、`LevineObserved`、`LevineTrue`）。オプションのない手法では `None` |
 | `details` | その手法が使った値。手法ごとのオブジェクトに入る（6 節）: 合成母集団の重み、回帰係数、合成母集団でのモーメント、アンカーの分布、円弧の点。そうした値のない手法では `None` |
 | `identity_weight` | 恒等関数と平均したときの、恒等関数の重み（6 節）。それ以外では `None` |
@@ -1099,7 +1100,7 @@ fe.compose_equatings([linear, fe.equate(y, z, method="mean")]).slope
 | `ScoreDistributionError` | 得点や度数が正しい分布にならない。得点が等間隔でない、度数が負、観測された得点がとりうる得点でない、観測が 1 つもない |
 | `SpecificationError` | 引数どうし、または引数とデータが合わない。デザインに合わない手法、未知の選択肢、手法のオプションの指定漏れ、高すぎる次数、存在しない解析的な標準誤差 |
 | `SparseDataWarning` | 計算の一部を、使えるデータだけで行った。一方の母集団でしか観測されなかったアンカー得点、等化できなかったブートストラップ標本 |
-| `ConvergenceWarning` | 事前平滑化が収束する前に止まった |
+| `ConvergenceWarning` | 対数線形モデルによる事前平滑化が収束する前に止まった。または、`latent_equate()` の `r_hat` がどこかの得点で 1.1 を超えた |
 
 エラーはすべて `FlexpyequateError` を、警告はすべて `FlexpyequateWarning` を継承する。2 つのエラー
 クラスは `ValueError` でもある。
