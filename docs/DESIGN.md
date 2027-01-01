@@ -103,6 +103,15 @@ frequencies makes $F$ flat; the average is then the middle of the flat stretch.
 **Decision**: frequencies may be non-integer, because presmoothed distributions are passed through
 the same container.
 
+**Decision** (rounding): on a flat stretch of $F$ the inverse jumps, so a $p$ that equals its level
+in exact arithmetic must not be decided by the last digits. A $p$ within a relative $10^{-13}$ of
+the level, and within $10^{-4}$ of the adjacent step of $F$, is set to the level. Only flat
+stretches are treated this way (elsewhere $P^{-1}$ is continuous), and the second condition keeps
+the thin tails of presmoothed distributions. Two different proportions can be confused only when
+$N_X N_Y$ exceeds about $5 \times 10^{12}$. The analytic standard error and the delta method use the
+same rule. The test compares with rational arithmetic. R `equate` avoids the problem by rounding to
+10 decimals (§7).
+
 ### 4.2 Identity, mean and linear equating (E1)
 
 - Identity: $e_Y(x) = x$.
@@ -156,6 +165,11 @@ $$C = D_{\sqrt r}\, Q, \qquad \operatorname{Cov}(\hat r) = \tfrac1N\, C C^\top .
 Without presmoothing (saturated model) $C = D_{\sqrt r} - r \sqrt r^\top$, which gives the
 multinomial covariance $D_r - r r^\top$.
 
+**Decision**: the log-likelihood is computed from $\log m_j = \beta_0 + B_j \beta$, not from
+$\log$ of the fitted frequency, because $m_j$ can underflow to 0 far from the data while
+$\log m_j$ stays finite. An empty cell contributes $m_j$ to the Pearson chi-square. A criterion
+that is still not finite is an error in `select_presmoothing`, never a choice.
+
 ### 4.5 Kernel equating (E3 for EG; E6 for the other designs and SEED)
 
 Five steps (von Davier, Holland & Thayer, 2004): presmoothing (§4.4), estimation of the score
@@ -191,6 +205,13 @@ transformations of either score scale (a unit test).
 
 **Equating** (ch. 4): $e_Y(x) = G_{h_Y}^{-1}\bigl(F_{h_X}(x)\bigr)$, solved by a safeguarded
 Newton iteration to machine precision.
+
+**Decision**: above the median the survival functions $1 - F_{h_X}$ and $1 - G_{h_Y}$, computed from
+$K(-z)$, are used in place of $F$ and $G$. Near 1 a proportion is rounded to a multiple of about
+$10^{-16}$, which from about 7.5 standard deviations above the mean no longer determines the score.
+For the same reason $K(R_j) - 1 = -K(-R_j)$ replaces $K(R_j)$ in the derivatives below; the constant
+drops out because changes of the probabilities sum to zero. Both tails are then equally precise
+(tested by reversing the scores).
 
 **Standard error of equating** (ch. 5). With $J_{e_Y} = (\partial e_Y/\partial r,\,
 \partial e_Y/\partial s)$,
@@ -1297,6 +1318,12 @@ solution has $l = 0$ or $u = 1$ exactly, `n_moments_fitted` can be 4 on one mach
 another, with the same fitted distribution (difference of the probabilities below $10^{-7}$,
 tested); stopping it would need a tolerance. The docstring and the reference say so.
 
+**Decision** (near the binomial): a true-score variance up to $10^{-13} \mu'_{1\tau}$ is rounding
+error and counts as not positive; without this, whether a binomial distribution was refused
+depended on the machine. For $\alpha + \beta$ above about 1000 the quadrature below takes its nodes
+and weights from the recurrence coefficients (Golub & Welsch, 1969), since the integral of the
+weight function, by which `scipy.special.roots_jacobi` scales, overflows.
+
 **Three moments** (eqs. 14–24). The solution above does not exist when the roots are not real,
 and is invalid when $l < 0$, $u > 1$, $\alpha \le 0$ or $\beta \le 0$. Then the first three
 moments are fitted for a given $l$:
@@ -2111,6 +2138,7 @@ those must be generated first.
 | T10 | Four-parameter beta binomial model | The fitted probabilities equal the integral of the model (adaptive quadrature with the end-point singularities as weights) and, for limits 0 and 1, the beta binomial distribution; the true-score moments of a model distribution are recovered from its factorial moments ($k = 0$ and $k > 0$); the parameters of a model distribution are recovered, also on the boundary; four (or three) moments of the observed distribution are kept; the three-moment solution minimises the distance of the kurtoses; Lord's $k$ is 0 at KR-21 and consistent with the true-score variance of Hanson's equation 4 |
 | T11 | Equating with independent Dirichlet processes (§4.15) | The integral over $u$ equals adaptive quadrature and simulation, and is 1/2 for equal distributions, also for distributions concentrated at 0 or 1; the posterior distribution function equals a simulation of the posterior (Dirichlet distribution on a fine partition); the jump at an observed score is the point mass of the article, and the point masses sum to 1 only as $m \to 0$; mean and quantiles are consistent with the distribution function; large precisions give linear, mean and equipercentile equating of `equate()` with an error proportional to $n / m$; small precisions give the Bayesian bootstrap (simulated) |
 | T12 | Latent model (§4.16) | The conditional distributions of steps 3–8 equal the numerically normalised densities, and the forms printed for steps 4 and 8 do not; joint-distribution test of the whole sampler (Geweke, 2004): with data redrawn from the model at every sweep the parameters keep their prior means and variances; latent values stay in the interval of their score; the inverse of the mixture distribution function; $\hat R$ and the effective sample size for independent and autoregressive series; recovery of the category probabilities and of the latent equating function from simulated data (normal and bimodal latent distributions); the same data for both forms give the identity with midpoints and a coin toss with left ends; the same seed gives the same result |
+| T13 | Rounding and underflow (§4.1, §4.4, §4.5, §4.14) | Equipercentile equating equals rational arithmetic on simulated samples with zero frequencies; kernel equating of reversed scores is the reversal, equated scores and SEE, also in the upper tail, and equated scores for the chained design; information criteria are finite where fitted frequencies underflow; binomial distributions are refused and near-binomial ones fitted |
 
 ### Tolerances (maximum absolute difference unless stated)
 
@@ -2551,6 +2579,8 @@ References.
   design with nonnormally distributed data. *Journal of Educational Measurement, 49*, 190–213.
 - Brennan, R. L., Wang, T., Kim, S., & Seol, J. (2009). *Equating recipes* (CASMA Monograph
   No. 1). University of Iowa. (Not obtained.)
+- Golub, G. H., & Welsch, J. H. (1969). Calculation of Gauss quadrature rules. *Mathematics of
+  Computation, 23*(106), 221–230.
 - Hanson, B. A. (1991). *Method of moments estimates for the four-parameter beta compound
   binomial model and the calculation of classification consistency indexes* (ACT Research
   Report 91-5). American College Testing. https://files.eric.ed.gov/fulltext/ED344945.pdf
