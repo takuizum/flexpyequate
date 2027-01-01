@@ -74,7 +74,7 @@ kernel.bandwidth_x, kernel.bandwidth_y  # 0.596405, 0.592347
 | `as.freqtab(cbind(scores, counts))` | `ScoreDistribution.from_frequencies(scores=scores, frequencies=counts)` |
 | `freqtab(data, scales = list(xs, vs))`（合計得点とアンカー） | `BivariateScoreDistribution.from_scores(total, anchor, x_range=..., y_range=...)` |
 | `freqtab(data, scales = list(xs, ys), design = "sg")` | `BivariateScoreDistribution.from_scores(x, y, x_range=..., y_range=...)` |
-| `mean(tab)` | `x.mean()` |
+| `mean(tab)` | `x.mean` |
 | `px(tab)`（割合） | `x.percentile_rank(scores)`（0〜100） |
 
 ## `equate` による等化
