@@ -73,6 +73,11 @@ def _kernel_cdf(z: FloatArray, kernel: Kernel) -> FloatArray:
     return np.asarray(np.clip(z + 0.5, 0.0, 1.0), dtype=np.float64)
 
 
+def _kernel_survival(z: FloatArray, kernel: Kernel) -> FloatArray:
+    r"""Return :math:`1 - K(z)` without cancellation: :math:`K(-z)`, the kernels being symmetric."""
+    return _kernel_cdf(-z, kernel)
+
+
 def _kernel_density(z: FloatArray, kernel: Kernel) -> FloatArray:
     r"""Return the kernel density :math:`k(z) = K'(z)`.
 
@@ -152,6 +157,13 @@ class _Continuized:
             dtype=np.float64,
         )
 
+    def survival(self, values: FloatArray) -> FloatArray:
+        """Return :math:`1 - F_h(x)`, which keeps its precision in the upper tail."""
+        return np.asarray(
+            _kernel_survival(self.standardized(values), self.kernel) @ self.probabilities,
+            dtype=np.float64,
+        )
+
     def density(self, values: FloatArray) -> FloatArray:
         r"""Return :math:`f_h(x) = \frac{1}{a h} \sum_j r_j\, k(R_j(x))`."""
         scale = self.shrinkage * self.bandwidth
@@ -167,8 +179,16 @@ class _Continuized:
             dtype=np.float64,
         )
 
-    def quantile(self, proportions: FloatArray) -> FloatArray:
+    def equate_to(self, target: _Continuized, values: FloatArray) -> FloatArray:
+        """Return :math:`G^{-1}(F_h(x))` with :math:`G` the distribution function of ``target``."""
+        return target.quantile(self.cdf(values), self.survival(values))
+
+    def quantile(self, proportions: FloatArray, survival: FloatArray) -> FloatArray:
         """Return :math:`F_h^{-1}(u)` by a bracketed Newton iteration.
+
+        ``survival`` is :math:`1 - u`, computed without cancellation. Above the median the
+        survival function is inverted: there :math:`u` is rounded to a multiple of about 1e-16
+        and does not determine the score far in the tail.
 
         With the uniform kernel :math:`F_h` can be flat (below, above and, for a small bandwidth,
         between the possible scores); the result is then kept inside the support of the
@@ -179,10 +199,14 @@ class _Continuized:
         centers = a * self.scores + (1.0 - a) * self.mean
         low = np.full(proportions.shape, float(np.min(centers)) - spread)
         high = np.full(proportions.shape, float(np.max(centers)) + spread)
-        clipped = np.clip(proportions, 1e-300, 1.0 - 1e-16)
-        current = np.clip(self.mean + np.sqrt(self.variance) * ndtri(clipped), low, high)
+        by_upper = proportions > 0.5
+        normal = ndtri(np.clip(np.where(by_upper, survival, proportions), 1e-300, 0.5))
+        start = self.mean + np.sqrt(self.variance) * np.where(by_upper, -normal, normal)
+        current = np.clip(start, low, high)
         for _ in range(200):
-            residual = self.cdf(current) - proportions
+            residual = np.where(
+                by_upper, survival - self.survival(current), self.cdf(current) - proportions
+            )
             low = np.where(residual < 0, current, low)
             high = np.where(residual >= 0, current, high)
             slope = self.density(current)
@@ -201,7 +225,7 @@ class _Continuized:
             )
         return np.asarray(current, dtype=np.float64)
 
-    def cdf_gradient(self, values: FloatArray) -> FloatArray:
+    def cdf_gradient(self, values: FloatArray, *, centred: bool = False) -> FloatArray:
         r"""Return the derivatives of :math:`F_h(x)` with respect to the score probabilities.
 
         .. math::
@@ -212,6 +236,11 @@ class _Continuized:
 
         (von Davier et al., 2004, ch. 5; the same expression holds for any kernel, with its own
         :math:`a`, Lee & von Davier, 2011). Shape ``(n_values, n_scores)``.
+
+        With ``centred``, 1 is subtracted above the median, which puts
+        :math:`-[1 - K(R_j(x))]` in place of :math:`K(R_j(x))`. The product with a change of the
+        probabilities is the same, because such a change sums to zero, and it is not lost to
+        rounding in the upper tail.
         """
         a = self.shrinkage
         standardized_scores = (self.scores - self.mean) ** 2 / self.variance
@@ -219,10 +248,15 @@ class _Continuized:
             0.5 * (values[:, None] - self.mean) * (1.0 - a * a) * standardized_scores[None, :]
             + (1.0 - a) * self.scores[None, :]
         )
+        z = self.standardized(values)
+        kernel_term = _kernel_cdf(z, self.kernel)
+        if centred:
+            by_upper = self.cdf(values) > 0.5
+            kernel_term = np.where(
+                by_upper[:, None], -_kernel_survival(z, self.kernel), kernel_term
+            )
         return np.asarray(
-            _kernel_cdf(self.standardized(values), self.kernel)
-            - moment_term * self.density(values)[:, None],
-            dtype=np.float64,
+            kernel_term - moment_term * self.density(values)[:, None], dtype=np.float64
         )
 
 
@@ -592,23 +626,26 @@ class KernelEquatingResult:
         Returns
         -------
         numpy.ndarray
-            Form-Y equivalents, same shape as ``values``.
+            Form-Y equivalents, same shape as ``values``; NaN where the score is NaN.
 
         Notes
         -----
         Scores outside the form-X score range are equated with the same continuized
         distribution functions. Their tails reach beyond the score ranges, so the equivalents
-        can lie outside the form-Y range. Far in a tail, where the distribution function of
-        form X is 0 or 1 in floating point (with the uniform kernel: outside its support), the
-        equivalent no longer changes with the score.
+        can lie outside the form-Y range. Far in a tail, where the tail probability of form X is
+        0 in floating point (with the uniform kernel: outside its support), the equivalent no
+        longer changes with the score.
         """
         points = np.asarray(values, dtype=np.float64)
         forms = self._continuized()
         flat = np.atleast_1d(points).ravel()
-        proportions = forms["x"].cdf(flat)
+        known = ~np.isnan(flat)
+        equated = np.full(flat.shape, np.nan)
         if "anchor_x" in forms:
-            proportions = forms["anchor_y"].cdf(forms["anchor_x"].quantile(proportions))
-        equated = forms["y"].quantile(proportions)
+            on_anchor = forms["x"].equate_to(forms["anchor_x"], flat[known])
+            equated[known] = forms["anchor_y"].equate_to(forms["y"], on_anchor)
+        else:
+            equated[known] = forms["x"].equate_to(forms["y"], flat[known])
         return np.asarray(equated.reshape(points.shape), dtype=np.float64)
 
     @property
@@ -695,8 +732,8 @@ class KernelEquatingResult:
             raise SpecificationError("chain_percent_relative_error needs chained equating.")
         forms = self._continuized()
         anchor_1, anchor_2 = self.anchor_distributions
-        on_anchor = forms["anchor_x"].quantile(forms["x"].cdf(self.x.scores))
-        on_y = forms["y"].quantile(forms["anchor_y"].cdf(anchor_2.scores))
+        on_anchor = forms["x"].equate_to(forms["anchor_x"], self.x.scores)
+        on_y = forms["anchor_y"].equate_to(forms["y"], anchor_2.scores)
         return pd.DataFrame(
             {
                 "x_to_anchor": _percent_relative_error(self.x.probabilities, on_anchor, anchor_1),
@@ -1269,25 +1306,26 @@ def kernel_equate(
         anchor_h = (h_ap, h_aq)
         H_P = _Continuized.build(anchor_scores, t_p, h_ap, kernel)
         H_Q = _Continuized.build(anchor_scores, t_q, h_aq, kernel)
-        on_anchor = H_P.quantile(F.cdf(x_scores))
-        equated = G.quantile(H_Q.cdf(on_anchor))
+        on_anchor = F.equate_to(H_P, x_scores)
+        equated = H_Q.equate_to(G, on_anchor)
         density_y = G.density(equated)
         # Population P: X to the anchor, carried to the Y scale by the slope of the second link.
-        link_p = F.cdf_gradient(x_scores) @ first.c.sum(axis=1) - H_P.cdf_gradient(
-            on_anchor
+        link_p = F.cdf_gradient(x_scores, centred=True) @ first.c.sum(axis=1) - H_P.cdf_gradient(
+            on_anchor, centred=True
         ) @ first.c.sum(axis=0)
         # Population Q: the anchor to Y, evaluated at the anchor equivalents.
-        link_q = H_Q.cdf_gradient(on_anchor) @ second.c.sum(axis=0) - G.cdf_gradient(
-            equated
+        link_q = H_Q.cdf_gradient(on_anchor, centred=True) @ second.c.sum(axis=0) - G.cdf_gradient(
+            equated, centred=True
         ) @ second.c.sum(axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             slope = H_Q.density(on_anchor) / density_y / H_P.density(on_anchor)
             see_vectors = np.hstack([slope[:, None] * link_p, link_q / density_y[:, None]])
     else:
-        equated = G.quantile(F.cdf(x_scores))
+        equated = F.equate_to(G, x_scores)
         with np.errstate(divide="ignore", invalid="ignore"):
             see_vectors = (
-                F.cdf_gradient(x_scores) @ u_r - G.cdf_gradient(equated) @ u_s
+                F.cdf_gradient(x_scores, centred=True) @ u_r
+                - G.cdf_gradient(equated, centred=True) @ u_s
             ) / G.density(equated)[:, None]
     # Uniform kernel: where a continuized density is zero the delta method does not apply.
     see_vectors = np.where(

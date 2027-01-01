@@ -76,7 +76,7 @@ def test_quantile_inverts_the_cdf() -> None:
     x, _ = _forms()
     continuized = _Continuized.build(x.scores, x.probabilities, 0.6)
     points = np.linspace(-1.5, 26.5, 40)
-    np.testing.assert_allclose(continuized.quantile(continuized.cdf(points)), points, atol=1e-9)
+    np.testing.assert_allclose(continuized.equate_to(continuized, points), points, atol=1e-9)
 
 
 @pytest.mark.parametrize("bandwidth", [0.4, 0.7, 3.0])

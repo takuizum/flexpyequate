@@ -22,6 +22,10 @@ FloatArray = NDArray[np.float64]
 
 # Relative tolerance for "equally spaced" and for matching observed scores to possible scores.
 _GRID_RTOL = 1e-9
+# A proportion equals the level of a flat stretch of a cumulative distribution when it differs from
+# it by rounding only: relative to the level, and relative to the steps next to the stretch.
+_LEVEL_RTOL = 1e-13
+_LEVEL_STEP_RTOL = 1e-4
 
 
 def _as_float_vector(values: Any, name: str) -> FloatArray:
@@ -126,6 +130,36 @@ def _percentile_rank_proportion(
     return np.asarray(np.clip(rank, 0.0, 1.0), dtype=np.float64)
 
 
+def _snap_to_flat_levels(proportions: FloatArray, cumulative: FloatArray) -> FloatArray:
+    r"""Proportions with those on a flat stretch of ``cumulative`` set to its exact level.
+
+    Where zero frequencies make the cumulative distribution flat, its inverse jumps, and the
+    definition depends on whether :math:`p` is below, on or above the level of the stretch. A
+    proportion computed from another distribution can be equal to the level in exact arithmetic and
+    differ from it in the last digits. Such a proportion is replaced by the level. Everywhere else
+    the inverse is continuous and the proportion is returned unchanged.
+
+    The difference must be small relative to the level and to the adjacent step of the cumulative
+    distribution; the second condition leaves the thin tails of presmoothed distributions alone.
+    """
+    levels, counts = np.unique(cumulative, return_counts=True)
+    steps = np.diff(np.concatenate(([0.0], levels, [np.inf])))
+    flat = counts > 1
+    if not np.any(flat):
+        return proportions
+    levels, below, above = levels[flat], steps[:-1][flat], steps[1:][flat]
+    right = np.searchsorted(levels, proportions)
+    result = proportions
+    for index in (np.maximum(right - 1, 0), np.minimum(right, levels.size - 1)):
+        difference = proportions - levels[index]
+        step = np.where(difference < 0, below[index], above[index])
+        equal = (np.abs(difference) <= _LEVEL_RTOL * levels[index]) & (
+            np.abs(difference) <= _LEVEL_STEP_RTOL * step
+        )
+        result = np.where(equal, levels[index], result)
+    return np.asarray(result, dtype=np.float64)
+
+
 def _percentile_from_proportion(
     scores: FloatArray, cumulative: FloatArray, proportions: FloatArray
 ) -> FloatArray:
@@ -142,8 +176,10 @@ def _percentile_from_proportion(
 
     with :math:`P^{-1}_U(1) = x_J + \delta/2`, :math:`P^{-1}_L(0) = x_1 - \delta/2` and
     :math:`P^{-1}(p) = [P^{-1}_U(p) + P^{-1}_L(p)]/2` (Kolen & Brennan, 2014, ch. 2). The
-    two versions differ only where zero frequencies make :math:`F` flat.
+    two versions differ only where zero frequencies make :math:`F` flat. There a proportion that
+    equals the level up to rounding is treated as equal (:func:`_snap_to_flat_levels`).
     """
+    proportions = _snap_to_flat_levels(proportions, cumulative)
     increment = scores[1] - scores[0]
     n_scores = scores.size
     low = scores[0] - increment / 2
